@@ -12,8 +12,8 @@
       type="image/svg+xml"
       href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='%232ee884'%3E%3Cpath d='M12 2L4 6v6c0 5.2 3.4 9.9 8 11 4.6-1.1 8-5.8 8-11V6l-8-4z'/%3E%3C/svg%3E"
     />
-    <script type="module" crossorigin src="./assets/index-DBKxRSpF.js"></script>
-    <link rel="stylesheet" crossorigin href="./assets/index-DHcya5HT.css">
+    <script type="module" crossorigin src="./assets/index-DWNm7aUN.js"></script>
+    <link rel="stylesheet" crossorigin href="./assets/index-5xWEBoi3.css">
   </head>
   <body>
     <div id="game-viewport" class="game-viewport" data-skin="UNICORN">
@@ -22,7 +22,9 @@
       <!-- Projected 3D World Overlays (Squad Badge, Heavy Juggernaut HP Bars, Boss Bar, Popups) -->
       <div id="world-overlay-layer" class="world-overlay-layer" aria-hidden="true">
         <div id="squad-pill" class="squad-pill is-hidden">
-          <span id="squad-count-text" class="squad-pill__count">1</span>
+          <div class="squad-pill__badge">
+            <span id="squad-count-text" class="squad-pill__count">1</span>
+          </div>
         </div>
 
         <!-- Boss Segmented Health Bar -->
@@ -40,9 +42,12 @@
         <div id="combat-text-layer" class="combat-text-layer"></div>
       </div>
 
+      <!-- Full-Viewport Screen-Edge Combat Feedback Vignette -->
+      <div id="screen-feedback-vignette" class="screen-feedback-vignette" aria-hidden="true"></div>
+
       <!-- Top Tactical HUD -->
       <header id="top-hud" class="top-hud">
-        <!-- Top-Left Controls: Hub Tool Icons in PRE_RUN, Pause Button in Combat -->
+        <!-- Top-Left Controls: Hub Tool Icons in PRE_RUN, Pause + Combo Badge in Combat -->
         <div class="top-hud__left">
           <div id="hub-left-tools" class="hub-tool-cluster">
             <button id="btn-settings" class="icon-button" type="button" aria-label="Settings" title="Settings">
@@ -71,37 +76,42 @@
               <rect x="13.8" y="4" width="4.2" height="16" rx="1.2" />
             </svg>
           </button>
+
+          <div id="combo-badge" class="combo-badge is-hidden" aria-live="polite">
+            <span id="combo-count" class="combo-badge__count">10×</span>
+            <span id="combo-label" class="combo-badge__label">STREAK</span>
+          </div>
         </div>
 
         <!-- Top-Center: Open-Sky Sector Title in PRE_RUN, Compact % Progress + Weapon Pill in Combat -->
         <div class="top-hud__center">
           <div id="hub-stage-banner" class="sky-stage-banner">
-            <span id="hub-sector-kicker" class="sky-stage-banner__kicker">SECTOR 1</span>
-            <h1 id="hub-sector-title" class="sky-stage-banner__title">MIDNIGHT VIADUCT OUTPOST</h1>
-            <span id="hub-boss-preview" class="sky-stage-banner__sub">BOSS: IRON WARDEN MK-I</span>
-            <div id="hub-mode-bar" class="hub-mode-bar" role="tablist" aria-label="Board Mode">
-              <button class="hub-mode-pill is-active" data-select-mode="CAMPAIGN" type="button">CAMPAIGN</button>
-              <button class="hub-mode-pill" data-select-mode="SPLIT_CAUSEWAY" type="button">SPLIT CAUSEWAY</button>
-              <button class="hub-mode-pill" data-select-mode="ENDLESS" type="button">ENDLESS</button>
+            <div class="sky-stage-banner__header">
+              <span id="hub-sector-kicker" class="sky-stage-banner__kicker">SECTOR 1</span>
+              <h1 id="hub-sector-title" class="sky-stage-banner__title">MIDNIGHT VIADUCT OUTPOST</h1>
+              <span id="hub-boss-preview" class="sky-stage-banner__sub">BOSS: IRON WARDEN MK-I</span>
             </div>
-            <div id="hub-difficulty-bar" class="hub-difficulty-bar" role="radiogroup" aria-label="Difficulty Tier">
-              <button class="hub-diff-pill hub-diff-pill--normal is-active" data-select-difficulty="NORMAL" type="button">NORMAL 1×</button>
-              <button class="hub-diff-pill hub-diff-pill--hard" data-select-difficulty="HARD" type="button">HARD 1.5×</button>
-              <button class="hub-diff-pill hub-diff-pill--nightmare" data-select-difficulty="NIGHTMARE" type="button">NIGHTMARE 2.25×</button>
+            <div id="hub-controls-row" class="hub-controls-row">
+              <div id="hub-mode-bar" class="hub-mode-bar" role="tablist" aria-label="Board Mode">
+                <button class="hub-mode-pill is-active" data-select-mode="CAMPAIGN" type="button">CAMPAIGN</button>
+                <button class="hub-mode-pill" data-select-mode="SPLIT_CAUSEWAY" type="button">SPLIT</button>
+                <button class="hub-mode-pill" data-select-mode="ENDLESS" type="button">ENDLESS</button>
+              </div>
+              <div id="hub-difficulty-bar" class="hub-difficulty-bar" role="radiogroup" aria-label="Difficulty Tier">
+                <button class="hub-diff-pill hub-diff-pill--normal is-active" data-select-difficulty="NORMAL" type="button">NORMAL 1×</button>
+                <button class="hub-diff-pill hub-diff-pill--hard" data-select-difficulty="HARD" type="button">HARD 1.5×</button>
+                <button class="hub-diff-pill hub-diff-pill--nightmare" data-select-difficulty="NIGHTMARE" type="button">NIGHTMARE 2.25×</button>
+              </div>
             </div>
-            <button id="btn-hub-skin-toggle" class="hub-skin-toggle" type="button" aria-pressed="false" title="Toggle Girls vs. Boys Unicorn Magic Skin">
-              <span class="hub-skin-toggle__icon" aria-hidden="true">🦄</span>
-              <span id="hub-skin-toggle-label" class="hub-skin-toggle__label">SKIN: TACTICAL</span>
-              <span id="hub-skin-toggle-pill" class="hub-skin-toggle__state">GIRLS VS BOYS</span>
-            </button>
           </div>
 
           <div id="run-progress-card" class="run-progress-pill is-hidden">
             <div class="run-progress-pill__track">
               <div id="track-progress-fill" class="run-progress-pill__fill"></div>
+              <div id="track-milestones" class="run-progress-pill__milestones"></div>
               <span id="progress-pct-text" class="run-progress-pill__pct">0%</span>
             </div>
-            <div class="run-progress-pill__flag" title="Boss Target Zone">
+            <div id="track-progress-flag" class="run-progress-pill__flag" title="Boss Target Zone">
               <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2.3">
                 <polygon points="12,2 21,7 21,17 12,22 3,17 3,7" />
                 <circle cx="12" cy="12" r="3.2" fill="currentColor" stroke="none" />
@@ -119,15 +129,19 @@
           </div>
         </div>
 
-        <!-- Top-Right: Octagonal Tech Bullion Counter + Live Gain Ticker -->
+        <!-- Top-Right: Octagonal Tech Bullion Counter + Skin Toggle (PRE_RUN) / Live Gain Ticker (Combat) -->
         <div class="top-hud__right">
           <div class="coin-pill" title="War Chest Credits">
             <svg viewBox="0 0 24 24" width="19" height="19">
               <polygon points="8,2 16,2 22,8 22,16 16,22 8,22 2,16 2,8" fill="#ffc928" stroke="#08121e" stroke-width="2" />
-              <polygon points="9.5,6 14.5,6 18,9.5 18,14.5 14.5,18 9.5,18 6,14.5 6,9.5" fill="#28f8dc" />
+              <polygon class="coin-pill__core" points="9.5,6 14.5,6 18,9.5 18,14.5 14.5,18 9.5,18 6,14.5 6,9.5" fill="#28f8dc" />
             </svg>
             <span id="coin-count" class="coin-pill__value">0</span>
           </div>
+          <button id="btn-hub-skin-toggle" class="hub-skin-toggle" type="button" aria-pressed="false" title="Toggle Girls vs. Boys Unicorn Magic Skin">
+            <span id="hub-skin-toggle-icon" class="hub-skin-toggle__icon" aria-hidden="true">🦄</span>
+            <span id="hub-skin-toggle-label" class="hub-skin-toggle__label">MAGIC</span>
+          </button>
           <div id="live-coin-ticker" class="live-coin-ticker is-hidden">+0</div>
         </div>
       </header>
@@ -135,7 +149,7 @@
       <!-- Settings Drawer -->
       <aside id="settings-drawer" class="settings-drawer is-hidden" aria-label="Settings">
         <div class="settings-drawer__header">
-          <h2 class="settings-drawer__title">Tactical Settings</h2>
+          <h2 id="settings-drawer-title" class="settings-drawer__title">Tactical Settings</h2>
           <button id="btn-close-settings" class="settings-drawer__close" type="button">✕</button>
         </div>
         <div class="settings-drawer__list">
@@ -201,8 +215,12 @@
             </aside>
 
             <button id="start-march-btn" class="drag-launch-pill" type="button">
-              <span class="drag-launch-pill__arrows">⇄</span>
-              <span class="drag-launch-pill__text">SLIDE VIADUCT TO DEPLOY</span>
+              <span class="drag-launch-pill__shimmer" aria-hidden="true"></span>
+              <span class="drag-launch-pill__thumb" aria-hidden="true">
+                <span class="drag-launch-pill__arrows">⇄</span>
+              </span>
+              <span class="drag-launch-pill__text">SWIPE TO PLAY!</span>
+              <span class="drag-launch-pill__chevrons" aria-hidden="true">››</span>
             </button>
           </div>
 
@@ -212,17 +230,17 @@
             <button class="tactical-upg-card tactical-upg-card--rate" data-upgrade="fireRate" type="button">
               <div class="tactical-upg-card__head">
                 <span class="tactical-upg-card__lvl-badge" data-lvl="fireRate">1</span>
-                <span class="tactical-upg-card__name">FIRE RATE</span>
+                <span class="tactical-upg-card__name" data-upg-title="fireRate">FIRE RATE</span>
               </div>
               <div class="tactical-upg-card__body">
                 <div class="tactical-upg-card__art" aria-hidden="true">
                   <svg viewBox="0 0 64 44" width="54" height="36">
                     <g stroke="#081320" stroke-width="2.2" stroke-linejoin="miter">
-                      <polygon points="10,30 26,14 32,20 16,36" fill="#28f8dc" />
-                      <polygon points="26,14 37,9 32,20" fill="#ffffff" />
-                      <polygon points="27,33 43,17 49,23 33,39" fill="#18c8ff" />
-                      <polygon points="43,17 54,12 49,23" fill="#ffffff" />
-                      <polygon points="8,17 20,5 25,10 13,22" fill="#70ffe8" />
+                      <polygon class="upg-svg-accent" points="10,30 26,14 32,20 16,36" fill="#28f8dc" />
+                      <polygon class="upg-svg-tip" points="26,14 37,9 32,20" fill="#ffffff" />
+                      <polygon class="upg-svg-accent-2" points="27,33 43,17 49,23 33,39" fill="#18c8ff" />
+                      <polygon class="upg-svg-tip" points="43,17 54,12 49,23" fill="#ffffff" />
+                      <polygon class="upg-svg-highlight" points="8,17 20,5 25,10 13,22" fill="#70ffe8" />
                     </g>
                   </svg>
                 </div>
@@ -241,14 +259,14 @@
             <button class="tactical-upg-card tactical-upg-card--damage" data-upgrade="bulletPower" type="button">
               <div class="tactical-upg-card__head">
                 <span class="tactical-upg-card__lvl-badge" data-lvl="bulletPower">1</span>
-                <span class="tactical-upg-card__name">ORDNANCE</span>
+                <span class="tactical-upg-card__name" data-upg-title="bulletPower">ORDNANCE</span>
               </div>
               <div class="tactical-upg-card__body">
                 <div class="tactical-upg-card__art" aria-hidden="true">
                   <svg viewBox="0 0 64 44" width="54" height="36">
                     <g stroke="#09111c" stroke-width="2.2" stroke-linejoin="miter">
-                      <polygon points="32,3 43,14 54,12 46,24 53,35 39,34 32,42 25,34 11,35 18,24 10,12 21,14" fill="#ff3366" />
-                      <polygon points="32,10 39,20 36,33 28,33 25,20" fill="#ffc938" />
+                      <polygon class="upg-svg-burst" points="32,3 43,14 54,12 46,24 53,35 39,34 32,42 25,34 11,35 18,24 10,12 21,14" fill="#ff3366" />
+                      <polygon class="upg-svg-core" points="32,10 39,20 36,33 28,33 25,20" fill="#ffc938" />
                     </g>
                   </svg>
                 </div>
@@ -267,15 +285,15 @@
             <button class="tactical-upg-card tactical-upg-card--revenue" data-upgrade="warChest" type="button">
               <div class="tactical-upg-card__head">
                 <span class="tactical-upg-card__lvl-badge" data-lvl="warChest">1</span>
-                <span class="tactical-upg-card__name">BOUNTY</span>
+                <span class="tactical-upg-card__name" data-upg-title="warChest">BOUNTY</span>
               </div>
               <div class="tactical-upg-card__body">
                 <div class="tactical-upg-card__art" aria-hidden="true">
                   <svg viewBox="0 0 64 44" width="54" height="36">
                     <g stroke="#09111c" stroke-width="2.2" stroke-linejoin="miter">
-                      <polygon points="15,20 25,14 35,20 35,32 25,38 15,32" fill="#e69512" />
-                      <polygon points="29,20 39,14 49,20 49,32 39,38 29,32" fill="#ffc938" />
-                      <polygon points="24,8 36,8 42,16 36,24 24,24 18,16" fill="#28f8dc" />
+                      <polygon class="upg-svg-coin-back" points="15,20 25,14 35,20 35,32 25,38 15,32" fill="#e69512" />
+                      <polygon class="upg-svg-coin-front" points="29,20 39,14 49,20 49,32 39,38 29,32" fill="#ffc938" />
+                      <polygon class="upg-svg-gem" points="24,8 36,8 42,16 36,24 24,24 18,16" fill="#28f8dc" />
                     </g>
                   </svg>
                 </div>
@@ -344,7 +362,7 @@
       <!-- Mid-Run Tactical Pause Modal -->
       <div id="pause-modal" class="summary-backdrop is-hidden" role="dialog" aria-modal="true">
         <div class="summary-card summary-card--pause">
-          <div class="summary-card__kicker">TACTICAL HOLD</div>
+          <div id="pause-kicker" class="summary-card__kicker">TACTICAL HOLD</div>
           <h2 class="summary-card__title">MISSION PAUSED</h2>
 
           <div class="summary-metrics">
@@ -412,11 +430,35 @@
           <div id="summary-kicker" class="payout-ribbon">SECTOR 1 — 45% PROGRESS</div>
           <h2 id="summary-title" class="summary-card__title">RUN COMPLETE</h2>
 
+          <!-- Visual Bridge Progress Mini-Bar + Previous Best Flag -->
+          <div id="summary-progress-wrap" class="summary-progress">
+            <div class="summary-progress__head">
+              <span id="summary-progress-label" class="summary-progress__pct">45% REACHED</span>
+              <span id="summary-new-best-badge" class="summary-progress__new-best is-hidden">★ NEW BEST!</span>
+              <span id="summary-best-label" class="summary-progress__best is-hidden">BEST 70%</span>
+            </div>
+            <div class="summary-progress__bar">
+              <span class="summary-progress__start" aria-hidden="true"></span>
+              <div class="summary-progress__track">
+                <div id="summary-progress-fill" class="summary-progress__fill"></div>
+                <div id="summary-best-marker" class="summary-progress__best-marker is-hidden" title="Previous Best">
+                  <span class="summary-progress__best-flag">⚑</span>
+                </div>
+              </div>
+              <span class="summary-progress__boss" aria-hidden="true">
+                <svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="2.4">
+                  <polygon points="12,2 21,7 21,17 12,22 3,17 3,7" />
+                  <circle cx="12" cy="12" r="3" fill="currentColor" stroke="none" />
+                </svg>
+              </span>
+            </div>
+          </div>
+
           <!-- Giant Octagonal Tech Bullion Centerpiece -->
           <div class="payout-hero-box">
-            <svg viewBox="0 0 48 48" width="46" height="46" aria-hidden="true">
+            <svg viewBox="0 0 48 48" width="44" height="44" aria-hidden="true">
               <polygon points="16,4 32,4 44,16 44,32 32,44 16,44 4,32 4,16" fill="#ffc928" stroke="#08121e" stroke-width="3.2" />
-              <polygon points="19,12 29,12 36,19 36,29 29,36 19,36 12,29 12,19" fill="#28f8dc" />
+              <polygon class="payout-hero-box__core" points="19,12 29,12 36,19 36,29 29,36 19,36 12,29 12,19" fill="#28f8dc" />
             </svg>
             <strong id="sum-total-coins" class="payout-hero-box__amount">+0</strong>
           </div>
@@ -426,7 +468,7 @@
               <span>Viaduct Bounty</span>
               <strong id="sum-live-coins">+0</strong>
             </div>
-            <div class="payout-breakdown__row">
+            <div id="sum-bonus-row" class="payout-breakdown__row">
               <span>Sector &amp; Clear Bonus</span>
               <strong id="sum-bonus-coins">+0</strong>
             </div>
@@ -444,9 +486,15 @@
             <span><b id="sum-enemies">0</b> Kills</span>
           </div>
 
-          <button id="btn-summary-continue" class="summary-continue-btn summary-continue-btn--next" type="button">
-            NEXT
-          </button>
+          <div class="summary-actions">
+            <button id="btn-summary-retry" class="summary-continue-btn summary-continue-btn--retry is-hidden" type="button">
+              PLAY AGAIN
+            </button>
+            <button id="btn-summary-continue" class="summary-continue-btn summary-continue-btn--next" type="button">
+              <span id="summary-continue-label">NEXT SECTOR</span>
+              <span id="summary-upgrades-badge" class="summary-upg-badge is-hidden">1 READY!</span>
+            </button>
+          </div>
         </div>
       </div>
     </div>
