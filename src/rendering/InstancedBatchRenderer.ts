@@ -20,7 +20,7 @@ import {
   EQUIPPED_GUN_PIVOT_Y,
 } from './WeaponRigFactory';
 
-const MAX_ENEMY_INSTANCES = 760;
+const MAX_ENEMY_INSTANCES = 1400;
 const MAX_HEAVY_ENEMY_INSTANCES = 240;
 const MAX_RAGDOLL_INSTANCES = 96;
 const MAX_SHADOW_DISCS =

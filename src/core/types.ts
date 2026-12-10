@@ -36,6 +36,7 @@ export interface SplitHordeEchelonDefinition {
   readonly hpPerUnit: number;
   readonly speed: number;
   readonly coinPerKill: number;
+  readonly rowSpacingZ?: number;
   readonly shooterRatio?: number;
   readonly chargerRatio?: number;
 }
@@ -133,6 +134,8 @@ export interface EnemyWaveDefinition {
   readonly shooterCount?: number;
   /** Number of heavy vanguard chargers capable of telegraphed lane sprints */
   readonly chargerCount?: number;
+  /** Maximum rear-tail length (meters) this wave should stretch along -Z to stay clear of trailing walls/gates */
+  readonly maxDepthMeters?: number;
   /** v8.3 Tactical enemy wave formation geometry & combat behavior */
   readonly formation?: WaveFormation;
 }

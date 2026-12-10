@@ -47,7 +47,7 @@ const LEFT_BARREL_SCALE_YZ = 1.14;
 const BARREL_HIT_HALF_WIDTH_X = 2.42;
 const LEFT_GATE_PANEL_WIDTH = 4.44;
 const LEFT_GATE_PANEL_HEIGHT = 2.86;
-const MAX_CAUSEWAY_TROOPERS = 1024;
+const MAX_CAUSEWAY_TROOPERS = 1600;
 const CELEBRATION_SPARK_COUNT = 14;
 const SPLIT_SHOOTER_TELEGRAPH_BASE_SEC = 0.50;
 const SPLIT_CHARGER_TELEGRAPH_BASE_SEC = 0.56;
@@ -525,7 +525,7 @@ export class SplitCausewayController {
       const rows = Math.max(1, ech.rows);
       const minX = ech.rank === 2 ? -0.14 : -0.36;
       const maxX = ech.rank === 2 ? 5.30 : 5.54;
-      const rowSpacingZ = ech.rank === 2 ? 1.40 : 1.00;
+      const rowSpacingZ = ech.rowSpacingZ ?? (ech.rank === 2 ? 1.40 : 1.00);
       const shooterRatio = ech.shooterRatio ?? (ech.rank === 2 ? 0 : 0.28);
       const chargerRatio = ech.chargerRatio ?? (ech.rank === 2 ? 0.62 : 0);
       const echSize = rows * cols;
@@ -540,11 +540,13 @@ export class SplitCausewayController {
             break;
           }
           const u = cols > 1 ? c / (cols - 1) : 0.5;
-          const rowStaggerX =
-            (r % 2 === 0 ? -0.14 : 0.14) + (((idx * 17 + 3) % 11) - 5) * 0.085;
-          const jitterZ = (((idx * 13 + 5) % 9) - 4) * 0.14;
+          const hashX = (((idx * 37 + r * 19 + 3) % 17) - 8) / 8;
+          const hashZ = (((idx * 29 + r * 13 + 5) % 15) - 7) / 7;
+          const rowStaggerX = (r % 2 === 0 ? -0.18 : 0.18) + hashX * (cols <= 4 ? 0.42 : 0.28);
+          const frontCurve = Math.abs(u - 0.5) * (rowSpacingZ * 0.55);
+          const jitterZ = hashZ * (rowSpacingZ * 0.28);
           const wx = Math.max(minX, Math.min(maxX, minX + u * (maxX - minX) + rowStaggerX));
-          const wz = sectorBaseZ - (ech.startZ + r * rowSpacingZ + jitterZ);
+          const wz = sectorBaseZ - (ech.startZ + r * rowSpacingZ + frontCurve + jitterZ);
 
           this.unitAlive[idx] = 1;
           this.unitRank[idx] = ech.rank;
@@ -1026,6 +1028,7 @@ export class SplitCausewayController {
 
     if (
       projectileSystem &&
+      boltDamage > 0 &&
       this.shooterCooldown <= 0 &&
       activeShooters < maxConcurrentShooters &&
       bestShooter0 >= 0

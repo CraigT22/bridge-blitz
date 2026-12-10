@@ -264,21 +264,43 @@ function buildSplitCausewayDefinition(
     });
   }
 
-  // 32 denser, tougher Right-Lane Echelons (~875 troopers total!) surging with Shooters & Armored Chargers
+  // 32 Escalating Right-Lane Echelons: sparse opening scouts -> rhythmic variance -> long streaming siege columns!
   const rightEchelons: SplitHordeEchelonDefinition[] = [];
   let cursorZ = 22.0;
   const totalEchelons = 32;
+  const rhythmCurve = [0.78, 1.08, 0.86, 1.24] as const;
   for (let e = 0; e < totalEchelons; e++) {
     const progress = e / (totalEchelons - 1);
+    const rhythm = rhythmCurve[e % 4];
     let rank: EnemyVisualRank = 1;
     if (e === 0 || (e >= 3 && e % 4 === 3 && e < 29)) {
       rank = 0; // Fast Horned Volt-Trim Vanguard Raiders
     } else if (e === 2 || (e >= 6 && e % 4 === 2) || e >= 29) {
-      rank = 2; // Towering 1.65x Horned Ironclad Enforcers (Armored Chargers!)
+      rank = 2; // Towering 1.65x Horned Ironclad Enforcers (Armored Chargers on Hard/Nightmare)
     }
 
-    const cols = rank === 2 ? 6 : e === 0 ? 5 : e <= 4 ? 6 : 7;
-    const rows = rank === 2 ? 3 : e > 15 ? 5 : 4;
+    const baseCols =
+      rank === 2
+        ? e < 8
+          ? 4
+          : 6
+        : e === 0
+          ? 3
+          : e <= 4
+            ? 4
+            : e <= 14
+              ? 6
+              : 7;
+    const baseRows =
+      rank === 2
+        ? e < 8
+          ? 2
+          : 3
+        : Math.max(2, Math.min(7, Math.round((2.4 + progress * 4.2) * rhythm)));
+    const rowSpacingZ =
+      rank === 2
+        ? 1.48
+        : Number((1.58 - progress * 0.30).toFixed(2));
     const echelonGrowth = 1 + Math.pow(progress, 1.38) * 2.55;
     const rankHpMul =
       rank === 2 ? 2.45 : rank === 0 ? (e === 0 ? 0.65 : 0.88) : 1.0;
@@ -295,25 +317,28 @@ function buildSplitCausewayDefinition(
 
     rightEchelons.push({
       startZ: Number(cursorZ.toFixed(1)),
-      rows,
-      cols,
+      rows: baseRows,
+      cols: baseCols,
       rank,
       hpPerUnit,
       speed: Number(unitSpeed.toFixed(2)),
       coinPerKill,
+      rowSpacingZ,
       shooterRatio: rank === 2 ? 0 : 0.28,
       chargerRatio: rank === 2 ? 0.62 : 0,
     });
 
-    const depthSpan = rows * (rank === 2 ? 1.40 : 1.00);
-    const gapZ = e === 0 ? 8.6 : 9.4 + (stageIdx - 1) * 0.20;
+    const depthSpan = baseRows * rowSpacingZ;
+    const gapZ = e <= 2 ? 10.2 : 8.8 + (stageIdx - 1) * 0.18;
     cursorZ += depthSpan + gapZ;
   }
+
+  const effectiveSiegeSpan = Math.max(siegeColumnSpan, Math.round(cursorZ * 0.92));
 
   const fastBruteSpeed = Math.min(4.75, Math.max(3.95, bruteSpeed * 1.72)) * 1.30;
   const goliathSpawns: MidBridgeBruteDefinition[] = [
     {
-      z: -Math.round(siegeColumnSpan * 0.34),
+      z: -Math.round(effectiveSiegeSpan * 0.34),
       name: `${bruteName} Alpha`,
       maxHp: Math.round(bruteMaxHp * 0.30),
       speed: Number(fastBruteSpeed.toFixed(2)),
@@ -321,7 +346,7 @@ function buildSplitCausewayDefinition(
       coinReward: Math.round(bruteCoins * 0.8),
     },
     {
-      z: -Math.round(siegeColumnSpan * 0.64),
+      z: -Math.round(effectiveSiegeSpan * 0.64),
       name: bruteName,
       maxHp: Math.round(bruteMaxHp * 0.50),
       speed: Number(Math.min(6.25, fastBruteSpeed + 0.22).toFixed(2)),
@@ -329,7 +354,7 @@ function buildSplitCausewayDefinition(
       coinReward: bruteCoins,
     },
     {
-      z: -Math.round(siegeColumnSpan * 0.88),
+      z: -Math.round(effectiveSiegeSpan * 0.88),
       name: `${bruteName} Prime`,
       maxHp: Math.round(bruteMaxHp * 0.72),
       speed: Number(Math.min(6.45, fastBruteSpeed + 0.40).toFixed(2)),
@@ -339,7 +364,7 @@ function buildSplitCausewayDefinition(
   ];
 
   return {
-    siegeColumnSpan,
+    siegeColumnSpan: effectiveSiegeSpan,
     marchSpeed: Number(marchSpeed.toFixed(2)),
     dividerStartZ: 7.4,
     dividerLength: 108,
@@ -604,8 +629,8 @@ function buildMarathonSector(seed: MarathonSectorSeed): StageDefinition {
       )
     );
 
-    // 16 Massive Dedicated Open-Road Tactical Waves per Sector (~1,520 enemies, 38..136+ units/wave!):
-    // Strictly >= 42m clear of every GatePair and cleanly separated from V-trio Rolling Barrels & Tire Walls!
+    // 16 Open-Road Escalating Waves per Sector (sparse opening scouts -> rhythmic ebb & flow -> massive long tidal rivers!):
+    // Strictly >= 42m clear of every GatePair and cleanly bounded ahead of trailing Tire Walls & Mid-Bridge Brutes!
     // Cycles all 5 formations: WEDGE_BLITZ, SHIELD_PHALANX, PINCER_FLANK, FIRING_SQUAD, HORDE_TIDAL_WAVE!
     const waveSpeed = Math.min(4.25, seed.enemyBaseSpeed + act * 0.16);
     const waveActMul = 1 + act * 0.44;
@@ -613,10 +638,17 @@ function buildMarathonSector(seed: MarathonSectorSeed): StageDefinition {
     const stageExtraUnits = Math.floor((seed.stageNumber - 1) * 1.4);
     const stageHeavyExtra = Math.floor(seed.stageNumber / 2);
 
-    const w1Count = Math.min(136, (act === 0 ? 38 : 54 + act * 19) + stageExtraUnits);
-    const w2Count = Math.min(136, (act === 0 ? 54 : 66 + act * 18) + stageExtraUnits);
-    const w3Count = Math.min(136, (act === 0 ? 66 : 74 + act * 18) + stageExtraUnits);
-    const w4Count = Math.min(136, (act === 0 ? 84 : 86 + act * 17) + stageExtraUnits);
+    const actBaseCounts: readonly [number, number, number, number][] = [
+      [14, 28, 20, 48],  // Act 0: sparse scouts -> skirmish -> quick dip -> Act 0 surge
+      [32, 64, 44, 88],  // Act 1: brisk vanguard -> deep phalanx -> flank breather -> Act 1 river
+      [52, 96, 68, 118], // Act 2: dual-flank stream -> big phalanx -> agile dip -> Act 2 tidal wave
+      [76, 122, 92, 144], // Act 3: heavy assault -> huge column -> flank push -> colossal Act 3 finale
+    ];
+    const [b1, b2, b3, b4] = actBaseCounts[act];
+    const w1Count = Math.min(144, b1 + Math.floor(stageExtraUnits * 0.6));
+    const w2Count = Math.min(144, b2 + stageExtraUnits);
+    const w3Count = Math.min(144, b3 + Math.floor(stageExtraUnits * 0.8));
+    const w4Count = Math.min(144, b4 + stageExtraUnits);
 
     enemyWaves.push(
       {
@@ -625,12 +657,13 @@ function buildMarathonSector(seed: MarathonSectorSeed): StageDefinition {
         formation: act === 2 ? 'PINCER_FLANK' : 'WEDGE_BLITZ',
         count: w1Count,
         hpPerEnemy: Math.max(11, Math.round(waveHp * (act === 0 ? 0.54 : act === 1 ? 0.82 : act === 2 ? 0.88 : 0.96))),
-        heavyCount: Math.min(Math.floor(w1Count * 0.24), (act === 0 ? 4 : 7) + stageHeavyExtra + act * 3),
+        heavyCount: Math.min(Math.floor(w1Count * 0.24), (act === 0 ? 3 : 7) + stageHeavyExtra + act * 3),
         vanguardRatio: 0.44,
         speed: Number((waveSpeed + 0.14).toFixed(2)),
         coinPerKill: seed.coinBase + act,
-        shooterCount: 7 + act * 4,
+        shooterCount: Math.min(Math.floor(w1Count * 0.35), 4 + act * 4),
         chargerCount: 2 + act,
+        maxDepthMeters: 26,
       },
       {
         z: actBaseZ - Math.round(actSpan * 0.582),
@@ -638,12 +671,13 @@ function buildMarathonSector(seed: MarathonSectorSeed): StageDefinition {
         formation: 'SHIELD_PHALANX',
         count: w2Count,
         hpPerEnemy: Math.max(15, Math.round(waveHp * (act === 0 ? 0.72 : act === 1 ? 0.92 : act === 2 ? 0.98 : 1.05))),
-        heavyCount: Math.min(Math.floor(w2Count * 0.28), 8 + stageHeavyExtra + act * 4),
+        heavyCount: Math.min(Math.floor(w2Count * 0.28), 6 + stageHeavyExtra + act * 4),
         vanguardRatio: 0.32,
         speed: Number((waveSpeed + 0.08).toFixed(2)),
         coinPerKill: seed.coinBase + act + 1,
-        shooterCount: 11 + act * 4,
+        shooterCount: Math.min(Math.floor(w2Count * 0.35), 8 + act * 4),
         chargerCount: 3 + act,
+        maxDepthMeters: act === 1 ? 20 : 26,
       },
       {
         z: actBaseZ - Math.round(actSpan * 0.745),
@@ -651,12 +685,13 @@ function buildMarathonSector(seed: MarathonSectorSeed): StageDefinition {
         formation: act === 0 ? 'PINCER_FLANK' : 'FIRING_SQUAD',
         count: w3Count,
         hpPerEnemy: Math.max(18, Math.round(waveHp * (act === 0 ? 0.84 : act === 1 ? 1.00 : act === 2 ? 1.04 : 1.10))),
-        heavyCount: Math.min(Math.floor(w3Count * 0.26), 9 + stageHeavyExtra + act * 4),
+        heavyCount: Math.min(Math.floor(w3Count * 0.26), 6 + stageHeavyExtra + act * 4),
         vanguardRatio: 0.34,
         speed: Number((waveSpeed + 0.20).toFixed(2)),
         coinPerKill: seed.coinBase + act + 2,
-        shooterCount: (act === 0 ? 13 : 18) + act * 4,
+        shooterCount: Math.min(Math.floor(w3Count * 0.38), (act === 0 ? 6 : 14) + act * 4),
         chargerCount: 3 + act,
+        maxDepthMeters: 32,
       },
       {
         z: actBaseZ - Math.round(actSpan * 0.978),
@@ -664,12 +699,13 @@ function buildMarathonSector(seed: MarathonSectorSeed): StageDefinition {
         formation: 'HORDE_TIDAL_WAVE',
         count: w4Count,
         hpPerEnemy: Math.max(21, Math.round(waveHp * (act === 0 ? 0.96 : act === 1 ? 1.12 : act === 2 ? 1.16 : 1.22))),
-        heavyCount: Math.min(Math.floor(w4Count * 0.26), 12 + stageHeavyExtra + act * 4),
+        heavyCount: Math.min(Math.floor(w4Count * 0.26), 10 + stageHeavyExtra + act * 4),
         vanguardRatio: 0.30,
         speed: Number((waveSpeed + 0.24).toFixed(2)),
         coinPerKill: seed.coinBase + act + 3,
-        shooterCount: 15 + act * 4,
+        shooterCount: Math.min(Math.floor(w4Count * 0.35), 12 + act * 4),
         chargerCount: 4 + act,
+        maxDepthMeters: act >= 2 ? 38 : 30,
       }
     );
   }
@@ -738,14 +774,18 @@ function buildMarathonSector(seed: MarathonSectorSeed): StageDefinition {
 /**
  * Applies the selected Hub Difficulty Tier (`NORMAL` / `HARD` / `NIGHTMARE`) cleanly
  * across Standard Bridge, Split Causeway, and Endless StageDefinitions!
+ *
+ * v8.5 Swarm Overhaul:
+ * - `NORMAL`: Huge squishier swarms (+55% count, ~40% lower HP), zero wave shooters/heavies/chargers,
+ *   1 mid-bridge Brute checkpoint (-20% HP, no flank ambush), ~18% softer drums/gates/barricades,
+ *   and -20% Final Boss HP across all 3 modes.
+ * - `HARD` & `NIGHTMARE`: Full tactical challenge tiers with ranged shooters, Heavy Juggernauts,
+ *   Armored Lane Chargers, and all 3 Mid-Bridge Brutes on a smooth escalating curve.
  */
 export function applyDifficultyToStage(
   stage: StageDefinition,
   difficulty: DifficultyTier
 ): StageDefinition {
-  if (difficulty === 'NORMAL') {
-    return stage;
-  }
   const prof = getDifficultyProfile(difficulty);
   const scaleGate = (g: GateDefinition | null | undefined): GateDefinition | null | undefined => {
     if (!g) return g;
@@ -756,11 +796,144 @@ export function applyDifficultyToStage(
     };
   };
 
+  const scaleBrute = (b: MidBridgeBruteDefinition): MidBridgeBruteDefinition => ({
+    ...b,
+    maxHp: Math.max(500, Math.round(b.maxHp * prof.bossHpMult)),
+    speed: Number((b.speed * prof.enemySpeedMult).toFixed(2)),
+    clubDamage: Math.max(
+      6,
+      Math.min(
+        22,
+        Math.round(
+          b.clubDamage *
+            (prof.id === 'NORMAL' ? 0.85 : 0.95 + prof.bossTempoMult * 0.2)
+        )
+      )
+    ),
+  });
+
+  const scaledPrimaryBrute = stage.midBrute ? scaleBrute(stage.midBrute) : undefined;
+  let scaledMidBrutes: MidBridgeBruteDefinition[] | undefined;
+  if (stage.midBrutes && stage.midBrutes.length > 0) {
+    if (prof.midBruteCount === 1) {
+      const centerBrute =
+        stage.midBrute ??
+        stage.midBrutes[Math.floor(stage.midBrutes.length / 2)] ??
+        stage.midBrutes[0];
+      scaledMidBrutes = [scaleBrute(centerBrute)];
+    } else {
+      scaledMidBrutes = stage.midBrutes.map(scaleBrute);
+    }
+  } else if (scaledPrimaryBrute) {
+    scaledMidBrutes = [scaledPrimaryBrute];
+  }
+
+  const waveUnitCap = prof.enableWaveHeavies ? 192 : 224;
+
+  let scaledSplitCauseway: SplitCausewayDefinition | undefined;
+  if (stage.splitCauseway) {
+    const sc = stage.splitCauseway;
+    const totalEch = Math.max(1, sc.rightEchelons.length);
+    const swarmRhythm = [0.76, 1.12, 0.84, 1.28] as const;
+    let reflowCursorZ = sc.rightEchelons[0]?.startZ ?? 22.0;
+
+    const scaledEchelons: SplitHordeEchelonDefinition[] = sc.rightEchelons.map((ech, idx) => {
+      if (!prof.enableWaveHeavies) {
+        const progress = totalEch > 1 ? idx / (totalEch - 1) : 1;
+        const rhythm = swarmRhythm[idx % 4];
+        const wasHeavy = ech.rank === 2;
+        const normalizedHp = wasHeavy ? ech.hpPerUnit / 2.45 : ech.hpPerUnit;
+        const nextCols =
+          idx <= 1
+            ? 3
+            : idx <= 5
+              ? 4
+              : idx <= 13
+                ? 5 + (idx % 2)
+                : idx <= 23
+                  ? 6 + (idx % 2)
+                  : 7 + (idx % 2);
+        const nextRows = Math.max(
+          2,
+          Math.min(11, Math.round((2.6 + progress * 6.8) * rhythm))
+        );
+        const rowSpacingZ = Number((1.62 - progress * 0.34).toFixed(2));
+        const startZ = Number(reflowCursorZ.toFixed(1));
+        const gapZ = idx <= 3 ? 10.6 : idx <= 12 ? 9.4 : 8.4;
+        reflowCursorZ += nextRows * rowSpacingZ + gapZ;
+
+        return {
+          ...ech,
+          startZ,
+          rank: wasHeavy ? (1 as EnemyVisualRank) : ech.rank,
+          cols: nextCols,
+          rows: nextRows,
+          rowSpacingZ,
+          hpPerUnit: Math.max(6, Math.round(normalizedHp * prof.enemyHpMult)),
+          speed: Number((ech.speed * prof.enemySpeedMult).toFixed(2)),
+          coinPerKill: wasHeavy
+            ? Math.max(3, Math.round(ech.coinPerKill / 2.4))
+            : ech.coinPerKill,
+          shooterRatio: 0,
+          chargerRatio: 0,
+        };
+      }
+      return {
+        ...ech,
+        hpPerUnit: Math.max(10, Math.round(ech.hpPerUnit * prof.enemyHpMult)),
+        speed: Number((ech.speed * prof.enemySpeedMult).toFixed(2)),
+        shooterRatio:
+          !prof.enableWaveShooters || ech.rank === 2
+            ? 0
+            : Number(
+                Math.min(
+                  0.42,
+                  (ech.shooterRatio ?? 0.28) * Math.sqrt(prof.threatCadenceMult)
+                ).toFixed(2)
+              ),
+        chargerRatio:
+          prof.enableWaveChargers && ech.rank === 2
+            ? Number(
+                Math.min(
+                  0.85,
+                  (ech.chargerRatio ?? 0.62) * Math.sqrt(prof.threatCadenceMult)
+                ).toFixed(2)
+              )
+            : 0,
+      };
+    });
+
+    const nextSiegeSpan = !prof.enableWaveHeavies
+      ? Math.max(sc.siegeColumnSpan, Math.round(reflowCursorZ * 0.92))
+      : sc.siegeColumnSpan;
+
+    scaledSplitCauseway = {
+      ...sc,
+      siegeColumnSpan: nextSiegeSpan,
+      marchSpeed: Number((sc.marchSpeed * prof.enemySpeedMult).toFixed(2)),
+      leftQueue: sc.leftQueue.map((node) => ({
+        ...node,
+        barrelHp: Math.max(32, Math.round(node.barrelHp * prof.drumHpMult)),
+      })),
+      rightEchelons: scaledEchelons,
+      goliathSpawns:
+        prof.midBruteCount === 1 && sc.goliathSpawns.length > 0
+          ? [
+              scaleBrute({
+                ...(sc.goliathSpawns[Math.floor(sc.goliathSpawns.length / 2)] ??
+                  sc.goliathSpawns[0]),
+                z: -Math.round(nextSiegeSpan * 0.56),
+              }),
+            ]
+          : sc.goliathSpawns.map(scaleBrute),
+    };
+  }
+
   return {
     ...stage,
     supplyDrums: stage.supplyDrums.map((dr) => ({
       ...dr,
-      hp: Math.max(15, Math.round(dr.hp * prof.drumHpMult)),
+      hp: Math.max(10, Math.round(dr.hp * prof.drumHpMult)),
       rollSpeed: dr.rollSpeed
         ? Number((dr.rollSpeed * prof.enemySpeedMult).toFixed(2))
         : undefined,
@@ -773,83 +946,58 @@ export function applyDifficultyToStage(
     })),
     tireStacks: stage.tireStacks.map((ts) => ({
       ...ts,
-      breakCount: Math.max(115, Math.round(ts.breakCount * prof.drumHpMult)),
+      breakCount: Math.max(90, Math.round(ts.breakCount * prof.drumHpMult)),
     })),
     enemyWaves: stage.enemyWaves.map((wv) => {
-      const scaledCount = Math.min(144, Math.round(wv.count * prof.waveCountMult));
-      const scaledHeavy = Math.min(
-        Math.floor(scaledCount * 0.34),
-        Math.round((wv.heavyCount ?? 4) * prof.waveCountMult)
-      );
+      const scaledCount = Math.min(waveUnitCap, Math.round(wv.count * prof.waveCountMult));
+      const scaledHeavy = prof.enableWaveHeavies
+        ? Math.min(
+            Math.floor(scaledCount * 0.34),
+            Math.round((wv.heavyCount ?? 4) * prof.waveCountMult)
+          )
+        : 0;
+      const scaledShooters = prof.enableWaveShooters
+        ? Math.min(
+            Math.floor((scaledCount - scaledHeavy) * 0.48),
+            Math.round((wv.shooterCount ?? 6) * prof.threatCadenceMult)
+          )
+        : 0;
+      const scaledChargers =
+        prof.enableWaveChargers && scaledHeavy > 0
+          ? Math.min(
+              scaledHeavy,
+              Math.round((wv.chargerCount ?? 2) * prof.threatCadenceMult)
+            )
+          : 0;
       return {
         ...wv,
         count: scaledCount,
         heavyCount: scaledHeavy,
-        hpPerEnemy: Math.max(10, Math.round(wv.hpPerEnemy * prof.enemyHpMult)),
+        hpPerEnemy: Math.max(5, Math.round(wv.hpPerEnemy * prof.enemyHpMult)),
         speed: Number((wv.speed * prof.enemySpeedMult).toFixed(2)),
-        shooterCount: Math.min(
-          Math.floor((scaledCount - scaledHeavy) * 0.48),
-          Math.round((wv.shooterCount ?? 6) * prof.threatCadenceMult)
-        ),
-        chargerCount: Math.min(
-          scaledHeavy,
-          Math.round((wv.chargerCount ?? 2) * prof.threatCadenceMult)
-        ),
+        shooterCount: scaledShooters,
+        chargerCount: scaledChargers,
       };
     }),
-    midBrute: stage.midBrute
-      ? {
-          ...stage.midBrute,
-          maxHp: Math.round(stage.midBrute.maxHp * prof.bossHpMult),
-          speed: Number((stage.midBrute.speed * prof.enemySpeedMult).toFixed(2)),
-          clubDamage: Math.min(22, Math.round(stage.midBrute.clubDamage * (0.95 + prof.bossTempoMult * 0.2))),
-        }
-      : undefined,
-    midBrutes: stage.midBrutes?.map((b) => ({
-      ...b,
-      maxHp: Math.round(b.maxHp * prof.bossHpMult),
-      speed: Number((b.speed * prof.enemySpeedMult).toFixed(2)),
-      clubDamage: Math.min(22, Math.round(b.clubDamage * (0.95 + prof.bossTempoMult * 0.2))),
-    })),
-    splitCauseway: stage.splitCauseway
-      ? {
-          ...stage.splitCauseway,
-          marchSpeed: Number((stage.splitCauseway.marchSpeed * prof.enemySpeedMult).toFixed(2)),
-          leftQueue: stage.splitCauseway.leftQueue.map((node) => ({
-            ...node,
-            barrelHp: Math.max(42, Math.round(node.barrelHp * prof.drumHpMult)),
-          })),
-          rightEchelons: stage.splitCauseway.rightEchelons.map((ech) => ({
-            ...ech,
-            hpPerUnit: Math.max(12, Math.round(ech.hpPerUnit * prof.enemyHpMult)),
-            speed: Number((ech.speed * prof.enemySpeedMult).toFixed(2)),
-            shooterRatio:
-              ech.rank === 2
-                ? 0
-                : Number(
-                    Math.min(0.42, (ech.shooterRatio ?? 0.28) * Math.sqrt(prof.threatCadenceMult)).toFixed(2)
-                  ),
-            chargerRatio:
-              ech.rank === 2
-                ? Number(
-                    Math.min(0.85, (ech.chargerRatio ?? 0.62) * Math.sqrt(prof.threatCadenceMult)).toFixed(2)
-                  )
-                : 0,
-          })),
-          goliathSpawns: stage.splitCauseway.goliathSpawns.map((b) => ({
-            ...b,
-            maxHp: Math.round(b.maxHp * prof.bossHpMult),
-            speed: Number((b.speed * prof.enemySpeedMult).toFixed(2)),
-            clubDamage: Math.min(22, Math.round(b.clubDamage * (0.95 + prof.bossTempoMult * 0.2))),
-          })),
-        }
-      : undefined,
+    midBrute: scaledPrimaryBrute,
+    midBrutes: scaledMidBrutes,
+    splitCauseway: scaledSplitCauseway,
     boss: {
       ...stage.boss,
-      maxHp: Math.round(stage.boss.maxHp * prof.bossHpMult),
-      advanceSpeed: Number((stage.boss.advanceSpeed * Math.min(1.24, prof.enemySpeedMult)).toFixed(2)),
-      salvoInterval: Number(Math.max(0.74, stage.boss.salvoInterval / prof.bossTempoMult).toFixed(2)),
-      salvoDamage: Math.min(24, Math.round(stage.boss.salvoDamage * (0.9 + prof.bossTempoMult * 0.25))),
+      maxHp: Math.max(1000, Math.round(stage.boss.maxHp * prof.bossHpMult)),
+      advanceSpeed: Number(
+        (stage.boss.advanceSpeed * Math.min(1.24, prof.enemySpeedMult)).toFixed(2)
+      ),
+      salvoInterval: Number(
+        Math.max(0.74, stage.boss.salvoInterval / prof.bossTempoMult).toFixed(2)
+      ),
+      salvoDamage:
+        prof.id === 'NORMAL'
+          ? stage.boss.salvoDamage
+          : Math.min(
+              24,
+              Math.round(stage.boss.salvoDamage * (0.9 + prof.bossTempoMult * 0.25))
+            ),
     },
   };
 }

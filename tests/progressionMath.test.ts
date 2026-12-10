@@ -46,7 +46,7 @@ describe('progressionMath', () => {
     expect(getStartingSquadCount(99)).toBe(9);
   });
 
-  it('defines strictly escalating NORMAL, HARD, and NIGHTMARE difficulty tier profiles', () => {
+  it('defines strictly escalating NORMAL, HARD, and NIGHTMARE difficulty tier profiles with Normal swarm flags', () => {
     expect(DIFFICULTY_ORDER).toEqual(['NORMAL', 'HARD', 'NIGHTMARE']);
     const normal = getDifficultyProfile('NORMAL');
     const hard = getDifficultyProfile('HARD');
@@ -56,12 +56,32 @@ describe('progressionMath', () => {
     expect(hard.coinMultiplier).toBe(1.5);
     expect(nightmare.coinMultiplier).toBe(2.25);
 
+    expect(normal.enableWaveShooters).toBe(false);
+    expect(normal.enableWaveHeavies).toBe(false);
+    expect(normal.enableWaveChargers).toBe(false);
+    expect(normal.enableBruteAmbush).toBe(false);
+    expect(normal.midBruteCount).toBe(1);
+
+    expect(hard.enableWaveShooters).toBe(true);
+    expect(hard.enableWaveHeavies).toBe(true);
+    expect(hard.enableWaveChargers).toBe(true);
+    expect(hard.enableBruteAmbush).toBe(true);
+    expect(hard.midBruteCount).toBe(3);
+
+    expect(nightmare.enableWaveShooters).toBe(true);
+    expect(nightmare.midBruteCount).toBe(3);
+
     expect(hard.enemyHpMult).toBeGreaterThan(normal.enemyHpMult);
     expect(nightmare.enemyHpMult).toBeGreaterThan(hard.enemyHpMult);
     expect(hard.bossHpMult).toBeGreaterThan(normal.bossHpMult);
     expect(nightmare.bossHpMult).toBeGreaterThan(hard.bossHpMult);
+    expect(hard.drumHpMult).toBeGreaterThan(normal.drumHpMult);
+    expect(nightmare.drumHpMult).toBeGreaterThan(hard.drumHpMult);
     expect(hard.enemyBoltDamage).toBeGreaterThan(normal.enemyBoltDamage);
     expect(nightmare.enemyBoltDamage).toBeGreaterThan(hard.enemyBoltDamage);
+    // Normal leans into big squishier swarms (higher waveCountMult, lower enemyHpMult)
+    expect(normal.waveCountMult).toBeGreaterThan(hard.waveCountMult);
+    expect(normal.enemyHpMult).toBeLessThan(0.75);
   });
 
   it('formats large coins with K/M/B suffixes while keeping < 10,000 obstacle/Brute HP raw integers', () => {
@@ -113,7 +133,7 @@ describe('progressionMath', () => {
     );
   });
 
-  it('maintains strictly monotonic v8.3 Siege Goliath HP, Boss HP, waveCountMult, and 2-lane salvos across all 10 Campaign sectors & difficulty scaling', async () => {
+  it('maintains strictly monotonic Siege Goliath HP, Boss HP, v8.5 Normal swarm transforms, and Hard/Nightmare escalation across all 10 Campaign sectors', async () => {
     const { applyDifficultyToStage, CAMPAIGN_STAGES } = await import('../src/core/StageData');
     expect(CAMPAIGN_STAGES).toHaveLength(10);
     expect(CAMPAIGN_STAGES[0].boss.maxHp).toBe(18000);
@@ -130,17 +150,57 @@ describe('progressionMath', () => {
       expect(curr.midBrute!.maxHp).toBeGreaterThan(prev.midBrute!.maxHp);
     }
 
-    // applyDifficultyToStage scales wave count, HP, speed, gate cost, and salvo cadence without mutating base stages
+    // applyDifficultyToStage produces Normal swarm mode, Hard tactical tier, and Nightmare gauntlet without mutating base stages
     const baseS1 = CAMPAIGN_STAGES[0];
+    const normS1 = applyDifficultyToStage(baseS1, 'NORMAL');
     const hardS1 = applyDifficultyToStage(baseS1, 'HARD');
     const nmS1 = applyDifficultyToStage(baseS1, 'NIGHTMARE');
     expect(baseS1.boss.maxHp).toBe(18000);
-    expect(hardS1.boss.maxHp).toBeGreaterThan(baseS1.boss.maxHp);
+
+    // Normal: softer Boss/Brute/enemies, 1 mid-bridge Brute, 0 shooters/heavies/chargers, larger swarms
+    expect(normS1.boss.maxHp).toBe(Math.round(18000 * 0.80));
+    expect(normS1.midBrutes).toHaveLength(1);
+    expect(normS1.enemyWaves.every((w) => (w.shooterCount ?? 0) === 0)).toBe(true);
+    expect(normS1.enemyWaves.every((w) => (w.heavyCount ?? 0) === 0)).toBe(true);
+    expect(normS1.enemyWaves.every((w) => (w.chargerCount ?? 0) === 0)).toBe(true);
+    expect(normS1.enemyWaves[0].count).toBeLessThanOrEqual(28); // sparse opener
+    expect(normS1.enemyWaves[normS1.enemyWaves.length - 1].count).toBeGreaterThanOrEqual(200);
+    expect(normS1.enemyWaves[normS1.enemyWaves.length - 1].count).toBeLessThanOrEqual(240);
+    expect(normS1.enemyWaves[0].hpPerEnemy).toBeLessThan(baseS1.enemyWaves[0].hpPerEnemy);
+
+    // Hard & Nightmare: escalating Boss/Enemy HP, all 3 Brutes, shooters/heavies/chargers restored
+    expect(hardS1.boss.maxHp).toBeGreaterThan(normS1.boss.maxHp);
     expect(nmS1.boss.maxHp).toBeGreaterThan(hardS1.boss.maxHp);
+    expect(hardS1.midBrutes).toHaveLength(3);
+    expect(nmS1.midBrutes).toHaveLength(3);
+    expect(hardS1.enemyWaves.some((w) => (w.shooterCount ?? 0) > 0)).toBe(true);
+    expect(hardS1.enemyWaves.some((w) => (w.heavyCount ?? 0) > 0)).toBe(true);
+    expect(hardS1.enemyWaves.some((w) => (w.chargerCount ?? 0) > 0)).toBe(true);
     expect(hardS1.enemyWaves[0].count).toBeGreaterThan(baseS1.enemyWaves[0].count);
     expect(nmS1.enemyWaves[0].count).toBeGreaterThan(hardS1.enemyWaves[0].count);
-    expect(nmS1.enemyWaves[nmS1.enemyWaves.length - 1].count).toBeLessThanOrEqual(144);
-    expect(hardS1.enemyWaves[0].hpPerEnemy).toBeGreaterThan(baseS1.enemyWaves[0].hpPerEnemy);
-    expect(nmS1.boss.salvoInterval).toBeLessThan(baseS1.boss.salvoInterval);
+    expect(nmS1.enemyWaves[nmS1.enemyWaves.length - 1].count).toBeLessThanOrEqual(240);
+    expect(hardS1.enemyWaves[0].hpPerEnemy).toBeGreaterThan(normS1.enemyWaves[0].hpPerEnemy);
+    expect(nmS1.enemyWaves[0].hpPerEnemy).toBeGreaterThan(hardS1.enemyWaves[0].hpPerEnemy);
+    expect(nmS1.boss.salvoInterval).toBeLessThan(hardS1.boss.salvoInterval);
+
+    // Split Causeway Normal parity: 1 Goliath, zero shooters/heavies/chargers, sparse-to-long non-overlapping echelons
+    const normSplit = applyDifficultyToStage(CAMPAIGN_STAGES[1], 'NORMAL');
+    const hardSplit = applyDifficultyToStage(CAMPAIGN_STAGES[1], 'HARD');
+    expect(normSplit.splitCauseway).toBeDefined();
+    expect(normSplit.splitCauseway!.goliathSpawns).toHaveLength(1);
+    expect(hardSplit.splitCauseway!.goliathSpawns).toHaveLength(3);
+    expect(normSplit.splitCauseway!.rightEchelons.every((e) => e.rank !== 2)).toBe(true);
+    expect(normSplit.splitCauseway!.rightEchelons.every((e) => (e.shooterRatio ?? 0) === 0)).toBe(true);
+    expect(normSplit.splitCauseway!.rightEchelons.every((e) => (e.chargerRatio ?? 0) === 0)).toBe(true);
+    const normSplitTroopers = normSplit.splitCauseway!.rightEchelons.reduce(
+      (sum, e) => sum + e.cols * e.rows,
+      0
+    );
+    expect(normSplitTroopers).toBeGreaterThanOrEqual(1100);
+    expect(normSplitTroopers).toBeLessThanOrEqual(1600);
+    const firstEch = normSplit.splitCauseway!.rightEchelons[0];
+    const lastEch = normSplit.splitCauseway!.rightEchelons[normSplit.splitCauseway!.rightEchelons.length - 1];
+    expect(firstEch.cols * firstEch.rows).toBeLessThanOrEqual(14);
+    expect(lastEch.cols * lastEch.rows).toBeGreaterThanOrEqual(50);
   });
 });

@@ -6,7 +6,7 @@ import {
   type EnemyProjectileSystem,
 } from './EnemyProjectileSystem';
 
-const MAX_UNITS_PER_WAVE = 144;
+const MAX_UNITS_PER_WAVE = 240;
 const SHOOTER_TELEGRAPH_BASE_SEC = 0.48;
 const CHARGER_TELEGRAPH_BASE_SEC = 0.54;
 
@@ -33,7 +33,7 @@ export class EnemyWaveSlot {
   public lastStepFiredBolt = false;
   public lastStepStartedCharge = false;
 
-  // Per-unit Struct-of-Arrays for massive 40-144 unit tactical hordes, shooters, armored chargers & hit-flashes!
+  // Per-unit Struct-of-Arrays for massive 40-240 unit swarms, shooters, armored chargers & hit-flashes!
   public readonly unitCountCap = MAX_UNITS_PER_WAVE;
   public readonly unitAlive = new Uint8Array(MAX_UNITS_PER_WAVE);
   public readonly unitIsHeavy = new Uint8Array(MAX_UNITS_PER_WAVE);
@@ -57,6 +57,8 @@ export class EnemyWaveSlot {
 
   private totalConfigured = 0;
   private withinRenderRange = true;
+  private minUnitZ = 0;
+  private maxUnitZ = 0;
   private shooterWaveCooldown = 0.35;
   private chargerWaveCooldown = 0.65;
 
@@ -101,26 +103,76 @@ export class EnemyWaveSlot {
     const baseCoin = def.coinPerKill ?? 8;
     const spanHalfX =
       def.lane === 'CENTER'
-        ? this.formation === 'HORDE_TIDAL_WAVE'
-          ? 5.04
-          : this.formation === 'FIRING_SQUAD' || this.formation === 'SHIELD_PHALANX'
-            ? 4.94
-            : 4.82
+        ? total <= 24
+          ? 4.45
+          : this.formation === 'HORDE_TIDAL_WAVE'
+            ? 4.96
+            : this.formation === 'FIRING_SQUAD' || this.formation === 'SHIELD_PHALANX'
+              ? 4.86
+              : 4.74
         : 2.35;
 
+    // Sparse early waves spread loosely across fewer columns; larger waves stretch deeper down the road
+    // instead of crowding shoulder-to-shoulder into a flat brick right on the wave line!
     const cols =
       def.lane !== 'CENTER'
-        ? 5
-        : this.formation === 'HORDE_TIDAL_WAVE'
-          ? 10
-          : this.formation === 'FIRING_SQUAD' || total >= 68
-            ? 9
-            : total >= 40
-              ? 8
-              : 7;
+        ? 4
+        : total <= 24
+          ? 5
+          : total <= 48
+            ? 6
+            : total <= 96
+              ? 7
+              : total <= 155
+                ? 8
+                : 9;
     const totalRows = Math.max(1, Math.ceil(total / cols));
     const vanguardRowCutoff = Math.max(1, Math.round(totalRows * vanguardRatio));
     const centerCol = Math.floor(cols / 2);
+
+    const maxDepth = def.maxDepthMeters ?? (total > 120 ? 36 : 26);
+    const desiredRowSpacing =
+      total <= 24
+        ? 1.85
+        : total <= 48
+          ? 1.62
+          : total <= 96
+            ? 1.46
+            : total <= 155
+              ? 1.36
+              : 1.30;
+    const gridRowSpacing = Math.max(
+      0.94,
+      Math.min(desiredRowSpacing, (maxDepth - 1.4) / Math.max(1, totalRows - 1))
+    );
+
+    const pincerWingCols = total <= 30 ? 2 : total <= 96 ? 3 : 4;
+    const approxWingUnits = Math.ceil(Math.max(1, total - heavyTarget) * 0.5);
+    const approxWingRows = Math.max(1, Math.ceil(approxWingUnits / pincerWingCols));
+    const pincerRowSpacing = Math.max(
+      0.94,
+      Math.min(
+        total <= 30 ? 1.72 : 1.38,
+        (maxDepth - 1.4) / Math.max(1, approxWingRows - 1)
+      )
+    );
+
+    const wedgeMaxWidth = total <= 30 ? 5 : total <= 90 ? 7 : 9;
+    // Estimate total wedge rows so long wedges scale spacing smoothly within maxDepth
+    let estWedgeRem = total;
+    let estWedgeRows = 0;
+    while (estWedgeRem > 0) {
+      const rw = Math.min(wedgeMaxWidth, 1 + estWedgeRows * 2);
+      estWedgeRem -= rw;
+      estWedgeRows++;
+    }
+    const wedgeRowSpacing = Math.max(
+      0.94,
+      Math.min(
+        total <= 30 ? 1.75 : 1.40,
+        (maxDepth - 1.6) / Math.max(1, estWedgeRows - 1)
+      )
+    );
 
     const shooterTarget = Math.min(
       Math.max(0, total - heavyTarget),
@@ -174,12 +226,13 @@ export class EnemyWaveSlot {
 
     let assignedShooters = 0;
     let assignedChargers = 0;
+    let minConfiguredZ = def.z;
     let maxConfiguredZ = def.z;
 
-    // Wedge row tracker (1, 3, 5, 7, 9, 9, ... units per row)
+    // Tapered Wedge row tracker (1, 3, 5, 7, ... units per row)
     let wedgeRow = 0;
     let wedgeCol = 0;
-    let wedgeRowWidth = 2;
+    let wedgeRowWidth = 1;
 
     // Pincer wing cursors
     let pincerCenterIdx = 0;
@@ -220,8 +273,9 @@ export class EnemyWaveSlot {
       this.unitChargeState[i] = 0;
       this.unitChargeTimer[i] = 0;
 
-      const jitterX = (((i * 17 + 5) % 11) - 5) * 0.095;
-      const jitterZ = (((i * 13 + 3) % 9) - 4) * 0.11;
+      const hashX = (((i * 37 + row * 19 + 7) % 17) - 8) / 8;
+      const hashZ = (((i * 29 + row * 13 + 5) % 15) - 7) / 7;
+      const jitterX = hashX * (total <= 30 ? 0.62 : 0.44);
       let wx = this.x;
       let wz = def.z;
 
@@ -231,53 +285,59 @@ export class EnemyWaveSlot {
           const cCol = pincerCenterIdx % 2;
           const cRow = Math.floor(pincerCenterIdx / 2);
           wx = (cCol === 0 ? -0.68 : 0.68) + jitterX * 0.65;
-          wz = def.z - 0.35 - cRow * 1.18 + jitterZ * 0.6;
+          wz = def.z - 0.35 - cRow * 1.32 + hashZ * 0.38;
           pincerCenterIdx++;
         } else if (i % 2 === 0) {
-          // Left Pincer Column [-4.95, -1.85]
-          const wCols = 4;
-          const wCol = pincerLeftIdx % wCols;
-          const wRow = Math.floor(pincerLeftIdx / wCols);
-          const u = wCols > 1 ? wCol / (wCols - 1) : 0.5;
-          wx = -4.92 + u * 3.05 + jitterX * 0.75;
-          wz = def.z - wRow * 0.90 + jitterZ * 0.7;
+          // Long Left Pincer Stream [-4.92, -1.92]
+          const wCol = pincerLeftIdx % pincerWingCols;
+          const wRow = Math.floor(pincerLeftIdx / pincerWingCols);
+          const u = pincerWingCols > 1 ? wCol / (pincerWingCols - 1) : 0.5;
+          const leadStagger = u * pincerRowSpacing * 0.55;
+          wx = -4.92 + u * 2.95 + jitterX * 0.72;
+          wz = def.z - wRow * pincerRowSpacing - leadStagger + hashZ * (pincerRowSpacing * 0.32);
           pincerLeftIdx++;
         } else {
-          // Right Pincer Column [+1.85, +4.95]
-          const wCols = 4;
-          const wCol = pincerRightIdx % wCols;
-          const wRow = Math.floor(pincerRightIdx / wCols);
-          const u = wCols > 1 ? wCol / (wCols - 1) : 0.5;
-          wx = 1.87 + u * 3.05 + jitterX * 0.75;
-          wz = def.z - wRow * 0.90 + jitterZ * 0.7;
+          // Long Right Pincer Stream [+1.92, +4.92]
+          const wCol = pincerRightIdx % pincerWingCols;
+          const wRow = Math.floor(pincerRightIdx / pincerWingCols);
+          const u = pincerWingCols > 1 ? wCol / (pincerWingCols - 1) : 0.5;
+          const leadStagger = (1 - u) * pincerRowSpacing * 0.55;
+          wx = 1.97 + u * 2.95 + jitterX * 0.72;
+          wz = def.z - wRow * pincerRowSpacing - leadStagger + hashZ * (pincerRowSpacing * 0.32);
           pincerRightIdx++;
         }
       } else if (this.formation === 'WEDGE_BLITZ' && def.lane === 'CENTER') {
-        // Sharp inverted-V arrowhead led by Chargers & Heavies expanding across all 3 lanes
+        // Tapered streaming spearhead led by sparse point runners opening into a deep flowing column
         const uNorm = wedgeRowWidth > 1 ? wedgeCol / (wedgeRowWidth - 1) - 0.5 : 0;
-        const rowHalfSpan = Math.min(4.92, 0.72 + wedgeRow * 0.98);
-        wx = this.x + uNorm * rowHalfSpan * 2 + jitterX * 0.75;
-        wz = def.z - wedgeRow * 0.94 - Math.abs(uNorm) * 0.95 + jitterZ * 0.65;
+        const rowHalfSpan = Math.min(4.86, 0.58 + wedgeRow * 0.92);
+        wx = this.x + uNorm * rowHalfSpan * 2 + jitterX * 0.78;
+        wz =
+          def.z -
+          wedgeRow * wedgeRowSpacing -
+          Math.abs(uNorm) * (wedgeRowSpacing * 0.95) +
+          hashZ * (wedgeRowSpacing * 0.30);
         wedgeCol++;
         if (wedgeCol >= wedgeRowWidth) {
           wedgeCol = 0;
           wedgeRow++;
-          wedgeRowWidth = Math.min(9, 2 + wedgeRow * 2);
+          wedgeRowWidth = Math.min(wedgeMaxWidth, 1 + wedgeRow * 2);
         }
       } else {
         const col = i % cols;
         const uNorm = cols > 1 ? col / (cols - 1) - 0.5 : 0;
-        const rowShift = (row % 2) * 0.28 - 0.14;
-        const rowSpacing =
-          this.formation === 'HORDE_TIDAL_WAVE'
-            ? 0.86
-            : this.formation === 'SHIELD_PHALANX'
-              ? 0.90
-              : this.formation === 'FIRING_SQUAD'
-                ? 1.00
-                : 0.94;
+        const rowShift = (row % 2) * 0.34 - 0.17;
+        // Soft curved front edge + longitudinal wavelet so swarms stream organically instead of walling flat!
+        const frontCurveScale =
+          this.formation === 'SHIELD_PHALANX' && heavyTarget > 0 ? 0.35 : 0.90;
+        const frontCurve = Math.abs(uNorm) * (gridRowSpacing * frontCurveScale);
+        const clusterWave = Math.sin(row * 0.85 + col * 0.65) * (gridRowSpacing * 0.24);
         wx = this.x + uNorm * spanHalfX * 2 + jitterX + rowShift;
-        wz = def.z - row * rowSpacing + jitterZ;
+        wz =
+          def.z -
+          row * gridRowSpacing -
+          frontCurve +
+          clusterWave +
+          hashZ * (gridRowSpacing * 0.34);
       }
 
       wx = Math.max(-5.12, Math.min(5.12, wx));
@@ -285,6 +345,9 @@ export class EnemyWaveSlot {
 
       this.unitX[i] = wx;
       this.unitZ[i] = wz;
+      if (i === 0 || wz < minConfiguredZ) {
+        minConfiguredZ = wz;
+      }
       if (i === 0 || wz > maxConfiguredZ) {
         maxConfiguredZ = wz;
       }
@@ -306,7 +369,9 @@ export class EnemyWaveSlot {
       }
     }
 
-    this.z = Math.fround(maxConfiguredZ);
+    this.minUnitZ = Math.fround(minConfiguredZ);
+    this.maxUnitZ = Math.fround(maxConfiguredZ);
+    this.z = this.maxUnitZ;
   }
 
   public hide(): void {
@@ -331,7 +396,7 @@ export class EnemyWaveSlot {
     if (!this.active || this.aliveCount <= 0) {
       return;
     }
-    this.withinRenderRange = squadZ - this.z < 126;
+    this.withinRenderRange = squadZ - this.z < 148;
     if (!this.withinRenderRange) {
       this.isMarching = false;
       return;
@@ -389,6 +454,7 @@ export class EnemyWaveSlot {
 
     let alive = 0;
     let sumX = 0;
+    let minZ = 999999;
     let maxZ = -999999;
 
     for (let i = 0; i < this.totalConfigured; i++) {
@@ -534,6 +600,9 @@ export class EnemyWaveSlot {
 
       alive++;
       sumX += this.unitX[i];
+      if (this.unitZ[i] < minZ) {
+        minZ = this.unitZ[i];
+      }
       if (this.unitZ[i] > maxZ) {
         maxZ = this.unitZ[i];
       }
@@ -543,6 +612,7 @@ export class EnemyWaveSlot {
     if (
       withinEngage &&
       projectileSystem &&
+      boltDamage > 0 &&
       this.shooterWaveCooldown <= 0 &&
       activeTelegraphShooters < maxConcurrentShooters &&
       bestShooter0 >= 0
@@ -598,6 +668,8 @@ export class EnemyWaveSlot {
       this.active = false;
     } else {
       this.x = sumX / alive;
+      this.minUnitZ = minZ;
+      this.maxUnitZ = maxZ;
       this.z = maxZ;
     }
   }
@@ -648,10 +720,14 @@ export class EnemyWaveSlot {
       return -1;
     }
 
-    let bestIdx = -1;
-    let bestZ = -999999;
     const segMinZ = Math.min(bz, prevBz);
     const segMaxZ = Math.max(bz, prevBz);
+    if (segMaxZ < this.minUnitZ - 1.0 || segMinZ > this.maxUnitZ + 1.0) {
+      return -1;
+    }
+
+    let bestIdx = -1;
+    let bestZ = -999999;
 
     for (let i = 0; i < this.totalConfigured; i++) {
       if (this.unitAlive[i] === 0) {

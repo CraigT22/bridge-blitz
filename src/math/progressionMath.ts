@@ -15,6 +15,16 @@ export interface DifficultyProfile {
   readonly threatCadenceMult: number;
   readonly enemyBoltDamage: number;
   readonly chargerDamageBonus: number;
+  /** Whether regular waves, Split Causeway echelons, and Boss escorts spawn ranged shooters. */
+  readonly enableWaveShooters: boolean;
+  /** Whether regular waves, Split Causeway echelons, and Boss escorts spawn 4.2x HP Heavy Juggernauts. */
+  readonly enableWaveHeavies: boolean;
+  /** Whether Heavy units perform telegraphed 3.1x Armored Lane Charger rushes. */
+  readonly enableWaveChargers: boolean;
+  /** Whether Mid-Bridge Brutes summon a 50% HP flank ambush wave. */
+  readonly enableBruteAmbush: boolean;
+  /** Number of Mid-Bridge Brutes / Causeway Goliaths spawned per sector (1 = mid-bridge checkpoint, 3 = all). */
+  readonly midBruteCount: 1 | 3;
 }
 
 export const DIFFICULTY_ORDER: ReadonlyArray<DifficultyTier> = [
@@ -29,48 +39,63 @@ export const DIFFICULTY_PROFILES: Readonly<Record<DifficultyTier, DifficultyProf
     label: 'Normal',
     shortBadge: 'NORMAL 1×',
     coinMultiplier: 1.0,
-    enemyHpMult: 1.0,
+    enemyHpMult: 0.60,
     enemySpeedMult: 1.0,
-    waveCountMult: 1.0,
-    drumHpMult: 1.0,
-    gateCostMult: 1.0,
-    bossHpMult: 1.0,
+    waveCountMult: 1.55,
+    drumHpMult: 0.82,
+    gateCostMult: 0.82,
+    bossHpMult: 0.80,
     bossTempoMult: 1.0,
     threatCadenceMult: 1.0,
-    enemyBoltDamage: 2,
-    chargerDamageBonus: 2,
+    enemyBoltDamage: 0,
+    chargerDamageBonus: 0,
+    enableWaveShooters: false,
+    enableWaveHeavies: false,
+    enableWaveChargers: false,
+    enableBruteAmbush: false,
+    midBruteCount: 1,
   },
   HARD: {
     id: 'HARD',
     label: 'Hard',
     shortBadge: 'HARD 1.5×',
     coinMultiplier: 1.5,
-    enemyHpMult: 1.65,
-    enemySpeedMult: 1.18,
-    waveCountMult: 1.20,
-    drumHpMult: 1.48,
-    gateCostMult: 1.36,
-    bossHpMult: 1.65,
-    bossTempoMult: 1.24,
-    threatCadenceMult: 1.45,
-    enemyBoltDamage: 3,
-    chargerDamageBonus: 3,
+    enemyHpMult: 1.15,
+    enemySpeedMult: 1.12,
+    waveCountMult: 1.15,
+    drumHpMult: 1.18,
+    gateCostMult: 1.16,
+    bossHpMult: 1.20,
+    bossTempoMult: 1.16,
+    threatCadenceMult: 1.20,
+    enemyBoltDamage: 2,
+    chargerDamageBonus: 2,
+    enableWaveShooters: true,
+    enableWaveHeavies: true,
+    enableWaveChargers: true,
+    enableBruteAmbush: true,
+    midBruteCount: 3,
   },
   NIGHTMARE: {
     id: 'NIGHTMARE',
     label: 'Nightmare',
     shortBadge: 'NIGHTMARE 2.25×',
     coinMultiplier: 2.25,
-    enemyHpMult: 2.45,
-    enemySpeedMult: 1.32,
-    waveCountMult: 1.35,
-    drumHpMult: 1.98,
-    gateCostMult: 1.72,
-    bossHpMult: 2.35,
-    bossTempoMult: 1.42,
-    threatCadenceMult: 1.85,
+    enemyHpMult: 1.95,
+    enemySpeedMult: 1.26,
+    waveCountMult: 1.30,
+    drumHpMult: 1.65,
+    gateCostMult: 1.55,
+    bossHpMult: 1.90,
+    bossTempoMult: 1.36,
+    threatCadenceMult: 1.65,
     enemyBoltDamage: 4,
     chargerDamageBonus: 4,
+    enableWaveShooters: true,
+    enableWaveHeavies: true,
+    enableWaveChargers: true,
+    enableBruteAmbush: true,
+    midBruteCount: 3,
   },
 };
 

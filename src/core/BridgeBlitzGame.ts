@@ -86,7 +86,6 @@ const RAINBOW_SPARK_HEX = [
   0xb83bff,
 ] as const;
 const BEST_PROGRESS_STORAGE_KEY = 'bridge_blitz_best_progress_v1';
-const SPLIT_TRACK_MILESTONES: ReadonlyArray<number> = [0.35, 0.70];
 
 export class BridgeBlitzGame {
   private readonly saveManager = new SaveManager();
@@ -674,7 +673,11 @@ export class BridgeBlitzGame {
       this.boss.configure(stage.boss, -zBase + stage.trackLength);
       this.boss.hide();
 
-      this.hud.setTrackMilestones(SPLIT_TRACK_MILESTONES);
+      const scSpan = Math.max(1, stage.splitCauseway.siegeColumnSpan);
+      const splitMilestones = stage.splitCauseway.goliathSpawns.map((g) =>
+        Math.min(0.95, Math.max(0.12, Math.abs(g.z) / scSpan))
+      );
+      this.hud.setTrackMilestones(splitMilestones);
 
       // Center squad cleanly at x = 0 in the open foreground arena (matches comp Hub framing cleanly!)
       this.squad.x = 0;
@@ -1310,10 +1313,20 @@ export class BridgeBlitzGame {
     const save = this.saveManager.getData();
     const diffProfile = getDifficultyProfile(save.difficulty);
     const stageScale = Math.pow(1.20, Math.max(0, this.activeStageDef.stageNumber - 1));
-    const baseUnitHp = Math.max(18, Math.round(24 * stageScale * diffProfile.enemyHpMult));
-    const count = Math.max(10, Math.min(22, escortCount));
-    const heavyCount = Math.max(2, Math.min(6, Math.round(count * 0.25)));
-    const shooterCount = Math.max(3, Math.min(8, Math.round(count * 0.30)));
+    const baseUnitHp = Math.max(8, Math.round(24 * stageScale * diffProfile.enemyHpMult));
+    const count = diffProfile.enableWaveHeavies
+      ? Math.max(10, Math.min(22, escortCount))
+      : Math.max(14, Math.min(28, Math.round(escortCount * 1.25)));
+    const heavyCount = diffProfile.enableWaveHeavies
+      ? Math.max(2, Math.min(6, Math.round(count * 0.25)))
+      : 0;
+    const shooterCount = diffProfile.enableWaveShooters
+      ? Math.max(3, Math.min(8, Math.round(count * 0.30)))
+      : 0;
+    const chargerCount =
+      diffProfile.enableWaveChargers && heavyCount > 0
+        ? Math.min(heavyCount, this.boss.isEnraged ? 3 : 2)
+        : 0;
 
     slot.configure({
       z: this.boss.z + 2.4,
@@ -1325,7 +1338,8 @@ export class BridgeBlitzGame {
       coinPerKill: Math.max(5, Math.round(5 + this.activeStageDef.stageNumber * 1.5)),
       heavyCount,
       shooterCount,
-      chargerCount: Math.min(heavyCount, this.boss.isEnraged ? 3 : 2),
+      chargerCount,
+      maxDepthMeters: 12,
     });
     const isUnicorn = save.settings.skinTheme === 'UNICORN';
     this.vfx.spawnShockwave(0, this.boss.z + 2.2, 4.8, 0.38, isUnicorn ? 0x1a88ff : 0xff3b5c);
@@ -1354,19 +1368,29 @@ export class BridgeBlitzGame {
     const diffProfile = getDifficultyProfile(save.difficulty);
     const stageScale = Math.pow(1.20, Math.max(0, this.activeStageDef.stageNumber - 1));
     const count = Math.min(18, Math.round(10 * diffProfile.waveCountMult));
-    const heavyCount = Math.max(2, Math.min(4, Math.round(count * 0.24)));
+    const heavyCount = diffProfile.enableWaveHeavies
+      ? Math.max(2, Math.min(4, Math.round(count * 0.24)))
+      : 0;
+    const shooterCount = diffProfile.enableWaveShooters
+      ? Math.max(3, Math.round(count * 0.32))
+      : 0;
+    const chargerCount =
+      diffProfile.enableWaveChargers && heavyCount > 0
+        ? Math.min(heavyCount, 2)
+        : 0;
 
     slot.configure({
       z: bruteZ - 2.2,
       lane: 'CENTER',
       formation: 'PINCER_FLANK',
       count,
-      hpPerEnemy: Math.max(16, Math.round(20 * stageScale * diffProfile.enemyHpMult)),
+      hpPerEnemy: Math.max(10, Math.round(20 * stageScale * diffProfile.enemyHpMult)),
       speed: Number((3.65 * diffProfile.enemySpeedMult).toFixed(2)),
       coinPerKill: Math.max(4, Math.round(4 + this.activeStageDef.stageNumber * 1.4)),
       heavyCount,
-      shooterCount: Math.max(3, Math.round(count * 0.32)),
-      chargerCount: Math.min(heavyCount, 2),
+      shooterCount,
+      chargerCount,
+      maxDepthMeters: 14,
     });
     const isUnicorn = save.settings.skinTheme === 'UNICORN';
     this.vfx.spawnShockwave(0, bruteZ - 1.5, 4.4, 0.36, isUnicorn ? 0x22e868 : 0xff3b5c);
@@ -1911,7 +1935,11 @@ export class BridgeBlitzGame {
           bruteBlockingGateZ,
           diffProfile.bossTempoMult
         );
-        if (brute.lastStepSummonReinforcements && !isSplit) {
+        if (
+          brute.lastStepSummonReinforcements &&
+          !isSplit &&
+          diffProfile.enableBruteAmbush
+        ) {
           this.spawnBruteAmbushWave(brute.z);
         }
         if (bruteSmash) {

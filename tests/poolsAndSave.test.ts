@@ -145,10 +145,13 @@ describe('ObjectPool & Core State Integrity', () => {
       ).toBe(true);
       expect(stage.tireStacks.length).toBe(24);
       expect(stage.enemyWaves.length).toBe(16);
-      expect(stage.enemyWaves[0].count).toBeGreaterThanOrEqual(38);
-      expect(stage.enemyWaves[stage.enemyWaves.length - 1].count).toBeGreaterThanOrEqual(136);
+      // Sparse opening scouts -> rhythmic variance -> massive climax waves!
+      expect(stage.enemyWaves[0].count).toBeGreaterThanOrEqual(14);
+      expect(stage.enemyWaves[0].count).toBeLessThanOrEqual(24);
+      expect(stage.enemyWaves[stage.enemyWaves.length - 1].count).toBeGreaterThanOrEqual(144);
+      expect(stage.enemyWaves[2].count).toBeLessThan(stage.enemyWaves[1].count); // rhythmic ebb & flow
       const totalWaveEnemies = stage.enemyWaves.reduce((sum, w) => sum + w.count, 0);
-      expect(totalWaveEnemies).toBeGreaterThanOrEqual(1500);
+      expect(totalWaveEnemies).toBeGreaterThanOrEqual(1050);
       expect(stage.enemyWaves.some((w) => w.formation === 'WEDGE_BLITZ')).toBe(true);
       expect(stage.enemyWaves.some((w) => w.formation === 'PINCER_FLANK')).toBe(true);
       expect(stage.enemyWaves.some((w) => w.formation === 'SHIELD_PHALANX')).toBe(true);
@@ -174,8 +177,9 @@ describe('ObjectPool & Core State Integrity', () => {
           (sum, ech) => sum + ech.cols * ech.rows,
           0
         );
-        expect(totalRightTroopers).toBeGreaterThanOrEqual(800);
+        expect(totalRightTroopers).toBeGreaterThanOrEqual(650);
         expect(totalRightTroopers).toBeLessThanOrEqual(1024);
+        expect(stage.splitCauseway!.rightEchelons[0].cols * stage.splitCauseway!.rightEchelons[0].rows).toBeLessThanOrEqual(12);
         expect(stage.splitCauseway!.goliathSpawns.length).toBe(3);
         expect(stage.splitCauseway!.marchSpeed).toBeGreaterThanOrEqual(6.80);
         expect(stage.splitCauseway!.leftQueue[0].barrelHp).toBeGreaterThanOrEqual(35);
@@ -620,5 +624,79 @@ describe('ObjectPool & Core State Integrity', () => {
     expect(boss.isEnraged).toBe(false);
     expect(boss.lastStepSummonEscorts).toBe(true);
     expect(boss.lastStepEscortCount).toBeGreaterThanOrEqual(12);
+  });
+
+  it('deploys v8.5 Normal waves from sparse openers to long streaming 224-grunt rivers with zero shots, heavies, or chargers', async () => {
+    const THREE = await import('three');
+    const { applyDifficultyToStage } = await import('../src/core/StageData');
+    const { EnemyProjectileSystem } = await import('../src/entities/EnemyProjectileSystem');
+
+    const normStage = applyDifficultyToStage(CAMPAIGN_STAGES[0], 'NORMAL');
+    const openerDef = normStage.enemyWaves[0];
+    const finaleDef = normStage.enemyWaves[normStage.enemyWaves.length - 1];
+
+    const opener = new EnemyWaveSlot(3);
+    opener.configure(openerDef);
+    const finale = new EnemyWaveSlot(4);
+    finale.configure(finaleDef);
+
+    expect(opener.aliveCount).toBe(openerDef.count);
+    expect(opener.aliveCount).toBeLessThanOrEqual(28);
+    expect(finale.aliveCount).toBe(finaleDef.count);
+    expect(finale.aliveCount).toBeGreaterThanOrEqual(200);
+    expect(finale.aliveCount).toBeLessThanOrEqual(240);
+
+    // Measure longitudinal depth along Z: late waves stretch into long streaming rivers rather than brick walls!
+    let openMinZ = Infinity;
+    let openMaxZ = -Infinity;
+    for (let i = 0; i < opener.getConfiguredCount(); i++) {
+      if (opener.unitZ[i] < openMinZ) openMinZ = opener.unitZ[i];
+      if (opener.unitZ[i] > openMaxZ) openMaxZ = opener.unitZ[i];
+      expect(opener.unitIsHeavy[i]).toBe(0);
+      expect(opener.unitIsShooter[i]).toBe(0);
+      expect(opener.unitIsCharger[i]).toBe(0);
+    }
+
+    let finMinZ = Infinity;
+    let finMaxZ = -Infinity;
+    for (let i = 0; i < finale.getConfiguredCount(); i++) {
+      if (finale.unitZ[i] < finMinZ) finMinZ = finale.unitZ[i];
+      if (finale.unitZ[i] > finMaxZ) finMaxZ = finale.unitZ[i];
+      expect(finale.unitIsHeavy[i]).toBe(0);
+      expect(finale.unitIsShooter[i]).toBe(0);
+      expect(finale.unitIsCharger[i]).toBe(0);
+    }
+
+    const openerSpan = openMaxZ - openMinZ;
+    const finaleSpan = finMaxZ - finMinZ;
+    expect(openerSpan).toBeGreaterThanOrEqual(5.5);
+    expect(finaleSpan).toBeGreaterThanOrEqual(26.0);
+    expect(finaleSpan).toBeGreaterThan(openerSpan * 2.2);
+
+    // Verify Normal finale wave fires ZERO bolts and triggers ZERO charger rushes during active engagement
+    const scene = new THREE.Scene();
+    const proj = new EnemyProjectileSystem(scene);
+    const squadZ = finale.z + 24;
+    let firedAny = false;
+    let chargedAny = false;
+    for (let step = 0; step < 50; step++) {
+      proj.beginTelegraphs();
+      finale.update(0.05, 0, squadZ, null, proj, 1.0, 0);
+      proj.finishTelegraphs();
+      if (finale.lastStepFiredBolt) firedAny = true;
+      if (finale.lastStepStartedCharge) chargedAny = true;
+      proj.update(0.05, 0, squadZ, 20);
+    }
+    expect(firedAny).toBe(false);
+    expect(chargedAny).toBe(false);
+    expect(proj.activeBoltCount).toBe(0);
+
+    // Verify 256-stride piercing entityId remains collision-free even on 224-unit waves
+    const hitX = finale.unitX[0];
+    const hitZ = finale.unitZ[0];
+    const hitResult = finale.tryBulletHit(hitX, hitZ, hitZ + 2, 1, -1);
+    expect(hitResult).toBeGreaterThanOrEqual(0);
+    expect(finale.lastHitUnitEntityId).toBeGreaterThanOrEqual(finale.entityId * 256);
+    expect(finale.lastHitUnitEntityId).toBeLessThan((finale.entityId + 1) * 256);
   });
 });
