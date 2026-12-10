@@ -319,9 +319,9 @@ export function createEquippedWeaponGeometry(
   const px = EQUIPPED_GUN_PIVOT_X;
   const py = EQUIPPED_GUN_PIVOT_Y;
 
-  const darkMetal = 0x26303d;
-  const steelLight = 0x869ab0;
-  const polymerDark = 0x181e26;
+  const darkMetal = 0x34465d;
+  const steelLight = 0x92a8be;
+  const polymerDark = 0x263447;
   const brassGold = 0xf5b82e;
 
   if (tier === 1) {
@@ -452,7 +452,7 @@ export function createEquippedWeaponGeometry(
     // Lv5: Split-Rail Plasma Pulse Rifle with glowing cyan accelerator coils!
     const coreChassis = new THREE.BoxGeometry(0.092, 0.115, 0.48);
     coreChassis.translate(px, py + 0.01, -0.34);
-    parts.push(tagEquippedPart(coreChassis, 0x1e2938));
+    parts.push(tagEquippedPart(coreChassis, 0x2f4058));
 
     const upperRail = new THREE.BoxGeometry(0.068, 0.036, 0.54);
     upperRail.translate(px, py + 0.076, -0.76);
@@ -492,6 +492,60 @@ export function createEquippedWeaponGeometry(
   merged.translate(px, spinAxisY, -0.28);
   attachWeldedOutlineNormals(merged, 'aSpinPart');
   return merged;
+}
+
+function createShowcaseWeaponOutlineMaterial(): THREE.MeshBasicMaterial {
+  const mat = new THREE.MeshBasicMaterial({
+    color: 0x090e16,
+    side: THREE.BackSide,
+  });
+  mat.customProgramCacheKey = () => 'showcase-weapon-cel-outline-v84';
+  mat.onBeforeCompile = (shader) => {
+    shader.vertexShader = shader.vertexShader
+      .replace(
+        '#include <common>',
+        `#include <common>
+        attribute vec3 aOutlineNormal;`
+      )
+      .replace(
+        '#include <begin_vertex>',
+        `#include <begin_vertex>
+        {
+          vec3 safeNorm = aOutlineNormal / max(0.0001, length(aOutlineNormal));
+          transformed += safeNorm * 0.015;
+        }`
+      );
+  };
+  return mat;
+}
+
+const _sharedShowcaseOutlineMat = createShowcaseWeaponOutlineMaterial();
+
+function attachShowcaseWeaponCelOutlines(root: THREE.Group): void {
+  const targetMeshes: THREE.Mesh[] = [];
+  root.traverse((obj) => {
+    if (
+      obj instanceof THREE.Mesh &&
+      obj.material instanceof THREE.MeshStandardMaterial &&
+      !obj.userData.isWeaponOutline
+    ) {
+      targetMeshes.push(obj);
+    }
+  });
+
+  for (let i = 0; i < targetMeshes.length; i++) {
+    const mesh = targetMeshes[i];
+    const geo = mesh.geometry as THREE.BufferGeometry;
+    if (!geo.attributes.aOutlineNormal) {
+      if (!geo.attributes.normal) {
+        geo.computeVertexNormals();
+      }
+      attachWeldedOutlineNormals(geo);
+    }
+    const outline = new THREE.Mesh(geo, _sharedShowcaseOutlineMat);
+    outline.userData.isWeaponOutline = true;
+    mesh.add(outline);
+  }
 }
 
 function createUnicornShowcaseWeaponGroup(tier: WeaponTierId): ShowcaseWeaponRig {
@@ -773,6 +827,7 @@ function createUnicornShowcaseWeaponGroup(tier: WeaponTierId): ShowcaseWeaponRig
     root.add(scepter, pommel, headMain, snout, crown, alicornHorn);
   }
 
+  attachShowcaseWeaponCelOutlines(root);
   return { tier, root, spinCluster };
 }
 
@@ -793,26 +848,32 @@ export function createShowcaseWeaponGroup(
   const accentHex = getWeaponDisplaySpec(tier, 'TACTICAL').colorHex;
 
   const gunmetalMat = new THREE.MeshStandardMaterial({
-    color: 0x26313f,
+    color: 0x3b4f68,
+    emissive: 0x101c2d,
+    emissiveIntensity: 0.36,
     roughness: 0.34,
-    metalness: 0.48,
+    metalness: 0.28,
   });
   const brushedSteelMat = new THREE.MeshStandardMaterial({
-    color: 0x8fa3b8,
+    color: 0xa2b8cf,
+    emissive: 0x1a2a3e,
+    emissiveIntensity: 0.28,
     roughness: 0.26,
-    metalness: 0.5,
+    metalness: 0.30,
   });
   const polymerMat = new THREE.MeshStandardMaterial({
-    color: 0x161b22,
-    roughness: 0.68,
+    color: 0x2f4058,
+    emissive: 0x0c1624,
+    emissiveIntensity: 0.32,
+    roughness: 0.50,
     metalness: 0.14,
   });
   const accentMat = new THREE.MeshStandardMaterial({
     color: accentHex,
     emissive: accentHex,
-    emissiveIntensity: tier === 5 ? 0.65 : 0.28,
+    emissiveIntensity: tier === 5 ? 0.65 : 0.34,
     roughness: 0.28,
-    metalness: 0.36,
+    metalness: 0.26,
   });
   const glowMat = new THREE.MeshBasicMaterial({
     color: accentHex,
@@ -1090,5 +1151,6 @@ export function createShowcaseWeaponGroup(
     );
   }
 
+  attachShowcaseWeaponCelOutlines(root);
   return { tier, root, spinCluster };
 }

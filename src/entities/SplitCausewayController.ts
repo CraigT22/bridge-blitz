@@ -70,6 +70,20 @@ export type SplitBarrelHitResult =
 
 const _missResult: SplitBarrelHitResult = { type: 'NONE' };
 
+function evalQueueDepthCurve(
+  effSlot: number,
+  v0: number,
+  v1: number,
+  v2: number,
+  v3: number
+): number {
+  if (effSlot <= 0) return v0;
+  if (effSlot <= 1) return v0 + (v1 - v0) * effSlot;
+  if (effSlot <= 2) return v1 + (v2 - v1) * (effSlot - 1);
+  if (effSlot <= 3) return v2 + (v3 - v2) * (effSlot - 2);
+  return v3;
+}
+
 interface LeftQueueVisualSlot {
   readonly entityId: number;
   readonly group: THREE.Group;
@@ -77,7 +91,10 @@ interface LeftQueueVisualSlot {
   readonly barrelMat: THREE.MeshStandardMaterial;
   readonly hoopMat: THREE.MeshStandardMaterial;
   readonly hpTex: EditableArcadeHpTexture;
+  readonly hpMat: THREE.MeshBasicMaterial;
   readonly gateArchGroup: THREE.Group;
+  readonly gatePanel: THREE.Mesh;
+  readonly gateMat: THREE.MeshBasicMaterial;
   readonly gateTex: EditableGateTexture;
   readonly rewardPedestalGroup: THREE.Group;
   readonly glowHaloMat: THREE.MeshBasicMaterial;
@@ -85,6 +102,10 @@ interface LeftQueueVisualSlot {
   readonly coinGroup: THREE.Group;
   readonly weaponRigsByTheme: Record<SkinThemeId, Record<WeaponTierId, ShowcaseWeaponRig>>;
   readonly weaponBadgesByTheme: Record<SkinThemeId, Record<WeaponTierId, THREE.Mesh>>;
+  readonly weaponBadgeMatsByTheme: Record<
+    SkinThemeId,
+    Record<WeaponTierId, THREE.MeshBasicMaterial>
+  >;
   boundNodeIndex: number;
   flashTimer: number;
   flashCooldown: number;
@@ -222,15 +243,14 @@ export class SplitCausewayController {
 
       // Bold Dark-Glass Tactical HUD HP Plaque on chunky front barrel face
       const hpTex = new EditableArcadeHpTexture();
-      const hpMesh = new THREE.Mesh(
-        new THREE.PlaneGeometry(2.86, 1.60),
-        new THREE.MeshBasicMaterial({
-          map: hpTex.texture,
-          transparent: true,
-          depthWrite: false,
-        })
-      );
+      const hpMat = new THREE.MeshBasicMaterial({
+        map: hpTex.texture,
+        transparent: true,
+        depthWrite: false,
+      });
+      const hpMesh = new THREE.Mesh(new THREE.PlaneGeometry(2.86, 1.60), hpMat);
       hpMesh.position.set(0, 1.16, 1.32);
+      hpMesh.renderOrder = VISIBLE_QUEUE_SLOTS - s;
       group.add(hpMesh);
 
       // Paired Half-Bridge Hex-Grid Holo-Gate Arch tucked tightly behind pod (`z = -1.95`)
@@ -250,16 +270,18 @@ export class SplitCausewayController {
       }
 
       const gateTex = new EditableGateTexture(false);
+      const gateMat = new THREE.MeshBasicMaterial({
+        map: gateTex.texture,
+        transparent: true,
+        side: THREE.DoubleSide,
+        depthWrite: false,
+      });
       const gatePanel = new THREE.Mesh(
         new THREE.PlaneGeometry(LEFT_GATE_PANEL_WIDTH, LEFT_GATE_PANEL_HEIGHT),
-        new THREE.MeshBasicMaterial({
-          map: gateTex.texture,
-          transparent: true,
-          side: THREE.DoubleSide,
-          depthWrite: false,
-        })
+        gateMat
       );
       gatePanel.position.set(0, 2.58, 0);
+      gatePanel.renderOrder = VISIBLE_QUEUE_SLOTS - s;
       gateArchGroup.add(gatePanel);
       group.add(gateArchGroup);
 
@@ -273,6 +295,7 @@ export class SplitCausewayController {
         transparent: true,
         blending: THREE.AdditiveBlending,
         depthWrite: false,
+        toneMapped: false,
       });
       const glowHaloMesh = new THREE.Mesh(new THREE.PlaneGeometry(2.35, 2.35), glowHaloMat);
       glowHaloMesh.position.set(0, 0.06, -0.16);
@@ -289,36 +312,59 @@ export class SplitCausewayController {
         4: createShowcaseWeaponGroup(4, theme),
         5: createShowcaseWeaponGroup(5, theme),
       });
-      const buildBadgeSet = (theme: SkinThemeId): Record<WeaponTierId, THREE.Mesh> => ({
-        1: new THREE.Mesh(
-          badgeGeo,
-          new THREE.MeshBasicMaterial({ map: createStaticWeaponBadgeTexture(1, theme), transparent: true, depthWrite: false })
-        ),
-        2: new THREE.Mesh(
-          badgeGeo,
-          new THREE.MeshBasicMaterial({ map: createStaticWeaponBadgeTexture(2, theme), transparent: true, depthWrite: false })
-        ),
-        3: new THREE.Mesh(
-          badgeGeo,
-          new THREE.MeshBasicMaterial({ map: createStaticWeaponBadgeTexture(3, theme), transparent: true, depthWrite: false })
-        ),
-        4: new THREE.Mesh(
-          badgeGeo,
-          new THREE.MeshBasicMaterial({ map: createStaticWeaponBadgeTexture(4, theme), transparent: true, depthWrite: false })
-        ),
-        5: new THREE.Mesh(
-          badgeGeo,
-          new THREE.MeshBasicMaterial({ map: createStaticWeaponBadgeTexture(5, theme), transparent: true, depthWrite: false })
-        ),
+      const buildBadgeMatSet = (
+        theme: SkinThemeId
+      ): Record<WeaponTierId, THREE.MeshBasicMaterial> => ({
+        1: new THREE.MeshBasicMaterial({
+          map: createStaticWeaponBadgeTexture(1, theme),
+          transparent: true,
+          depthWrite: false,
+        }),
+        2: new THREE.MeshBasicMaterial({
+          map: createStaticWeaponBadgeTexture(2, theme),
+          transparent: true,
+          depthWrite: false,
+        }),
+        3: new THREE.MeshBasicMaterial({
+          map: createStaticWeaponBadgeTexture(3, theme),
+          transparent: true,
+          depthWrite: false,
+        }),
+        4: new THREE.MeshBasicMaterial({
+          map: createStaticWeaponBadgeTexture(4, theme),
+          transparent: true,
+          depthWrite: false,
+        }),
+        5: new THREE.MeshBasicMaterial({
+          map: createStaticWeaponBadgeTexture(5, theme),
+          transparent: true,
+          depthWrite: false,
+        }),
+      });
+      const buildBadgeMeshSet = (
+        mats: Record<WeaponTierId, THREE.MeshBasicMaterial>
+      ): Record<WeaponTierId, THREE.Mesh> => ({
+        1: new THREE.Mesh(badgeGeo, mats[1]),
+        2: new THREE.Mesh(badgeGeo, mats[2]),
+        3: new THREE.Mesh(badgeGeo, mats[3]),
+        4: new THREE.Mesh(badgeGeo, mats[4]),
+        5: new THREE.Mesh(badgeGeo, mats[5]),
       });
 
       const weaponRigsByTheme: Record<SkinThemeId, Record<WeaponTierId, ShowcaseWeaponRig>> = {
         TACTICAL: buildWeaponSet('TACTICAL'),
         UNICORN: buildWeaponSet('UNICORN'),
       };
+      const weaponBadgeMatsByTheme: Record<
+        SkinThemeId,
+        Record<WeaponTierId, THREE.MeshBasicMaterial>
+      > = {
+        TACTICAL: buildBadgeMatSet('TACTICAL'),
+        UNICORN: buildBadgeMatSet('UNICORN'),
+      };
       const weaponBadgesByTheme: Record<SkinThemeId, Record<WeaponTierId, THREE.Mesh>> = {
-        TACTICAL: buildBadgeSet('TACTICAL'),
-        UNICORN: buildBadgeSet('UNICORN'),
+        TACTICAL: buildBadgeMeshSet(weaponBadgeMatsByTheme.TACTICAL),
+        UNICORN: buildBadgeMeshSet(weaponBadgeMatsByTheme.UNICORN),
       };
 
       for (const theme of ['TACTICAL', 'UNICORN'] as const) {
@@ -331,6 +377,7 @@ export class SplitCausewayController {
 
           const badge = weaponBadgesByTheme[theme][t];
           badge.position.set(0, 0.92, 0.12);
+          badge.renderOrder = VISIBLE_QUEUE_SLOTS - s;
           badge.visible = false;
           rewardPedestalGroup.add(badge);
         }
@@ -347,7 +394,10 @@ export class SplitCausewayController {
         barrelMat,
         hoopMat,
         hpTex,
+        hpMat,
         gateArchGroup,
+        gatePanel,
+        gateMat,
         gateTex,
         rewardPedestalGroup,
         glowHaloMat,
@@ -355,6 +405,7 @@ export class SplitCausewayController {
         coinGroup,
         weaponRigsByTheme,
         weaponBadgesByTheme,
+        weaponBadgeMatsByTheme,
         boundNodeIndex: -1,
         flashTimer: 0,
         flashCooldown: 0,
@@ -632,6 +683,47 @@ export class SplitCausewayController {
           }
         }
       }
+      this.applySlotQueueFocus(slot, s);
+    }
+  }
+
+  /**
+   * Smoothly attenuates queued slots behind the active front slot (`s >= 1`) using continuous
+   * effective slot depth (`s + slideOffsetZ / QUEUE_SLOT_SPACING_Z`) so front slot `s === 0`
+   * commands 100% scale & brightness, `s === 1` sits slightly dimmed/compact, and `s >= 2`
+   * ghosts cleanly at ~0.35 opacity with zero overlapping text soup or advance pop!
+   */
+  private applySlotQueueFocus(slot: LeftQueueVisualSlot, slotIndex: number): void {
+    const effSlot = slotIndex + this.slideOffsetZ / QUEUE_SLOT_SPACING_Z;
+    const gateOpacity = evalQueueDepthCurve(effSlot, 1.0, 0.62, 0.35, 0.22);
+    const gateScale = evalQueueDepthCurve(effSlot, 1.0, 0.88, 0.78, 0.70);
+    const badgeOpacity = evalQueueDepthCurve(effSlot, 1.0, 0.58, 0.35, 0.20);
+    const badgeScale = evalQueueDepthCurve(effSlot, 1.0, 0.84, 0.72, 0.64);
+    const pedestalScale = evalQueueDepthCurve(effSlot, 1.0, 0.88, 0.78, 0.70);
+    const haloOpacity = evalQueueDepthCurve(effSlot, 1.0, 0.56, 0.32, 0.18);
+    const hpOpacity = evalQueueDepthCurve(effSlot, 1.0, 0.76, 0.45, 0.28);
+    const brightness = evalQueueDepthCurve(effSlot, 1.0, 0.84, 0.68, 0.56);
+
+    slot.gateMat.opacity = gateOpacity;
+    slot.gateMat.color.setRGB(brightness, brightness, brightness);
+    slot.gateArchGroup.scale.set(gateScale, gateScale, 1);
+
+    slot.hpMat.opacity = hpOpacity;
+    slot.hpMat.color.setRGB(brightness, brightness, brightness);
+
+    slot.rewardPedestalGroup.scale.setScalar(pedestalScale);
+    slot.glowHaloMat.opacity = haloOpacity;
+
+    const badges = slot.weaponBadgesByTheme[this.skinTheme];
+    const badgeMats = slot.weaponBadgeMatsByTheme[this.skinTheme];
+    for (const t of [1, 2, 3, 4, 5] as const) {
+      const badge = badges[t];
+      if (badge.visible) {
+        badge.scale.set(badgeScale, badgeScale, 1);
+        const mat = badgeMats[t];
+        mat.opacity = badgeOpacity;
+        mat.color.setRGB(brightness, brightness, brightness);
+      }
     }
   }
 
@@ -644,6 +736,7 @@ export class SplitCausewayController {
       }
       const worldZ = frontWorldZ - s * QUEUE_SLOT_SPACING_Z - this.slideOffsetZ;
       slot.group.position.set(LEFT_LANE_CENTER_X, this.queueSinkY, worldZ);
+      this.applySlotQueueFocus(slot, s);
     }
   }
 

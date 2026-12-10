@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import type { SkinThemeId } from '../core/types';
 import { computeSquadOuterRadius } from '../math/formationMath';
 
@@ -13,6 +14,206 @@ const _quat = new THREE.Quaternion();
 const _euler = new THREE.Euler();
 const _scale = new THREE.Vector3();
 const _mat4 = new THREE.Matrix4();
+
+function prepMergedPart(geo: THREE.BufferGeometry): THREE.BufferGeometry {
+  if (!geo.attributes.normal) {
+    geo.computeVertexNormals();
+  }
+  const nonIndexed = geo.index ? geo.toNonIndexed() : geo.clone();
+  nonIndexed.deleteAttribute('uv');
+  geo.dispose();
+  return nonIndexed;
+}
+
+/**
+ * Bright hot-white inner plasma spear core pointing forward along +Z with tapered rear tail (-Z).
+ */
+function createEnemySpearInnerCoreGeometry(): THREE.BufferGeometry {
+  const nose = new THREE.ConeGeometry(0.11, 0.80, 4, 1, false);
+  nose.rotateX(Math.PI / 2); // Apex points +Z (toward player)
+  nose.translate(0, 0, 0.44);
+
+  const rear = new THREE.ConeGeometry(0.11, 0.90, 4, 1, false);
+  rear.rotateX(-Math.PI / 2); // Apex points -Z (trailing tail)
+  rear.translate(0, 0, -0.41);
+
+  const parts = [prepMergedPart(nose), prepMergedPart(rear)];
+  const merged = mergeGeometries(parts, false);
+  for (const p of parts) {
+    p.dispose();
+  }
+  return merged;
+}
+
+/**
+ * Saturated glowing outer plasma lance + 4 spinning radial fins + elongated tapered wake tail
+ * pointing backward along -Z, with smooth front-to-tail `aAlpha` fade.
+ */
+function createEnemySpearOuterLanceGeometry(): THREE.BufferGeometry {
+  const parts: THREE.BufferGeometry[] = [];
+
+  // Leading outer plasma spearhead pointing +Z
+  const spearHead = new THREE.ConeGeometry(0.24, 1.06, 4, 1, false);
+  spearHead.rotateX(Math.PI / 2);
+  spearHead.translate(0, 0, 0.45);
+  parts.push(prepMergedPart(spearHead));
+
+  // 4 radial spinning plasma stabilizer fins around the spear shoulder
+  for (let k = 0; k < 4; k++) {
+    const ang = (k / 4) * Math.PI * 2 + Math.PI / 4;
+    const fin = new THREE.ConeGeometry(0.09, 0.78, 4, 1, false);
+    fin.rotateX(-Math.PI / 2);
+    fin.scale(0.32, 1.48, 1.0);
+    fin.translate(0, 0.14, -0.14);
+    fin.rotateZ(ang);
+    parts.push(prepMergedPart(fin));
+  }
+
+  // Long tapered plasma wake tail cone pointing backward along -Z
+  const wakeTail = new THREE.ConeGeometry(0.23, 2.08, 6, 4, true);
+  wakeTail.rotateX(-Math.PI / 2); // Apex points -Z
+  wakeTail.translate(0, 0, -1.04);
+  parts.push(prepMergedPart(wakeTail));
+
+  const merged = mergeGeometries(parts, false);
+  for (const p of parts) {
+    p.dispose();
+  }
+
+  // Attach smooth front (+Z tip) -> rear (-Z tail) alpha fade so wake feathers cleanly to 0
+  const posAttr = merged.attributes.position as THREE.BufferAttribute;
+  const alphas = new Float32Array(posAttr.count);
+  const tipZ = 0.98;
+  const tailZ = -2.08;
+  const span = tipZ - tailZ;
+  for (let i = 0; i < posAttr.count; i++) {
+    const z = posAttr.getZ(i);
+    const t = Math.max(0, Math.min(1, (tipZ - z) / span));
+    alphas[i] = Math.pow(1 - t, 1.55);
+  }
+  merged.setAttribute('aAlpha', new THREE.BufferAttribute(alphas, 1));
+  return merged;
+}
+
+/**
+ * Crisp dark silhouette core shell (BackSide) around the leading spear body so incoming shots pop
+ * cleanly against both bright Unicorn daylight and dark Tactical viaducts.
+ */
+function createEnemySpearOutlineGeometry(): THREE.BufferGeometry {
+  const nose = new THREE.ConeGeometry(0.185, 0.90, 4, 1, false);
+  nose.rotateX(Math.PI / 2);
+  nose.translate(0, 0, 0.45);
+
+  const rear = new THREE.ConeGeometry(0.185, 0.80, 4, 1, false);
+  rear.rotateX(-Math.PI / 2);
+  rear.translate(0, 0, -0.40);
+
+  const parts = [prepMergedPart(nose), prepMergedPart(rear)];
+  const merged = mergeGeometries(parts, false);
+  for (const p of parts) {
+    p.dispose();
+  }
+  return merged;
+}
+
+function createEnemySpearOuterMaterial(cacheKey: string): THREE.MeshBasicMaterial {
+  const mat = new THREE.MeshBasicMaterial({
+    color: 0x24e6ff,
+    transparent: true,
+    opacity: 0.92,
+    blending: THREE.AdditiveBlending,
+    depthWrite: false,
+    toneMapped: false,
+  });
+  mat.customProgramCacheKey = () => cacheKey;
+  mat.onBeforeCompile = (shader) => {
+    shader.vertexShader = shader.vertexShader
+      .replace(
+        '#include <common>',
+        `#include <common>
+        attribute float aAlpha;
+        varying float vAlpha;`
+      )
+      .replace(
+        '#include <begin_vertex>',
+        `#include <begin_vertex>
+        vAlpha = aAlpha;`
+      );
+    shader.fragmentShader = shader.fragmentShader
+      .replace(
+        '#include <common>',
+        `#include <common>
+        varying float vAlpha;`
+      )
+      .replace(
+        '#include <dithering_fragment>',
+        `#include <dithering_fragment>
+        gl_FragColor.a *= clamp(vAlpha, 0.0, 1.0);`
+      );
+  };
+  return mat;
+}
+
+/**
+ * Procedural scrolling crimson-gold warning chevron texture for Armored Charger rush lanes
+ * (matches Boss salvo lane clarity so incoming charger rushes pop instantly in peripheral vision!).
+ */
+function createChargerChevronTexture(): THREE.Texture {
+  if (typeof document === 'undefined') {
+    const tex = new THREE.DataTexture(new Uint8Array([255, 64, 84, 180]), 1, 1);
+    tex.wrapS = THREE.ClampToEdgeWrapping;
+    tex.wrapT = THREE.RepeatWrapping;
+    tex.needsUpdate = true;
+    return tex;
+  }
+  const canvas = document.createElement('canvas');
+  canvas.width = 128;
+  canvas.height = 128;
+  const ctx = canvas.getContext('2d')!;
+  ctx.clearRect(0, 0, 128, 128);
+
+  // Saturated crimson warning corridor fill
+  ctx.fillStyle = 'rgba(255, 28, 62, 0.44)';
+  ctx.fillRect(4, 0, 120, 128);
+
+  // Crisp luminous crimson-gold hazard edge rails
+  ctx.fillStyle = 'rgba(255, 56, 88, 0.92)';
+  ctx.fillRect(0, 0, 10, 128);
+  ctx.fillRect(118, 0, 10, 128);
+  ctx.fillStyle = 'rgba(255, 224, 88, 0.95)';
+  ctx.fillRect(10, 0, 4, 128);
+  ctx.fillRect(114, 0, 4, 128);
+
+  // Bold forward-pointing (+Z toward player) golden-crimson warning chevrons
+  for (const cy of [26, 90]) {
+    ctx.beginPath();
+    ctx.moveTo(18, cy - 18);
+    ctx.lineTo(64, cy + 16);
+    ctx.lineTo(110, cy - 18);
+    ctx.lineTo(110, cy + 4);
+    ctx.lineTo(64, cy + 38);
+    ctx.lineTo(18, cy + 4);
+    ctx.closePath();
+    ctx.fillStyle = 'rgba(255, 210, 68, 0.94)';
+    ctx.fill();
+
+    // Hot white-gold leading chevron crest
+    ctx.beginPath();
+    ctx.moveTo(22, cy - 2);
+    ctx.lineTo(64, cy + 30);
+    ctx.lineTo(106, cy - 2);
+    ctx.strokeStyle = 'rgba(255, 248, 200, 0.88)';
+    ctx.lineWidth = 4;
+    ctx.stroke();
+  }
+
+  const tex = new THREE.CanvasTexture(canvas);
+  tex.wrapS = THREE.ClampToEdgeWrapping;
+  tex.wrapT = THREE.RepeatWrapping;
+  tex.repeat.set(1, 5);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  return tex;
+}
 
 /**
  * Pure hit-test helper for lane-locked enemy projectiles so unit tests can verify dodge vs. hit geometry.
@@ -32,9 +233,9 @@ export function doesEnemyBoltHitSquad(
 
 /**
  * Zero-GC pooled single-pass WebGL system for v8.2 Active Enemy Threats:
- * 1. Ranged Enemy Bolts (glowing core + cel-outline + asphalt lane halo ring)
+ * 1. Ranged Enemy Spinning Plasma Spears (hot-white inner core + saturated outer lance/wake + cel-outline + road halo)
  * 2. Ranged Shooter charge-up telegraph orbs
- * 3. Armored Lane Charger ground-projected rush warning lanes
+ * 3. Armored Lane Charger scrolling crimson-gold chevron ground warning lanes
  */
 export class EnemyProjectileSystem {
   public activeBoltCount = 0;
@@ -51,6 +252,7 @@ export class EnemyProjectileSystem {
   public readonly boltAge = new Float32Array(MAX_ENEMY_BOLTS);
 
   private readonly boltCoreMesh: THREE.InstancedMesh;
+  private readonly boltInnerCoreMesh: THREE.InstancedMesh;
   private readonly boltOutlineMesh: THREE.InstancedMesh;
   private readonly boltHaloMesh: THREE.InstancedMesh;
   private readonly boltCoreMat: THREE.MeshBasicMaterial;
@@ -60,29 +262,37 @@ export class EnemyProjectileSystem {
   private readonly telegraphOrbMat: THREE.MeshBasicMaterial;
   private telegraphOrbCursor = 0;
 
+  private readonly chargerChevronTex: THREE.Texture;
   private readonly chargerLaneMesh: THREE.InstancedMesh;
   private readonly chargerLaneMat: THREE.MeshBasicMaterial;
   private chargerLaneCursor = 0;
+  private maxChargerLaneLen = 14;
 
   private skinTheme: SkinThemeId = 'UNICORN';
   private animClock = 0;
 
   constructor(scene: THREE.Scene) {
-    // 1. Enemy Bolts (Core + Cel Outline + Ground Halo Ring)
-    const coreGeo = new THREE.OctahedronGeometry(0.36, 1);
-    coreGeo.scale(1.0, 0.92, 1.48);
-    this.boltCoreMat = new THREE.MeshBasicMaterial({
-      color: 0x38d8ff,
-      toneMapped: false,
-    });
-    this.boltCoreMesh = new THREE.InstancedMesh(coreGeo, this.boltCoreMat, MAX_ENEMY_BOLTS);
+    // 1. Directional Spinning Enemy Plasma Spears (Outer Lance + Hot-White Inner Core + Silhouette + Ground Halo)
+    const outerLanceGeo = createEnemySpearOuterLanceGeometry();
+    this.boltCoreMat = createEnemySpearOuterMaterial('enemy-plasma-spear-v84');
+    this.boltCoreMesh = new THREE.InstancedMesh(outerLanceGeo, this.boltCoreMat, MAX_ENEMY_BOLTS);
     this.boltCoreMesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
     this.boltCoreMesh.frustumCulled = false;
     this.boltCoreMesh.count = 0;
     scene.add(this.boltCoreMesh);
 
-    const outlineGeo = new THREE.OctahedronGeometry(0.42, 1);
-    outlineGeo.scale(1.0, 0.92, 1.48);
+    const innerCoreGeo = createEnemySpearInnerCoreGeometry();
+    const innerCoreMat = new THREE.MeshBasicMaterial({
+      color: 0xfff8f4,
+      toneMapped: false,
+    });
+    this.boltInnerCoreMesh = new THREE.InstancedMesh(innerCoreGeo, innerCoreMat, MAX_ENEMY_BOLTS);
+    this.boltInnerCoreMesh.instanceMatrix = this.boltCoreMesh.instanceMatrix;
+    this.boltInnerCoreMesh.frustumCulled = false;
+    this.boltInnerCoreMesh.count = 0;
+    scene.add(this.boltInnerCoreMesh);
+
+    const outlineGeo = createEnemySpearOutlineGeometry();
     const outlineMat = new THREE.MeshBasicMaterial({
       color: 0x070b14,
       side: THREE.BackSide,
@@ -93,7 +303,7 @@ export class EnemyProjectileSystem {
     this.boltOutlineMesh.count = 0;
     scene.add(this.boltOutlineMesh);
 
-    const haloGeo = new THREE.RingGeometry(0.28, 0.66, 16);
+    const haloGeo = new THREE.RingGeometry(0.26, 0.64, 16);
     haloGeo.rotateX(-Math.PI / 2);
     this.boltHaloMat = new THREE.MeshBasicMaterial({
       color: 0x22ff7a,
@@ -102,6 +312,7 @@ export class EnemyProjectileSystem {
       blending: THREE.AdditiveBlending,
       side: THREE.DoubleSide,
       depthWrite: false,
+      toneMapped: false,
     });
     this.boltHaloMesh = new THREE.InstancedMesh(haloGeo, this.boltHaloMat, MAX_ENEMY_BOLTS);
     this.boltHaloMesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
@@ -117,6 +328,7 @@ export class EnemyProjectileSystem {
       opacity: 0.92,
       blending: THREE.AdditiveBlending,
       depthWrite: false,
+      toneMapped: false,
     });
     this.telegraphOrbMesh = new THREE.InstancedMesh(
       orbGeo,
@@ -128,16 +340,19 @@ export class EnemyProjectileSystem {
     this.telegraphOrbMesh.count = 0;
     scene.add(this.telegraphOrbMesh);
 
-    // 3. Armored Charger Ground Warning Lanes
-    const laneGeo = new THREE.PlaneGeometry(1.52, 1.0);
+    // 3. Armored Charger Ground Warning Lanes (scrolling crimson-gold warning chevrons!)
+    this.chargerChevronTex = createChargerChevronTexture();
+    const laneGeo = new THREE.PlaneGeometry(1.68, 1.0);
     laneGeo.rotateX(-Math.PI / 2);
     this.chargerLaneMat = new THREE.MeshBasicMaterial({
-      color: 0xff2854,
+      color: 0xffffff,
+      map: this.chargerChevronTex,
       transparent: true,
-      opacity: 0.42,
+      opacity: 0.68,
       blending: THREE.AdditiveBlending,
       side: THREE.DoubleSide,
       depthWrite: false,
+      toneMapped: false,
     });
     this.chargerLaneMesh = new THREE.InstancedMesh(
       laneGeo,
@@ -155,10 +370,11 @@ export class EnemyProjectileSystem {
   public setSkinTheme(theme: SkinThemeId): void {
     this.skinTheme = theme;
     const isUnicorn = theme === 'UNICORN';
-    this.boltCoreMat.color.setHex(isUnicorn ? 0x24d8ff : 0xff3b4e);
-    this.boltHaloMat.color.setHex(isUnicorn ? 0x22f874 : 0xff7a22);
+    this.boltCoreMat.color.setHex(isUnicorn ? 0x1ee6ff : 0xff2448);
+    this.boltHaloMat.color.setHex(isUnicorn ? 0x22f890 : 0xff6e24);
     this.telegraphOrbMat.color.setHex(isUnicorn ? 0x52f8ff : 0xffcf40);
-    this.chargerLaneMat.color.setHex(isUnicorn ? 0x1a88ff : 0xff2854);
+    // Keep crimson-gold warning chevron texture untinted so rush lanes pop vividly in both skins
+    this.chargerLaneMat.color.setHex(0xffffff);
   }
 
   public clear(): void {
@@ -168,6 +384,7 @@ export class EnemyProjectileSystem {
     this.telegraphOrbCursor = 0;
     this.chargerLaneCursor = 0;
     this.boltCoreMesh.count = 0;
+    this.boltInnerCoreMesh.count = 0;
     this.boltOutlineMesh.count = 0;
     this.boltHaloMesh.count = 0;
     this.telegraphOrbMesh.count = 0;
@@ -191,6 +408,7 @@ export class EnemyProjectileSystem {
   public beginTelegraphs(): void {
     this.telegraphOrbCursor = 0;
     this.chargerLaneCursor = 0;
+    this.maxChargerLaneLen = 6;
   }
 
   public pushShooterTelegraph(x: number, z: number, progress: number): void {
@@ -219,12 +437,15 @@ export class EnemyProjectileSystem {
       return;
     }
     const len = Math.max(1.5, endZ - startZ);
+    if (len > this.maxChargerLaneLen) {
+      this.maxChargerLaneLen = len;
+    }
     const midZ = (startZ + endZ) * 0.5;
     const widthScale = isRushing
-      ? 1.12
-      : 0.55 + Math.max(0, Math.min(1, progress)) * 0.62;
+      ? 1.14
+      : 0.62 + Math.max(0, Math.min(1, progress)) * 0.58;
     const idx = this.chargerLaneCursor++;
-    _pos.set(x, 0.044, midZ);
+    _pos.set(x, 0.046, midZ);
     _quat.identity();
     _scale.set(widthScale, 1, len);
     _mat4.compose(_pos, _quat, _scale);
@@ -238,6 +459,10 @@ export class EnemyProjectileSystem {
     }
     this.chargerLaneMesh.count = this.chargerLaneCursor;
     if (this.chargerLaneCursor > 0) {
+      this.chargerChevronTex.repeat.set(
+        1,
+        Math.max(2.5, Math.min(9.0, this.maxChargerLaneLen * 0.36))
+      );
       this.chargerLaneMesh.instanceMatrix.needsUpdate = true;
     }
   }
@@ -293,19 +518,20 @@ export class EnemyProjectileSystem {
       this.boltAge[i] = nextAge;
       this.boltZ[i] = nextZ;
 
-      const spin = nextAge * 14 + i * 1.1;
-      const pulse = 1.0 + Math.sin(spin * 1.4) * 0.12;
+      // Spin cleanly around the longitudinal Z travel axis so spearhead always aims +Z and wake trails -Z!
+      const spin = nextAge * 18.0 + i * 1.1;
+      const radialPulse = 1.0 + Math.sin(spin * 0.9) * 0.08;
       _pos.set(bx, this.boltY[i], nextZ);
-      _euler.set(spin * 0.4, 0, spin);
+      _euler.set(0, 0, spin);
       _quat.setFromEuler(_euler);
-      _scale.set(pulse, pulse, pulse);
+      _scale.set(radialPulse, radialPulse, 1.08);
       _mat4.compose(_pos, _quat, _scale);
       this.boltCoreMesh.setMatrixAt(i, _mat4);
 
-      _pos.set(bx, 0.052, nextZ);
+      _pos.set(bx, 0.052, nextZ - 0.18);
       _quat.identity();
-      const hScale = 1.0 + Math.sin(spin * 1.2) * 0.16;
-      _scale.set(hScale, 1, hScale);
+      const hScale = 1.0 + Math.sin(spin * 0.9) * 0.14;
+      _scale.set(hScale * 0.86, 1, hScale * 1.52);
       _mat4.compose(_pos, _quat, _scale);
       this.boltHaloMesh.setMatrixAt(i, _mat4);
 
@@ -313,6 +539,7 @@ export class EnemyProjectileSystem {
     }
 
     this.boltCoreMesh.count = this.activeBoltCount;
+    this.boltInnerCoreMesh.count = this.activeBoltCount;
     this.boltOutlineMesh.count = this.activeBoltCount;
     this.boltHaloMesh.count = this.activeBoltCount;
     if (this.activeBoltCount > 0) {
@@ -320,9 +547,10 @@ export class EnemyProjectileSystem {
       this.boltHaloMesh.instanceMatrix.needsUpdate = true;
     }
 
-    // Subtle skin-aware flicker on active charger warning lanes
+    // Scroll crimson-gold warning chevrons rapidly toward player (+Z) & pulse visibility (0.55..0.78)
     if (this.chargerLaneCursor > 0) {
-      const flick = 0.34 + 0.18 * Math.sin(this.animClock * 18);
+      this.chargerChevronTex.offset.y = (this.chargerChevronTex.offset.y + dt * 4.0) % 1;
+      const flick = 0.665 + 0.115 * Math.sin(this.animClock * 18);
       this.chargerLaneMat.opacity = flick;
     }
     void this.skinTheme;

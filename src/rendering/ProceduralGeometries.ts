@@ -928,7 +928,7 @@ export function createHeavyBoyEnemyGeometry(): THREE.BufferGeometry {
 
 /**
  * Attaches a smooth front-to-tail `aAlpha` attribute to projectile geometries so tips blaze bright
- * at 100% opacity while tails taper smoothly to transparent (`0.0`) in single-pass WebGL!
+ * at 100% opacity while long tails feather smoothly to transparent (`0.0`) in single-pass WebGL!
  */
 function attachProjectileAlphaFade(
   geo: THREE.BufferGeometry,
@@ -942,75 +942,80 @@ function attachProjectileAlphaFade(
     const z = posAttr.getZ(i);
     // t = 0 at leading nose (-Z), t = 1 at trailing tail (+Z)
     const t = Math.max(0, Math.min(1, (z - noseZ) / span));
-    // Smooth concave ramp: bright solid tip/mid-body, feathering cleanly to transparent tail!
+    // Smooth concave ramp: blazing solid nose/core feathering smoothly to alpha=0 tail!
     alphas[i] = Math.pow(1 - t, 1.55);
   }
   geo.setAttribute('aAlpha', new THREE.BufferAttribute(alphas, 1));
 }
 
-const ROYGBIV_STRIPE_RGB: readonly [number, number, number][] = [
-  [1.00, 0.16, 0.30], // Red
-  [1.00, 0.56, 0.10], // Orange
-  [1.00, 0.92, 0.14], // Yellow
-  [0.14, 0.94, 0.42], // Green
-  [0.16, 0.64, 1.00], // Blue
-  [0.78, 0.26, 1.00], // Violet
-];
+function setUniformVertexRgb(
+  geo: THREE.BufferGeometry,
+  r: number,
+  g: number,
+  b: number
+): void {
+  const colAttr = geo.getAttribute('color') as THREE.BufferAttribute;
+  const arr = colAttr.array as Float32Array;
+  for (let k = 0; k < arr.length; k += 3) {
+    arr[k] = r;
+    arr[k + 1] = g;
+    arr[k + 2] = b;
+  }
+}
 
 /**
  * Girls vs. Boys Unicorn Lv1 Projectile:
- * Slender glowing ROYGBIV rainbow streak with a bright pure-white tip tapering smoothly to a transparent tail!
+ * Sleek elongated (~2.32m) starlight dart with 4-point swept nose flare and luminous golden-white
+ * core tapering smoothly to an alpha=0 tail (tinted per-tier via AdditiveBlending instanceColor).
  */
 export function createMagicStarBoltGeometry(): THREE.BufferGeometry {
   const parts: THREE.BufferGeometry[] = [];
-  const zSegs = 5;
-  const totalLen = 0.94;
-  const noseZ = -totalLen * 0.5;
-  const tailZ = totalLen * 0.5;
-  const segLen = totalLen / zSegs;
-  const baseBandW = 0.040;
-  const totalW = ROYGBIV_STRIPE_RGB.length * baseBandW;
+  const noseZ = -1.36;
+  const tailZ = 0.96;
 
-  for (let b = 0; b < ROYGBIV_STRIPE_RGB.length; b++) {
-    const [cr, cg, cb] = ROYGBIV_STRIPE_RGB[b];
-    const xBase = -totalW * 0.5 + (b + 0.5) * baseBandW;
+  // Outer luminous starlight energy wake tapering cleanly to tail (+Z)
+  const outerWake = new THREE.ConeGeometry(0.068, 1.92, 6, 4, true);
+  outerWake.rotateX(Math.PI / 2);
+  outerWake.scale(1.0, 0.58, 1.0);
+  const outerTagged = tagPartGeometry(outerWake, 0xffffff, 0);
+  setUniformVertexRgb(outerTagged, 0.86, 0.82, 0.88);
+  parts.push(outerTagged);
 
-    for (let s = 0; s < zSegs; s++) {
-      // s = 0 at leading nose (-Z), s = zSegs-1 at trailing tail (+Z)
-      const tMid = (s + 0.5) / zSegs;
-      const taper = 1.0 - tMid * 0.74;
-      const zCenter = noseZ + tMid * totalLen;
-      const segW = baseBandW * taper * 1.08;
-      const segH = 0.056 * (1.0 - tMid * 0.55);
+  // Blazing golden-white inner starlight core needle
+  const coreNeedle = new THREE.ConeGeometry(0.030, 1.72, 5, 3, true);
+  coreNeedle.rotateX(Math.PI / 2);
+  coreNeedle.translate(0, 0, -0.22);
+  const coreTagged = tagPartGeometry(coreNeedle, 0xffffff, 0);
+  setUniformVertexRgb(coreTagged, 1.88, 1.74, 1.46);
+  parts.push(coreTagged);
 
-      const box = new THREE.BoxGeometry(segW, segH, segLen * 1.12);
-      box.translate(xBase * taper, 0, zCenter);
-      const tagged = tagPartGeometry(box, 0xffffff, 0);
-      const colAttr = tagged.getAttribute('color') as THREE.BufferAttribute;
-      const arr = colAttr.array as Float32Array;
-      const whiteLead = tMid < 0.22 ? 0.55 : 0.0;
-      for (let k = 0; k < arr.length; k += 3) {
-        arr[k] = Math.min(1.45, cr * 1.15 + whiteLead);
-        arr[k + 1] = Math.min(1.45, cg * 1.15 + whiteLead);
-        arr[k + 2] = Math.min(1.45, cb * 1.15 + whiteLead);
-      }
-      parts.push(tagged);
-    }
-  }
+  // Swept 4-point starlight cross-flare blades nestled behind nose
+  const flareH = new THREE.ConeGeometry(0.115, 0.56, 4, 1, false);
+  flareH.rotateY(Math.PI / 4);
+  flareH.rotateX(Math.PI / 2);
+  flareH.scale(1.05, 0.16, 1.0);
+  flareH.translate(0, 0, -0.74);
+  const flareHTagged = tagPartGeometry(flareH, 0xffffff, 0);
+  setUniformVertexRgb(flareHTagged, 1.62, 1.48, 1.24);
+  parts.push(flareHTagged);
 
-  // Blazing pure-white leading spearhead tip
-  const tip = new THREE.ConeGeometry(0.108, 0.24, 6);
+  const flareV = new THREE.ConeGeometry(0.095, 0.50, 4, 1, false);
+  flareV.rotateY(Math.PI / 4);
+  flareV.rotateX(Math.PI / 2);
+  flareV.scale(0.18, 1.0, 1.0);
+  flareV.translate(0, 0, -0.76);
+  const flareVTagged = tagPartGeometry(flareV, 0xffffff, 0);
+  setUniformVertexRgb(flareVTagged, 1.62, 1.48, 1.24);
+  parts.push(flareVTagged);
+
+  // Razor crystalline leading spearhead tip (-Z)
+  const tip = new THREE.ConeGeometry(0.062, 0.40, 4, 1, true);
+  tip.rotateY(Math.PI / 4);
   tip.rotateX(-Math.PI / 2);
-  tip.scale(1.12, 0.65, 1.0);
-  tip.translate(0, 0.005, noseZ - 0.05);
+  tip.scale(1.05, 0.58, 1.0);
+  tip.translate(0, 0, -1.16);
   const tipTagged = tagPartGeometry(tip, 0xffffff, 0);
-  {
-    const colAttr = tipTagged.getAttribute('color') as THREE.BufferAttribute;
-    const arr = colAttr.array as Float32Array;
-    for (let k = 0; k < arr.length; k++) {
-      arr[k] = 1.85;
-    }
-  }
+  setUniformVertexRgb(tipTagged, 2.15, 2.04, 1.88);
   parts.push(tipTagged);
 
   const merged = mergeGeometries(parts, false);
@@ -1018,67 +1023,60 @@ export function createMagicStarBoltGeometry(): THREE.BufferGeometry {
     p.dispose();
   }
   merged.deleteAttribute('aPartId');
-  attachProjectileAlphaFade(merged, noseZ - 0.18, tailZ);
+  attachProjectileAlphaFade(merged, noseZ, tailZ);
   return merged;
 }
 
 /**
  * Girls vs. Boys Unicorn Lv2–Lv5 Projectile:
- * Crisp, bright ROYGBIV swept rainbow arrowhead with blazing pure-white diamond nose tapering to transparent tail!
+ * Sleek elongated (~2.72m) swept star-lance with twin crescent wing-streamers and razor crystal nose
+ * tapering smoothly to an alpha=0 tail (scaled & tinted per-tier including Lv4 rainbow & Lv5 1.65x star-wave).
  */
 export function createUnicornArrowheadGeometry(): THREE.BufferGeometry {
   const parts: THREE.BufferGeometry[] = [];
-  const zSegs = 5;
-  const totalLen = 1.06;
-  const noseZ = -totalLen * 0.5;
-  const tailZ = totalLen * 0.5;
-  const segLen = totalLen / zSegs;
-  const baseBandW = 0.046;
-  const totalW = ROYGBIV_STRIPE_RGB.length * baseBandW;
+  const noseZ = -1.56;
+  const tailZ = 1.16;
 
-  for (let b = 0; b < ROYGBIV_STRIPE_RGB.length; b++) {
-    const [cr, cg, cb] = ROYGBIV_STRIPE_RGB[b];
-    const xBase = -totalW * 0.5 + (b + 0.5) * baseBandW;
-    const distFromCenter = Math.abs(xBase) / Math.max(0.01, totalW * 0.5);
-    // Swept chevron arrow stagger: outer stripes trail slightly behind center tip!
-    const sweepLagZ = distFromCenter * 0.19;
+  // Outer luminous swept energy lance wake
+  const outerWake = new THREE.ConeGeometry(0.108, 2.16, 4, 4, true);
+  outerWake.rotateY(Math.PI / 4);
+  outerWake.rotateX(Math.PI / 2);
+  outerWake.scale(1.12, 0.34, 1.0);
+  outerWake.translate(0, 0, 0.08);
+  const outerTagged = tagPartGeometry(outerWake, 0xffffff, 0);
+  setUniformVertexRgb(outerTagged, 0.84, 0.84, 0.84);
+  parts.push(outerTagged);
 
-    for (let s = 0; s < zSegs; s++) {
-      const tMid = (s + 0.5) / zSegs;
-      const taper = 1.04 - tMid * 0.68;
-      const zCenter = noseZ + sweepLagZ + tMid * (totalLen - sweepLagZ);
-      const segW = baseBandW * taper * 1.08;
-      const segH = 0.064 * (1.0 - tMid * 0.52);
-
-      const box = new THREE.BoxGeometry(segW, segH, segLen * 1.14);
-      box.translate(xBase * (1.0 + (1 - tMid) * 0.12) * taper, 0.01, zCenter);
-      const tagged = tagPartGeometry(box, 0xffffff, 0);
-      const colAttr = tagged.getAttribute('color') as THREE.BufferAttribute;
-      const arr = colAttr.array as Float32Array;
-      const boost = s === 0 ? 0.22 : 0.0;
-      for (let k = 0; k < arr.length; k += 3) {
-        arr[k] = Math.min(1.45, cr * 1.14 + boost);
-        arr[k + 1] = Math.min(1.45, cg * 1.14 + boost);
-        arr[k + 2] = Math.min(1.45, cb * 1.14 + boost);
-      }
-      parts.push(tagged);
-    }
+  // Twin sleek swept starlight crescent wing-streamers
+  for (const sideSign of [-1, 1]) {
+    const wing = new THREE.ConeGeometry(0.052, 1.32, 4, 3, true);
+    wing.rotateY(Math.PI / 4);
+    wing.rotateX(Math.PI / 2);
+    wing.scale(0.88, 0.24, 1.0);
+    wing.rotateY(-sideSign * 0.10);
+    wing.translate(sideSign * 0.115, 0.005, -0.26);
+    const wingTagged = tagPartGeometry(wing, 0xffffff, 0);
+    setUniformVertexRgb(wingTagged, 0.96, 0.92, 0.98);
+    parts.push(wingTagged);
   }
 
-  // Crisp bright white-prismatic arrowhead chevron nose
-  const arrowNose = new THREE.ConeGeometry(0.19, 0.36, 4);
+  // Blazing inner starlight laser spine
+  const innerSpine = new THREE.ConeGeometry(0.042, 2.18, 5, 4, true);
+  innerSpine.rotateX(Math.PI / 2);
+  innerSpine.scale(1.0, 0.62, 1.0);
+  innerSpine.translate(0, 0, -0.17);
+  const spineTagged = tagPartGeometry(innerSpine, 0xffffff, 0);
+  setUniformVertexRgb(spineTagged, 1.82, 1.78, 1.74);
+  parts.push(spineTagged);
+
+  // Razor diamond star-spearhead nose (-Z)
+  const arrowNose = new THREE.ConeGeometry(0.105, 0.56, 4, 1, true);
   arrowNose.rotateY(Math.PI / 4);
   arrowNose.rotateX(-Math.PI / 2);
-  arrowNose.scale(1.16, 0.45, 1.0);
-  arrowNose.translate(0, 0.015, noseZ - 0.07);
+  arrowNose.scale(1.12, 0.36, 1.0);
+  arrowNose.translate(0, 0, -1.28);
   const noseTagged = tagPartGeometry(arrowNose, 0xffffff, 0);
-  {
-    const colAttr = noseTagged.getAttribute('color') as THREE.BufferAttribute;
-    const arr = colAttr.array as Float32Array;
-    for (let k = 0; k < arr.length; k++) {
-      arr[k] = 2.05;
-    }
-  }
+  setUniformVertexRgb(noseTagged, 2.18, 2.12, 2.04);
   parts.push(noseTagged);
 
   const merged = mergeGeometries(parts, false);
@@ -1086,65 +1084,44 @@ export function createUnicornArrowheadGeometry(): THREE.BufferGeometry {
     p.dispose();
   }
   merged.deleteAttribute('aPartId');
-  attachProjectileAlphaFade(merged, noseZ - 0.25, tailZ);
+  attachProjectileAlphaFade(merged, noseZ, tailZ);
   return merged;
 }
 
 /**
  * Tactical Skin Lv1 Projectile:
- * Crisp glowing peach/salmon-orange bolt with bright pure-white leading tip tapering to transparent tail!
+ * Razor-sharp elongated (~2.34m) electric energy tracer dart with incandescent white core and
+ * smooth alpha=0 tail feathering (tinted per-tier via AdditiveBlending instanceColor).
  */
 export function createTracerBoltGeometry(): THREE.BufferGeometry {
   const parts: THREE.BufferGeometry[] = [];
-  const noseZ = -0.48;
-  const tailZ = 0.50;
+  const noseZ = -1.36;
+  const tailZ = 0.98;
 
-  // Crisp peach/salmon-orange outer teardrop wake tapering to tail
-  const outerWake = new THREE.ConeGeometry(0.108, 0.94, 6);
+  // Sleek outer luminous plasma wake tapering to tail (+Z)
+  const outerWake = new THREE.ConeGeometry(0.066, 1.94, 6, 4, true);
   outerWake.rotateX(Math.PI / 2);
-  outerWake.scale(1.0, 0.72, 1.0);
-  outerWake.translate(0, 0, 0.02);
-  const outerTagged = tagPartGeometry(outerWake, 0xff8562, 0);
-  {
-    const colAttr = outerTagged.getAttribute('color') as THREE.BufferAttribute;
-    const arr = colAttr.array as Float32Array;
-    for (let k = 0; k < arr.length; k += 3) {
-      arr[k] = 1.28;
-      arr[k + 1] = 0.64;
-      arr[k + 2] = 0.44;
-    }
-  }
+  outerWake.scale(1.0, 0.56, 1.0);
+  outerWake.translate(0, 0, 0.01);
+  const outerTagged = tagPartGeometry(outerWake, 0xffffff, 0);
+  setUniformVertexRgb(outerTagged, 0.84, 0.84, 0.84);
   parts.push(outerTagged);
 
-  // Hot luminous core streak
-  const coreTail = new THREE.ConeGeometry(0.054, 0.68, 6);
+  // Razor white-hot inner laser needle
+  const coreTail = new THREE.ConeGeometry(0.030, 1.74, 5, 3, true);
   coreTail.rotateX(Math.PI / 2);
-  coreTail.translate(0, 0, -0.09);
-  const coreTagged = tagPartGeometry(coreTail, 0xffd2b8, 0);
-  {
-    const colAttr = coreTagged.getAttribute('color') as THREE.BufferAttribute;
-    const arr = colAttr.array as Float32Array;
-    for (let k = 0; k < arr.length; k += 3) {
-      arr[k] = 1.65;
-      arr[k + 1] = 1.24;
-      arr[k + 2] = 1.02;
-    }
-  }
+  coreTail.translate(0, 0, -0.21);
+  const coreTagged = tagPartGeometry(coreTail, 0xffffff, 0);
+  setUniformVertexRgb(coreTagged, 1.82, 1.82, 1.82);
   parts.push(coreTagged);
 
-  // Crisp pure-white leading tip
-  const head = new THREE.ConeGeometry(0.086, 0.24, 6);
+  // Crisp pure-white leading spearhead tip (-Z)
+  const head = new THREE.ConeGeometry(0.064, 0.40, 6, 1, true);
   head.rotateX(-Math.PI / 2);
-  head.scale(1.05, 0.68, 1.0);
-  head.translate(0, 0, noseZ - 0.02);
+  head.scale(1.0, 0.56, 1.0);
+  head.translate(0, 0, -1.16);
   const headTagged = tagPartGeometry(head, 0xffffff, 0);
-  {
-    const colAttr = headTagged.getAttribute('color') as THREE.BufferAttribute;
-    const arr = colAttr.array as Float32Array;
-    for (let k = 0; k < arr.length; k++) {
-      arr[k] = 2.0;
-    }
-  }
+  setUniformVertexRgb(headTagged, 2.15, 2.15, 2.15);
   parts.push(headTagged);
 
   const merged = mergeGeometries(parts, false);
@@ -1152,69 +1129,60 @@ export function createTracerBoltGeometry(): THREE.BufferGeometry {
     p.dispose();
   }
   merged.deleteAttribute('aPartId');
-  attachProjectileAlphaFade(merged, noseZ - 0.16, tailZ);
+  attachProjectileAlphaFade(merged, noseZ, tailZ);
   return merged;
 }
 
 /**
  * Tactical Skin Lv2–Lv5 Projectile:
- * Crisp glowing white-yellow swept arrowhead with blazing white nose tapering smoothly to transparent tail!
+ * Razor-sharp elongated (~2.74m) swept plasma energy dart with twin slim delta fins and white-hot
+ * laser spine tapering smoothly to an alpha=0 tail (scales cleanly across Lv2..Lv5 including 1.65x Lv5 pierce crescent).
  */
 export function createTacticalArrowheadGeometry(): THREE.BufferGeometry {
   const parts: THREE.BufferGeometry[] = [];
-  const noseZ = -0.54;
-  const tailZ = 0.54;
+  const noseZ = -1.58;
+  const tailZ = 1.16;
 
-  // Crisp glowing warm-gold swept arrowhead wings
-  const wingCone = new THREE.ConeGeometry(0.22, 1.02, 4);
+  // Sleek outer swept plasma diamond wake
+  const wingCone = new THREE.ConeGeometry(0.106, 2.18, 4, 4, true);
   wingCone.rotateY(Math.PI / 4);
   wingCone.rotateX(Math.PI / 2);
-  wingCone.scale(1.16, 0.42, 1.0);
-  wingCone.translate(0, 0, 0.03);
-  const wingTagged = tagPartGeometry(wingCone, 0xffd84d, 0);
-  {
-    const colAttr = wingTagged.getAttribute('color') as THREE.BufferAttribute;
-    const arr = colAttr.array as Float32Array;
-    for (let k = 0; k < arr.length; k += 3) {
-      arr[k] = 1.48;
-      arr[k + 1] = 1.24;
-      arr[k + 2] = 0.44;
-    }
-  }
+  wingCone.scale(1.10, 0.32, 1.0);
+  wingCone.translate(0, 0, 0.07);
+  const wingTagged = tagPartGeometry(wingCone, 0xffffff, 0);
+  setUniformVertexRgb(wingTagged, 0.84, 0.84, 0.84);
   parts.push(wingTagged);
 
-  // Blazing white-yellow inner chevron core
-  const innerCore = new THREE.ConeGeometry(0.13, 0.78, 4);
-  innerCore.rotateY(Math.PI / 4);
-  innerCore.rotateX(Math.PI / 2);
-  innerCore.scale(1.12, 0.48, 1.0);
-  innerCore.translate(0, 0.005, -0.09);
-  const coreTagged = tagPartGeometry(innerCore, 0xfff8c8, 0);
-  {
-    const colAttr = coreTagged.getAttribute('color') as THREE.BufferAttribute;
-    const arr = colAttr.array as Float32Array;
-    for (let k = 0; k < arr.length; k += 3) {
-      arr[k] = 1.95;
-      arr[k + 1] = 1.88;
-      arr[k + 2] = 1.32;
-    }
+  // Twin narrow swept delta wing-fins
+  for (const sideSign of [-1, 1]) {
+    const fin = new THREE.ConeGeometry(0.048, 1.24, 4, 3, true);
+    fin.rotateY(Math.PI / 4);
+    fin.rotateX(Math.PI / 2);
+    fin.scale(0.84, 0.24, 1.0);
+    fin.rotateY(-sideSign * 0.09);
+    fin.translate(sideSign * 0.112, 0, -0.32);
+    const finTagged = tagPartGeometry(fin, 0xffffff, 0);
+    setUniformVertexRgb(finTagged, 0.94, 0.94, 0.94);
+    parts.push(finTagged);
   }
+
+  // Blazing white-hot inner laser core needle
+  const innerCore = new THREE.ConeGeometry(0.040, 2.22, 5, 4, true);
+  innerCore.rotateX(Math.PI / 2);
+  innerCore.scale(1.0, 0.58, 1.0);
+  innerCore.translate(0, 0, -0.17);
+  const coreTagged = tagPartGeometry(innerCore, 0xffffff, 0);
+  setUniformVertexRgb(coreTagged, 1.85, 1.85, 1.85);
   parts.push(coreTagged);
 
-  // Pure-white spear tip
-  const tip = new THREE.ConeGeometry(0.17, 0.32, 4);
+  // Razor pure-white spearhead nose (-Z)
+  const tip = new THREE.ConeGeometry(0.104, 0.56, 4, 1, true);
   tip.rotateY(Math.PI / 4);
   tip.rotateX(-Math.PI / 2);
-  tip.scale(1.14, 0.44, 1.0);
-  tip.translate(0, 0.01, noseZ - 0.03);
+  tip.scale(1.10, 0.34, 1.0);
+  tip.translate(0, 0, -1.30);
   const tipTagged = tagPartGeometry(tip, 0xffffff, 0);
-  {
-    const colAttr = tipTagged.getAttribute('color') as THREE.BufferAttribute;
-    const arr = colAttr.array as Float32Array;
-    for (let k = 0; k < arr.length; k++) {
-      arr[k] = 2.15;
-    }
-  }
+  setUniformVertexRgb(tipTagged, 2.20, 2.20, 2.20);
   parts.push(tipTagged);
 
   const merged = mergeGeometries(parts, false);
@@ -1222,7 +1190,7 @@ export function createTacticalArrowheadGeometry(): THREE.BufferGeometry {
     p.dispose();
   }
   merged.deleteAttribute('aPartId');
-  attachProjectileAlphaFade(merged, noseZ - 0.20, tailZ);
+  attachProjectileAlphaFade(merged, noseZ, tailZ);
   return merged;
 }
 

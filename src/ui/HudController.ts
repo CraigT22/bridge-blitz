@@ -25,8 +25,10 @@ import {
   MAX_STARTING_SQUAD_LEVEL,
   UPGRADE_ORDER,
 } from '../math/progressionMath';
+import { PRECOMPUTED_HONEYCOMB_SLOTS } from '../math/formationMath';
 import {
   getWeaponDisplaySpec,
+  MAX_VISUAL_SOLDIERS,
   OVERFLOW_SQUAD_COIN_BONUS,
   WEAPON_LOCK_BONUS_COINS,
   WEAPON_LOCK_BONUS_SQUAD,
@@ -57,6 +59,7 @@ export interface HudCallbacks {
   onExportSave: () => void;
   onResetSave: () => void;
   onSummaryContinue: () => void;
+  onSummaryRetry?: () => void;
   onFireworkLaunchSound?: (pitchStep: number) => void;
 }
 
@@ -85,6 +88,34 @@ const UNICORN_PATTERN_LABELS: Readonly<Record<string, string>> = {
 
 const _projScratch: ScreenProjection = { x: 0, y: 0, visible: false };
 
+const SQUAD_PILL_REAR_CLEARANCE_Z = 0.95;
+
+// Precompute exact rear-most Z extent of the active honeycomb formation for 1..MAX_VISUAL_SOLDIERS
+// (mirrors getEliteFormationOffset so #squad-pill floats cleanly below the rear-most boots, zero-GC)
+const FORMATION_REAR_Z_BY_COUNT = (() => {
+  const table = new Float32Array(MAX_VISUAL_SOLDIERS + 1);
+  for (let count = 4; count <= MAX_VISUAL_SOLDIERS; count++) {
+    let minZ = Infinity;
+    let maxZ = -Infinity;
+    for (let k = 0; k < count; k++) {
+      const sl = PRECOMPUTED_HONEYCOMB_SLOTS[k];
+      if (!sl) {
+        break;
+      }
+      if (sl.z < minZ) minZ = sl.z;
+      if (sl.z > maxZ) maxZ = sl.z;
+    }
+    table[count] =
+      Number.isFinite(minZ) && Number.isFinite(maxZ) ? Math.max(0, maxZ - minZ) : 0;
+  }
+  return table;
+})();
+
+function getSquadPillRearZOffset(logicalSquad: number): number {
+  const safeCount = Math.max(1, Math.min(MAX_VISUAL_SOLDIERS, Math.floor(logicalSquad)));
+  return FORMATION_REAR_Z_BY_COUNT[safeCount] + SQUAD_PILL_REAR_CLEARANCE_Z;
+}
+
 function mustEl<T extends HTMLElement>(id: string): T {
   const el = document.getElementById(id);
   if (!el) {
@@ -97,20 +128,28 @@ export class HudController {
   private readonly callbacks: HudCallbacks;
 
   private readonly gameViewportEl = mustEl<HTMLElement>('game-viewport');
+  private readonly worldOverlayLayerEl = mustEl<HTMLElement>('world-overlay-layer');
   private readonly hubLeftToolsEl = mustEl<HTMLElement>('hub-left-tools');
   private readonly hubStageBannerEl = mustEl<HTMLElement>('hub-stage-banner');
   private readonly hubSectorKickerEl = mustEl<HTMLElement>('hub-sector-kicker');
   private readonly hubSectorTitleEl = mustEl<HTMLElement>('hub-sector-title');
   private readonly hubBossPreviewEl = mustEl<HTMLElement>('hub-boss-preview');
   private readonly btnHubSkinToggle = mustEl<HTMLButtonElement>('btn-hub-skin-toggle');
+  private readonly hubSkinToggleIconEl = mustEl<HTMLElement>('hub-skin-toggle-icon');
   private readonly hubSkinToggleLabelEl = mustEl<HTMLElement>('hub-skin-toggle-label');
-  private readonly hubSkinTogglePillEl = mustEl<HTMLElement>('hub-skin-toggle-pill');
+
+  private readonly screenFeedbackVignetteEl = mustEl<HTMLElement>('screen-feedback-vignette');
+  private readonly comboBadgeEl = mustEl<HTMLElement>('combo-badge');
+  private readonly comboCountEl = mustEl<HTMLElement>('combo-count');
+  private readonly comboLabelEl = mustEl<HTMLElement>('combo-label');
 
   private readonly runProgressCard = mustEl<HTMLElement>('run-progress-card');
   private readonly topWeaponPill = mustEl<HTMLElement>('top-weapon-pill');
   private readonly topDifficultyPill = mustEl<HTMLElement>('top-difficulty-pill');
   private readonly topDifficultyLabel = mustEl<HTMLElement>('top-difficulty-label');
   private readonly progressFillEl = mustEl<HTMLElement>('track-progress-fill');
+  private readonly trackMilestonesEl = mustEl<HTMLElement>('track-milestones');
+  private readonly progressFlagEl = mustEl<HTMLElement>('track-progress-flag');
   private readonly progressPctEl = mustEl<HTMLElement>('progress-pct-text');
 
   private readonly coinCountEl = mustEl<HTMLElement>('coin-count');
@@ -120,6 +159,7 @@ export class HudController {
   private readonly btnPause = mustEl<HTMLButtonElement>('btn-pause');
 
   private readonly squadPillEl = mustEl<HTMLElement>('squad-pill');
+  private readonly squadCountTextEl = mustEl<HTMLElement>('squad-count-text');
   private readonly squadWeaponEl = mustEl<HTMLElement>('squad-weapon-badge');
   private readonly heavyHpBars: HTMLDivElement[] = [];
   private readonly heavyHpFills: HTMLDivElement[] = [];
@@ -135,6 +175,7 @@ export class HudController {
   private readonly btnStartMarch = mustEl<HTMLButtonElement>('start-march-btn');
   private readonly btnAddSoldier = mustEl<HTMLButtonElement>('btn-add-soldier');
   private readonly recruitBtnTitleEl = mustEl<HTMLElement>('recruit-btn-title');
+  private readonly upgradeTitleEls: Record<'fireRate' | 'bulletPower' | 'warChest', HTMLElement | null>;
 
   // Armory Overlay Elements
   private readonly btnArmoryWeapons = mustEl<HTMLButtonElement>('btn-armory-weapons');
@@ -152,6 +193,7 @@ export class HudController {
 
   // Settings & Pause Modals
   private readonly settingsDrawerEl = mustEl<HTMLElement>('settings-drawer');
+  private readonly settingsDrawerTitleEl = mustEl<HTMLElement>('settings-drawer-title');
   private readonly badgeSkinEl = mustEl<HTMLElement>('badge-skin');
   private readonly badgeMuteEl = mustEl<HTMLElement>('badge-mute');
   private readonly badgeHapticsEl = mustEl<HTMLElement>('badge-haptics');
@@ -160,6 +202,7 @@ export class HudController {
   private readonly recordEndlessEl = mustEl<HTMLElement>('record-endless');
 
   private readonly pauseModalEl = mustEl<HTMLElement>('pause-modal');
+  private readonly pauseKickerEl = mustEl<HTMLElement>('pause-kicker');
   private readonly pauseSquadEl = mustEl<HTMLElement>('pause-squad');
   private readonly pauseWeaponEl = mustEl<HTMLElement>('pause-weapon');
   private readonly pauseProgressEl = mustEl<HTMLElement>('pause-progress');
@@ -172,14 +215,24 @@ export class HudController {
   private readonly summaryModalEl = mustEl<HTMLElement>('run-summary-modal');
   private readonly summaryKickerEl = mustEl<HTMLElement>('summary-kicker');
   private readonly summaryTitleEl = mustEl<HTMLElement>('summary-title');
+  private readonly summaryProgressWrapEl = mustEl<HTMLElement>('summary-progress-wrap');
+  private readonly summaryProgressLabelEl = mustEl<HTMLElement>('summary-progress-label');
+  private readonly summaryNewBestBadgeEl = mustEl<HTMLElement>('summary-new-best-badge');
+  private readonly summaryBestLabelEl = mustEl<HTMLElement>('summary-best-label');
+  private readonly summaryProgressFillEl = mustEl<HTMLElement>('summary-progress-fill');
+  private readonly summaryBestMarkerEl = mustEl<HTMLElement>('summary-best-marker');
   private readonly sumDistanceEl = mustEl<HTMLElement>('sum-distance');
   private readonly sumDrumsEl = mustEl<HTMLElement>('sum-drums');
   private readonly sumEnemiesEl = mustEl<HTMLElement>('sum-enemies');
   private readonly sumLiveCoinsEl = mustEl<HTMLElement>('sum-live-coins');
+  private readonly sumBonusRowEl = mustEl<HTMLElement>('sum-bonus-row');
   private readonly sumBonusCoinsEl = mustEl<HTMLElement>('sum-bonus-coins');
   private readonly sumMultEl = mustEl<HTMLElement>('sum-mult');
   private readonly sumTotalCoinsEl = mustEl<HTMLElement>('sum-total-coins');
+  private readonly btnSummaryRetry = mustEl<HTMLButtonElement>('btn-summary-retry');
   private readonly btnSummaryContinue = mustEl<HTMLButtonElement>('btn-summary-continue');
+  private readonly summaryContinueLabelEl = mustEl<HTMLElement>('summary-continue-label');
+  private readonly summaryUpgradesBadgeEl = mustEl<HTMLElement>('summary-upgrades-badge');
 
   private activeTab: MenuTabId = 'BATTLE';
   private armorySubTab: ArmorySubTabId = 'WEAPONS';
@@ -191,6 +244,14 @@ export class HudController {
   private readonly unicornCelebration: UnicornCelebrationOverlay;
 
   private lastWeaponTier = -1;
+  private lastLogicalSquad = -1;
+  private squadAnimTimer = 0;
+  private vignetteFlashTimer = 0;
+  private lastComboStreak = -1;
+  private lastComboFever = false;
+  private lastBossNearFlag = false;
+  private readonly milestoneRatios: number[] = [];
+  private readonly milestoneEls: HTMLSpanElement[] = [];
   private lastBossSegments = -1;
   private coinRollupRaf = 0;
 
@@ -213,6 +274,12 @@ export class HudController {
       MAP: mustEl<HTMLElement>('tab-panel-map'),
     };
 
+    this.upgradeTitleEls = {
+      fireRate: document.querySelector<HTMLElement>('[data-upg-title="fireRate"]'),
+      bulletPower: document.querySelector<HTMLElement>('[data-upg-title="bulletPower"]'),
+      warChest: document.querySelector<HTMLElement>('[data-upg-title="warChest"]'),
+    };
+
     // Pre-build 5-pip milestone bars inside the 3 bottom tactical upgrade cards
     for (const key of ['fireRate', 'bulletPower', 'warChest'] as const) {
       const pipContainer = document.querySelector<HTMLElement>(`[data-pips="${key}"]`);
@@ -227,14 +294,13 @@ export class HudController {
     }
 
     // Pre-allocate pooled floating Damaged-Swarm mini HP bars
-    const overlayLayer = mustEl<HTMLElement>('world-overlay-layer');
     for (let i = 0; i < MAX_HEAVY_HP_BARS; i++) {
       const bar = document.createElement('div');
       bar.className = 'heavy-hp-bar is-hidden';
       const fill = document.createElement('div');
       fill.className = 'heavy-hp-bar__fill';
       bar.appendChild(fill);
-      overlayLayer.appendChild(bar);
+      this.worldOverlayLayerEl.appendChild(bar);
       this.heavyHpBars.push(bar);
       this.heavyHpFills.push(fill);
     }
@@ -373,6 +439,14 @@ export class HudController {
       this.settingsDrawerEl.classList.add('is-hidden');
     });
 
+    this.btnSummaryRetry.addEventListener('click', () => {
+      if (this.callbacks.onSummaryRetry) {
+        this.callbacks.onSummaryRetry();
+      } else {
+        this.callbacks.onSummaryContinue();
+      }
+    });
+
     this.btnSummaryContinue.addEventListener('click', () => {
       this.callbacks.onSummaryContinue();
     });
@@ -388,6 +462,8 @@ export class HudController {
     this.tabPanels.MAP.classList.toggle('is-hidden', normalized !== 'MAP');
     this.hubStageBannerEl.classList.toggle('is-hidden', normalized !== 'BATTLE');
     this.hubLeftToolsEl.classList.toggle('is-hidden', normalized !== 'BATTLE');
+    this.btnHubSkinToggle.classList.toggle('is-hidden', normalized !== 'BATTLE');
+    this.worldOverlayLayerEl.classList.toggle('is-hidden', normalized !== 'BATTLE');
 
     if (normalized === 'ARMORY') {
       this.renderArmoryPanel();
@@ -411,9 +487,12 @@ export class HudController {
   public syncTopHudForState(state: GameState): void {
     const inHub = state === 'PRE_RUN';
     const inMission = state === 'RUNNING' || state === 'BOSS_FIGHT' || state === 'PAUSED';
+    const showHubChrome = inHub && this.activeTab === 'BATTLE';
 
-    this.hubLeftToolsEl.classList.toggle('is-hidden', !inHub || this.activeTab !== 'BATTLE');
-    this.hubStageBannerEl.classList.toggle('is-hidden', !inHub || this.activeTab !== 'BATTLE');
+    this.hubLeftToolsEl.classList.toggle('is-hidden', !showHubChrome);
+    this.hubStageBannerEl.classList.toggle('is-hidden', !showHubChrome);
+    this.btnHubSkinToggle.classList.toggle('is-hidden', !showHubChrome);
+    this.worldOverlayLayerEl.classList.toggle('is-hidden', inHub && this.activeTab !== 'BATTLE');
     this.runProgressCard.classList.toggle('is-hidden', inHub);
     this.topWeaponPill.classList.toggle('is-hidden', inHub);
     const activeDiff = this.latestSaveSnapshot?.difficulty ?? 'NORMAL';
@@ -424,6 +503,16 @@ export class HudController {
       this.settingsDrawerEl.classList.add('is-hidden');
     } else {
       this.resetLiveCoinTicker();
+      this.lastLogicalSquad = -1;
+      this.squadPillEl.classList.add('is-hidden');
+      this.squadPillEl.classList.remove('is-gain', 'is-loss', 'is-maxed');
+      this.lastBossNearFlag = false;
+      this.progressFlagEl.classList.remove('is-boss-near');
+    }
+
+    if (inHub || state === 'VICTORY' || state === 'DEFEAT') {
+      this.updateComboMeter(0, false);
+      this.screenFeedbackVignetteEl.classList.remove('is-damage', 'is-powerup', 'is-boss-break');
     }
   }
 
@@ -567,12 +656,8 @@ export class HudController {
 
     this.btnHubSkinToggle.classList.toggle('is-unicorn', isUnicorn);
     this.btnHubSkinToggle.setAttribute('aria-pressed', String(isUnicorn));
-    this.hubSkinToggleLabelEl.textContent = isUnicorn
-      ? 'SKIN: GIRLS VS BOYS'
-      : 'SKIN: TACTICAL';
-    this.hubSkinTogglePillEl.textContent = isUnicorn
-      ? 'RAINBOWS ★ ON'
-      : 'TAP: GIRLS VS BOYS';
+    this.hubSkinToggleIconEl.textContent = isUnicorn ? '🦄' : '⚔';
+    this.hubSkinToggleLabelEl.textContent = isUnicorn ? 'MAGIC' : 'OPS';
 
     const skinBadgeText = isUnicorn ? 'ON' : 'OFF';
     this.badgeSkinEl.textContent = skinBadgeText;
@@ -580,7 +665,20 @@ export class HudController {
     this.badgePauseSkinEl.textContent = skinBadgeText;
     this.badgePauseSkinEl.classList.toggle('is-on', isUnicorn);
 
+    this.settingsDrawerTitleEl.textContent = isUnicorn ? 'Magic Settings' : 'Tactical Settings';
+    this.pauseKickerEl.textContent = isUnicorn ? 'MAGIC HOLD' : 'TACTICAL HOLD';
+
     this.recruitBtnTitleEl.textContent = isUnicorn ? 'PINK GIRL' : 'VANGUARD';
+    if (this.upgradeTitleEls.fireRate) {
+      this.upgradeTitleEls.fireRate.textContent = isUnicorn ? 'STAR RATE' : 'FIRE RATE';
+    }
+    if (this.upgradeTitleEls.bulletPower) {
+      this.upgradeTitleEls.bulletPower.textContent = isUnicorn ? 'MAGIC POWER' : 'ORDNANCE';
+    }
+    if (this.upgradeTitleEls.warChest) {
+      this.upgradeTitleEls.warChest.textContent = isUnicorn ? 'TREASURE' : 'BOUNTY';
+    }
+
     this.btnArmoryWeapons.textContent = isUnicorn ? 'Horns & Wands (5)' : 'Weapons (5)';
     this.btnArmoryBosses.textContent = isUnicorn ? 'Unicorns (10)' : 'Bosses (10)';
 
@@ -623,8 +721,11 @@ export class HudController {
 
     const launchTextEl = this.btnStartMarch.querySelector<HTMLElement>('.drag-launch-pill__text');
     if (launchTextEl) {
-      launchTextEl.textContent =
-        boardLayout === 'SPLIT_CAUSEWAY' ? 'SLIDE TO DEFEND CAUSEWAY' : 'SLIDE VIADUCT TO DEPLOY';
+      if (boardLayout === 'SPLIT_CAUSEWAY') {
+        launchTextEl.textContent = 'SWIPE TO DEFEND!';
+      } else {
+        launchTextEl.textContent = isUnicorn ? 'SWIPE TO PLAY!' : 'SWIPE TO DEPLOY!';
+      }
     }
 
     const muteLabel = save.settings.muted ? 'OFF' : 'ON';
@@ -903,6 +1004,72 @@ export class HudController {
     this.coinCountEl.textContent = formatCoinAmount(coins);
   }
 
+  public flashScreenFeedback(kind: 'damage' | 'powerup' | 'boss_break'): void {
+    if (this.vignetteFlashTimer) {
+      window.clearTimeout(this.vignetteFlashTimer);
+      this.vignetteFlashTimer = 0;
+    }
+    this.screenFeedbackVignetteEl.classList.remove('is-damage', 'is-powerup', 'is-boss-break');
+    void this.screenFeedbackVignetteEl.offsetWidth;
+    const cls =
+      kind === 'damage'
+        ? 'is-damage'
+        : kind === 'powerup'
+          ? 'is-powerup'
+          : 'is-boss-break';
+    this.screenFeedbackVignetteEl.classList.add(cls);
+    this.vignetteFlashTimer = window.setTimeout(() => {
+      this.screenFeedbackVignetteEl.classList.remove(cls);
+      this.vignetteFlashTimer = 0;
+    }, 560);
+  }
+
+  public updateComboMeter(streak: number, feverActive: boolean): void {
+    const cleanStreak = Math.max(0, Math.floor(streak));
+    const effectiveFever = Boolean(feverActive);
+    if (cleanStreak === this.lastComboStreak && effectiveFever === this.lastComboFever) {
+      return;
+    }
+    const prevStreak = this.lastComboStreak;
+    this.lastComboStreak = cleanStreak;
+    this.lastComboFever = effectiveFever;
+
+    this.screenFeedbackVignetteEl.classList.toggle('is-fever', effectiveFever);
+
+    if (cleanStreak < 5) {
+      this.comboBadgeEl.classList.add('is-hidden');
+      this.comboBadgeEl.classList.remove('is-fever', 'is-pop');
+      return;
+    }
+
+    this.comboBadgeEl.classList.remove('is-hidden');
+    this.comboCountEl.textContent = `${cleanStreak}×`;
+    this.comboLabelEl.textContent = effectiveFever ? 'BLITZ FEVER!' : 'STREAK';
+    this.comboBadgeEl.classList.toggle('is-fever', effectiveFever);
+
+    if (cleanStreak > prevStreak) {
+      this.comboBadgeEl.classList.remove('is-pop');
+      void this.comboBadgeEl.offsetWidth;
+      this.comboBadgeEl.classList.add('is-pop');
+    }
+  }
+
+  public setTrackMilestones(ratios: ReadonlyArray<number>): void {
+    this.trackMilestonesEl.innerHTML = '';
+    this.milestoneRatios.length = 0;
+    this.milestoneEls.length = 0;
+    for (let i = 0; i < ratios.length; i++) {
+      const clamped = Math.max(0.06, Math.min(0.94, ratios[i]));
+      const tick = document.createElement('span');
+      tick.className = 'run-progress-pill__milestone-tick';
+      tick.style.left = `${(clamped * 100).toFixed(1)}%`;
+      tick.setAttribute('aria-hidden', 'true');
+      this.trackMilestonesEl.appendChild(tick);
+      this.milestoneRatios.push(clamped);
+      this.milestoneEls.push(tick);
+    }
+  }
+
   public updateTrackProgress(
     progressRatio: number,
     mode: GameMode,
@@ -910,7 +1077,8 @@ export class HudController {
     endlessWave: number,
     splitStage = 1
   ): void {
-    const pct = Math.max(0, Math.min(100, progressRatio * 100));
+    const clampedRatio = Math.max(0, Math.min(1, progressRatio));
+    const pct = clampedRatio * 100;
     this.progressFillEl.style.width = `${pct.toFixed(1)}%`;
     this.progressPctEl.textContent =
       mode === 'ENDLESS'
@@ -918,14 +1086,24 @@ export class HudController {
         : mode === 'SPLIT_CAUSEWAY'
           ? `S${splitStage} • ${Math.round(pct)}%`
           : `${Math.round(pct)}%`;
+
+    const bossNear = clampedRatio >= 0.85;
+    if (bossNear !== this.lastBossNearFlag) {
+      this.lastBossNearFlag = bossNear;
+      this.progressFlagEl.classList.toggle('is-boss-near', bossNear);
+    }
+
+    for (let i = 0; i < this.milestoneRatios.length; i++) {
+      this.milestoneEls[i].classList.toggle('is-passed', clampedRatio >= this.milestoneRatios[i]);
+    }
   }
 
   public updateWorldOverlays(
     sceneManager: SceneManager,
     state: GameState,
-    _squadX: number,
+    squadX: number,
     squadZ: number,
-    _logicalSquad: number,
+    logicalSquad: number,
     weaponTier: WeaponTierId,
     enemyWaves: ReadonlyArray<EnemyWaveSlot>,
     bossVisible: boolean,
@@ -946,8 +1124,49 @@ export class HudController {
       ).shortBadge;
     }
 
-    // All 1..40 commandos are rendered 1:1 on the bridge — keep floating #squad-pill hidden for unobstructed action!
-    this.squadPillEl.classList.add('is-hidden');
+    // Live Squad Counter anchored dynamically behind rear-most soldier boots (zero-GC hot path)
+    if (inCombat && logicalSquad > 0) {
+      const rearZOffset = getSquadPillRearZOffset(logicalSquad);
+      sceneManager.projectToScreen(squadX, 0.0, squadZ + rearZOffset, _projScratch);
+      if (_projScratch.visible) {
+        const vw = window.innerWidth;
+        const vh = window.innerHeight;
+        const clampedX = Math.max(36, Math.min(vw - 36, _projScratch.x));
+        const clampedY = Math.max(116, Math.min(vh - 24, _projScratch.y));
+        this.squadPillEl.classList.remove('is-hidden');
+        this.squadPillEl.style.transform = `translate3d(${clampedX.toFixed(1)}px, ${clampedY.toFixed(1)}px, 0) translate(-50%, -25%)`;
+
+        if (logicalSquad !== this.lastLogicalSquad) {
+          const prev = this.lastLogicalSquad;
+          this.lastLogicalSquad = logicalSquad;
+          const isMaxed = logicalSquad >= 40;
+          this.squadCountTextEl.textContent = isMaxed ? `${logicalSquad} ★` : `${logicalSquad}`;
+          this.squadPillEl.classList.toggle('is-maxed', isMaxed);
+
+          if (prev > 0) {
+            this.squadPillEl.classList.remove('is-gain', 'is-loss');
+            void this.squadPillEl.offsetWidth;
+            const animCls = logicalSquad > prev ? 'is-gain' : 'is-loss';
+            this.squadPillEl.classList.add(animCls);
+            if (this.squadAnimTimer) {
+              window.clearTimeout(this.squadAnimTimer);
+            }
+            this.squadAnimTimer = window.setTimeout(() => {
+              this.squadPillEl.classList.remove('is-gain', 'is-loss');
+              this.squadAnimTimer = 0;
+            }, 340);
+          }
+        }
+      } else {
+        this.squadPillEl.classList.add('is-hidden');
+      }
+    } else {
+      this.squadPillEl.classList.add('is-hidden');
+      if (!inCombat && this.lastLogicalSquad !== -1) {
+        this.lastLogicalSquad = -1;
+        this.squadPillEl.classList.remove('is-gain', 'is-loss', 'is-maxed');
+      }
+    }
 
     // Project compact mini HP bars ONLY on damaged swarm units, prioritizing Heavy Juggernauts first!
     let usedBars = 0;
@@ -1077,7 +1296,10 @@ export class HudController {
     this.unicornCelebration.tick(dt);
   }
 
-  public triggerUnicornVictoryCelebration(summary: RunSummary): void {
+  public triggerUnicornVictoryCelebration(
+    summary: RunSummary,
+    previousBestProgress = 0
+  ): void {
     const modeLabel =
       summary.mode === 'SPLIT_CAUSEWAY'
         ? `SPLIT CAUSEWAY ${summary.stageNumber}`
@@ -1092,7 +1314,7 @@ export class HudController {
       `${modeLabel}${diffSuffix} CLEARED!`,
       'UNICORN VICTORY!',
       () => {
-        this.showSummaryModal(summary, true);
+        this.showSummaryModal(summary, true, previousBestProgress);
       }
     );
   }
@@ -1101,8 +1323,17 @@ export class HudController {
     this.unicornCelebration.playEndlessWaveFlyby(waveCleared);
   }
 
-  public showSummaryModal(summary: RunSummary, unicornBackdropActive = false): void {
+  public showSummaryModal(
+    summary: RunSummary,
+    unicornBackdropActive = false,
+    previousBestProgress = 0
+  ): void {
     const isVictory = summary.outcome === 'VICTORY';
+    const progressClamped = Math.max(0, Math.min(1, isVictory ? 1 : summary.progressRatio));
+    const progressPct = Math.round(progressClamped * 100);
+    const prevBestClamped = Math.max(0, Math.min(1, previousBestProgress));
+    const isNewBest = summary.progressRatio > prevBestClamped + 0.01;
+
     const modeLabel =
       summary.mode === 'ENDLESS'
         ? `ENDLESS WAVE ${summary.stageNumber}`
@@ -1116,16 +1347,38 @@ export class HudController {
 
     this.summaryKickerEl.textContent = isVictory
       ? `${modeLabel}${diffTag} CLEARED!`
-      : `${modeLabel}${diffTag} — ${Math.round(summary.progressRatio * 100)}% PROGRESS`;
+      : `${modeLabel}${diffTag} — ${progressPct}% PROGRESS`;
 
     this.summaryTitleEl.textContent = isVictory
       ? unicornBackdropActive
         ? 'UNICORN VICTORY!'
         : 'VICTORY!'
-      : 'RUN COMPLETE';
+      : progressClamped >= 0.65
+        ? `SO CLOSE! ${progressPct}%`
+        : 'SQUAD FALLEN';
     this.summaryTitleEl.classList.toggle('summary-card__title--victory', isVictory);
     this.summaryTitleEl.classList.toggle('summary-card__title--defeat', !isVictory);
     this.summaryModalEl.classList.toggle('is-unicorn-victory', unicornBackdropActive);
+
+    // Visual Bridge Progress Mini-Bar + Previous Best Flag + NEW BEST badge
+    this.summaryProgressWrapEl.classList.toggle('is-victory', isVictory);
+    this.summaryProgressWrapEl.classList.toggle('is-new-best', isNewBest);
+    this.summaryProgressFillEl.style.width = `${Math.max(4, progressClamped * 100).toFixed(1)}%`;
+    this.summaryProgressLabelEl.textContent = isVictory
+      ? '100% CLEARED'
+      : `${progressPct}% REACHED`;
+    this.summaryNewBestBadgeEl.classList.toggle('is-hidden', !isNewBest);
+
+    const showPrevBestFlag = prevBestClamped > 0.01 && prevBestClamped < 0.995;
+    this.summaryBestMarkerEl.classList.toggle('is-hidden', !showPrevBestFlag);
+    if (showPrevBestFlag) {
+      this.summaryBestMarkerEl.style.left = `${(prevBestClamped * 100).toFixed(1)}%`;
+    }
+    const showBestLabel = !isNewBest && prevBestClamped > 0.01;
+    this.summaryBestLabelEl.classList.toggle('is-hidden', !showBestLabel);
+    if (showBestLabel) {
+      this.summaryBestLabelEl.textContent = `BEST ${Math.round(prevBestClamped * 100)}%`;
+    }
 
     this.sumDistanceEl.textContent = `${Math.round(summary.distanceMeters)}m`;
     this.sumDrumsEl.textContent = `${summary.drumsBroken}`;
@@ -1135,8 +1388,49 @@ export class HudController {
     const combinedMult = summary.warChestMultiplier * (summary.difficultyMultiplier ?? 1);
     this.sumLiveCoinsEl.textContent = `+${formatCoinAmount(summary.liveCoinsEarned)}`;
     this.sumBonusCoinsEl.textContent = `+${formatCoinAmount(endBonusEarned)}`;
+    this.sumBonusRowEl.classList.toggle('is-hidden', !isVictory && endBonusEarned < 15);
     this.sumMultEl.textContent = `×${combinedMult.toFixed(2)}`;
-    this.btnSummaryContinue.textContent = 'NEXT';
+
+    // High-Retention 2-Button Action Stack
+    if (isVictory) {
+      this.btnSummaryRetry.classList.add('is-hidden');
+      this.btnSummaryContinue.classList.add('summary-continue-btn--next');
+      this.btnSummaryContinue.classList.remove('summary-continue-btn--secondary', 'has-upgrades');
+      this.summaryContinueLabelEl.textContent =
+        summary.mode === 'SPLIT_CAUSEWAY' ? 'NEXT STAGE' : 'NEXT SECTOR';
+      this.summaryUpgradesBadgeEl.classList.add('is-hidden');
+    } else {
+      this.btnSummaryRetry.classList.remove('is-hidden');
+      this.btnSummaryContinue.classList.remove('summary-continue-btn--next');
+      this.btnSummaryContinue.classList.add('summary-continue-btn--secondary');
+      this.summaryContinueLabelEl.textContent = 'UPGRADES';
+
+      let readyCount = 0;
+      if (this.latestSaveSnapshot) {
+        const walletCoins = Math.max(
+          this.displayedWalletCoins,
+          this.latestSaveSnapshot.coins
+        );
+        for (const key of UPGRADE_ORDER) {
+          const lvl = this.latestSaveSnapshot.upgrades[key];
+          if (key === 'startingSquad' && lvl >= MAX_STARTING_SQUAD_LEVEL) {
+            continue;
+          }
+          if (walletCoins >= computeUpgradeCost(key, lvl)) {
+            readyCount++;
+          }
+        }
+      }
+
+      if (readyCount > 0) {
+        this.summaryUpgradesBadgeEl.textContent = `${readyCount} READY!`;
+        this.summaryUpgradesBadgeEl.classList.remove('is-hidden');
+        this.btnSummaryContinue.classList.add('has-upgrades');
+      } else {
+        this.summaryUpgradesBadgeEl.classList.add('is-hidden');
+        this.btnSummaryContinue.classList.remove('has-upgrades');
+      }
+    }
 
     if (this.coinRollupRaf) {
       cancelAnimationFrame(this.coinRollupRaf);

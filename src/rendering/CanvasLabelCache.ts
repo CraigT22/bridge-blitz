@@ -62,7 +62,7 @@ export class EditableGateTexture {
     operator: GateOperator,
     value: number,
     isLocked: boolean,
-    _ringProgress: number,
+    ringProgress: number,
     flashIntensity: number,
     panelWidthMeters = 4.76,
     decayFlashIntensity = 0
@@ -70,11 +70,14 @@ export class EditableGateTexture {
     if (!this.ctx || !this.canvas) {
       return;
     }
+    const isShootable = !isLocked && operator !== 'DIV';
+    const clampedProgress = isShootable ? Math.max(0, Math.min(1, ringProgress)) : 0;
+    const progressBucket = Math.round(clampedProgress * 20);
     const valKey = operator === 'MUL' ? Math.round(value * 100) : Math.round(value);
     const flashFlag = flashIntensity > 0.15 ? 1 : 0;
     const decayFlag = decayFlashIntensity > 0.15 ? 1 : 0;
     const widthBucket = Math.round(panelWidthMeters * 10);
-    const sig = `${operator}:${valKey}:${isLocked ? 1 : 0}:${flashFlag}:${decayFlag}:${widthBucket}`;
+    const sig = `${operator}:${valKey}:${isLocked ? 1 : 0}:${progressBucket}:${flashFlag}:${decayFlag}:${widthBucket}`;
     if (sig === this.lastSignature) {
       return;
     }
@@ -88,6 +91,11 @@ export class EditableGateTexture {
     // Orthographic world-proportioned virtual width so dynamic 20%..80% split panels never stretch text!
     const virtW = Math.max(190, h * (panelWidthMeters / 2.48));
     const isNeg = isNegativeGateState(operator, value, isLocked);
+    const nearFlip =
+      isShootable &&
+      isNeg &&
+      ((operator === 'ADD' && Math.round(value) === -1) ||
+        (operator === 'MUL' && value >= 0.90));
 
     ctx.save();
     ctx.scale(w / virtW, 1);
@@ -121,32 +129,149 @@ export class EditableGateTexture {
       ctx.stroke();
     }
 
-    // Crisp top laser emitter bar + bottom deck projector rail
-    ctx.fillStyle = isNeg ? 'rgba(255, 128, 158, 0.92)' : 'rgba(138, 255, 236, 0.92)';
-    ctx.fillRect(3, 6, virtW - 6, 4);
-    ctx.fillRect(3, h - 11, virtW - 6, 6);
+    // Crisp top laser emitter bar (+ urgent golden top/bottom shimmer trim when 1 step from flipping red->green!)
+    if (nearFlip) {
+      const topGold = ctx.createLinearGradient(0, 6, 0, 34);
+      topGold.addColorStop(0.0, 'rgba(255, 228, 94, 0.92)');
+      topGold.addColorStop(0.45, 'rgba(255, 210, 64, 0.38)');
+      topGold.addColorStop(1.0, 'rgba(255, 196, 48, 0.0)');
+      ctx.fillStyle = topGold;
+      ctx.fillRect(3, 6, virtW - 6, 28);
+
+      const botGold = ctx.createLinearGradient(0, h - 46, 0, h - 6);
+      botGold.addColorStop(0.0, 'rgba(255, 196, 48, 0.0)');
+      botGold.addColorStop(0.55, 'rgba(255, 218, 72, 0.42)');
+      botGold.addColorStop(1.0, 'rgba(255, 238, 122, 0.95)');
+      ctx.fillStyle = botGold;
+      ctx.fillRect(3, h - 46, virtW - 6, 40);
+
+      ctx.fillStyle = '#ffe86b';
+      ctx.fillRect(3, 5, virtW - 6, 6);
+      ctx.strokeStyle = 'rgba(255, 228, 94, 0.88)';
+      ctx.lineWidth = 4;
+      ctx.strokeRect(5, 8, virtW - 10, h - 14);
+    } else {
+      ctx.fillStyle = isNeg ? 'rgba(255, 128, 158, 0.92)' : 'rgba(138, 255, 236, 0.92)';
+      ctx.fillRect(3, 6, virtW - 6, 4);
+    }
 
     // Chamfered corner telemetry ticks
-    const tickCol = isNeg ? '#ff8ca8' : '#8cffeb';
+    const tickCol = nearFlip ? '#ffe86b' : isNeg ? '#ff8ca8' : '#8cffeb';
     ctx.fillStyle = tickCol;
     ctx.fillRect(6, 14, 18, 3);
     ctx.fillRect(virtW - 24, 14, 18, 3);
 
     if (flashFlag) {
-      const flashGrad = ctx.createLinearGradient(0, 10, 0, h - 6);
-      flashGrad.addColorStop(0, 'rgba(255, 255, 255, 0.18)');
-      flashGrad.addColorStop(0.5, 'rgba(255, 255, 255, 0.42)');
-      flashGrad.addColorStop(1, 'rgba(255, 255, 255, 0.54)');
-      ctx.fillStyle = flashGrad;
+      // Crisp non-milky hit flash: subtle bright center highlight (max 0.18 alpha) + saturated neon edge glow frame!
+      const cx = virtW * 0.5;
+      const cy = h * 0.48;
+      const centerGrad = ctx.createRadialGradient(
+        cx,
+        cy,
+        10,
+        cx,
+        cy,
+        Math.max(virtW, h) * 0.56
+      );
+      if (nearFlip) {
+        centerGrad.addColorStop(0, 'rgba(255, 240, 148, 0.18)');
+        centerGrad.addColorStop(0.65, 'rgba(255, 214, 72, 0.07)');
+        centerGrad.addColorStop(1, 'rgba(255, 196, 48, 0.0)');
+      } else if (isNeg) {
+        centerGrad.addColorStop(0, 'rgba(255, 212, 124, 0.16)');
+        centerGrad.addColorStop(0.65, 'rgba(255, 76, 124, 0.06)');
+        centerGrad.addColorStop(1, 'rgba(255, 36, 92, 0.0)');
+      } else {
+        centerGrad.addColorStop(0, 'rgba(116, 255, 240, 0.18)');
+        centerGrad.addColorStop(0.65, 'rgba(32, 248, 212, 0.07)');
+        centerGrad.addColorStop(1, 'rgba(24, 242, 200, 0.0)');
+      }
+      ctx.fillStyle = centerGrad;
       ctx.fillRect(3, 8, virtW - 6, h - 14);
+
+      // Outer luminous neon halo stroke + crisp inner neon edge border
+      ctx.strokeStyle = nearFlip
+        ? 'rgba(255, 228, 94, 0.58)'
+        : isNeg
+          ? 'rgba(255, 92, 138, 0.54)'
+          : 'rgba(42, 255, 226, 0.54)';
+      ctx.lineWidth = 14;
+      ctx.strokeRect(7, 11, virtW - 14, h - 20);
+
+      ctx.strokeStyle = nearFlip ? '#fff08c' : isNeg ? '#ff86aa' : '#64fff0';
+      ctx.lineWidth = 5;
+      ctx.strokeRect(5, 9, virtW - 10, h - 16);
     } else if (decayFlag) {
       // Crisp downward amber-crimson tick-down pulse when shoot-to-charge gate passively decays!
       const decayGrad = ctx.createLinearGradient(0, 10, 0, h - 6);
-      decayGrad.addColorStop(0, 'rgba(255, 180, 56, 0.36)');
-      decayGrad.addColorStop(0.55, 'rgba(255, 76, 106, 0.28)');
-      decayGrad.addColorStop(1, 'rgba(255, 36, 78, 0.42)');
+      decayGrad.addColorStop(0, 'rgba(255, 180, 56, 0.34)');
+      decayGrad.addColorStop(0.55, 'rgba(255, 76, 106, 0.24)');
+      decayGrad.addColorStop(1, 'rgba(255, 36, 78, 0.38)');
       ctx.fillStyle = decayGrad;
       ctx.fillRect(3, 8, virtW - 6, h - 14);
+    }
+
+    // Bottom charge progress bar (full width, 16px height) for shoot-to-charge gates vs solid rail for locked gates
+    if (isShootable) {
+      const barX = 6;
+      const barW = virtW - 12;
+      const barH = 16;
+      const barY = h - 22;
+
+      // Dark-glass recessed charge trough
+      ctx.fillStyle = 'rgba(5, 12, 22, 0.80)';
+      ctx.fillRect(barX, barY, barW, barH);
+
+      // Quarter-step gauge ticks
+      ctx.fillStyle = 'rgba(255, 255, 255, 0.22)';
+      for (let q = 1; q <= 3; q++) {
+        ctx.fillRect(barX + Math.round((barW * q) / 4), barY + 2, 2, barH - 4);
+      }
+
+      if (clampedProgress > 0.001) {
+        const innerW = Math.max(0, barW - 4);
+        const fillW = Math.max(6, innerW * clampedProgress);
+        const fillGrad = ctx.createLinearGradient(barX + 2, 0, barX + 2 + barW, 0);
+        if (isNeg) {
+          fillGrad.addColorStop(0.0, '#ffae34');
+          fillGrad.addColorStop(0.58, '#ffe45e');
+          fillGrad.addColorStop(1.0, '#ffffff');
+        } else {
+          fillGrad.addColorStop(0.0, '#4afff0');
+          fillGrad.addColorStop(0.62, '#92ffd6');
+          fillGrad.addColorStop(1.0, '#ffe45e');
+        }
+        ctx.fillStyle = fillGrad;
+        ctx.fillRect(barX + 2, barY + 2, fillW, barH - 4);
+
+        // Specular top sheen + blazing leading charge spark
+        ctx.fillStyle = 'rgba(255, 255, 255, 0.72)';
+        ctx.fillRect(barX + 2, barY + 2, fillW, 3.5);
+        const tipW = Math.min(6, fillW);
+        ctx.fillStyle = '#ffffff';
+        ctx.fillRect(barX + 2 + fillW - tipW, barY + 1, tipW, barH - 2);
+
+        // Upward glow halo directly above filled progress portion
+        const glowGrad = ctx.createLinearGradient(0, barY - 12, 0, barY);
+        glowGrad.addColorStop(0, 'rgba(255, 255, 255, 0.0)');
+        glowGrad.addColorStop(
+          1,
+          isNeg ? 'rgba(255, 228, 94, 0.34)' : 'rgba(74, 255, 240, 0.32)'
+        );
+        ctx.fillStyle = glowGrad;
+        ctx.fillRect(barX + 2, barY - 12, fillW, 12);
+      }
+
+      ctx.strokeStyle = nearFlip
+        ? '#ffe86b'
+        : isNeg
+          ? 'rgba(255, 148, 174, 0.90)'
+          : 'rgba(116, 255, 238, 0.92)';
+      ctx.lineWidth = 2;
+      ctx.strokeRect(barX, barY, barW, barH);
+    } else {
+      ctx.fillStyle = isNeg ? 'rgba(255, 128, 158, 0.92)' : 'rgba(138, 255, 236, 0.92)';
+      ctx.fillRect(3, h - 11, virtW - 6, 6);
     }
 
     // Crisp Geometric Tactical Gate Numeral (zero cartoon bubble look!)
@@ -161,13 +286,14 @@ export class EditableGateTexture {
       fontPx = Math.max(72, Math.floor(fontPx * (maxTextW / measuredW)));
       ctx.font = `900 ${fontPx}px "Segoe UI", Roboto, system-ui, sans-serif`;
     }
+    const textY = h * (isShootable ? 0.48 : 0.54);
     ctx.lineJoin = 'miter';
     ctx.miterLimit = 3;
     ctx.lineWidth = Math.max(14, Math.round(fontPx * 0.145));
     ctx.strokeStyle = '#070d16';
-    ctx.strokeText(label, virtW / 2, h * 0.54);
+    ctx.strokeText(label, virtW / 2, textY);
     ctx.fillStyle = '#f4fcff';
-    ctx.fillText(label, virtW / 2, h * 0.54);
+    ctx.fillText(label, virtW / 2, textY);
 
     ctx.restore();
     this.texture.needsUpdate = true;

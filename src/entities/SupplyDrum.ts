@@ -183,22 +183,24 @@ function createPlasmaHaloTexture(): THREE.Texture {
   const ctx = canvas.getContext('2d')!;
   ctx.clearRect(0, 0, 128, 128);
 
+  // Pure neutral-white radial bloom so per-reward color tints (pink/emerald/gold/crimson) pop at full chroma!
   const grad = ctx.createRadialGradient(64, 64, 4, 64, 64, 60);
-  grad.addColorStop(0, 'rgba(235, 255, 255, 0.95)');
-  grad.addColorStop(0.42, 'rgba(72, 238, 255, 0.48)');
-  grad.addColorStop(1, 'rgba(20, 160, 220, 0.0)');
+  grad.addColorStop(0, 'rgba(255, 255, 255, 1.0)');
+  grad.addColorStop(0.38, 'rgba(255, 255, 255, 0.62)');
+  grad.addColorStop(0.72, 'rgba(255, 255, 255, 0.22)');
+  grad.addColorStop(1, 'rgba(255, 255, 255, 0.0)');
   ctx.fillStyle = grad;
   ctx.fillRect(0, 0, 128, 128);
 
   ctx.save();
   ctx.translate(64, 64);
-  ctx.strokeStyle = 'rgba(220, 252, 255, 0.48)';
-  ctx.lineWidth = 3;
+  ctx.strokeStyle = 'rgba(255, 255, 255, 0.66)';
+  ctx.lineWidth = 3.5;
   ctx.beginPath();
   for (let i = 0; i < 6; i++) {
     const ang = (i / 6) * Math.PI * 2;
-    const rx = Math.cos(ang) * 44;
-    const ry = Math.sin(ang) * 44;
+    const rx = Math.cos(ang) * 45;
+    const ry = Math.sin(ang) * 45;
     if (i === 0) ctx.moveTo(rx, ry);
     else ctx.lineTo(rx, ry);
   }
@@ -206,7 +208,77 @@ function createPlasmaHaloTexture(): THREE.Texture {
   ctx.stroke();
   ctx.restore();
 
-  return new THREE.CanvasTexture(canvas);
+  const tex = new THREE.CanvasTexture(canvas);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  return tex;
+}
+
+function createRecruitPlusOneTexture(skinTheme: SkinThemeId): THREE.Texture {
+  if (typeof document === 'undefined') {
+    return createFallbackTexture();
+  }
+  const canvas = document.createElement('canvas');
+  canvas.width = 160;
+  canvas.height = 104;
+  const ctx = canvas.getContext('2d')!;
+  ctx.clearRect(0, 0, 160, 104);
+
+  const isUnicorn = skinTheme === 'UNICORN';
+  const x = 10;
+  const y = 12;
+  const w = 140;
+  const h = 80;
+  const cut = 18;
+
+  // Chamfered pill plaque with crisp cel-ink outer outline
+  ctx.beginPath();
+  ctx.moveTo(x + cut, y);
+  ctx.lineTo(x + w - cut, y);
+  ctx.lineTo(x + w, y + cut);
+  ctx.lineTo(x + w, y + h - cut);
+  ctx.lineTo(x + w - cut, y + h);
+  ctx.lineTo(x + cut, y + h);
+  ctx.lineTo(x, y + h - cut);
+  ctx.lineTo(x, y + cut);
+  ctx.closePath();
+
+  const fillGrad = ctx.createLinearGradient(0, y, 0, y + h);
+  if (isUnicorn) {
+    fillGrad.addColorStop(0, '#c81d78');
+    fillGrad.addColorStop(1, '#580a3e');
+  } else {
+    fillGrad.addColorStop(0, '#0e4e62');
+    fillGrad.addColorStop(1, '#071b2c');
+  }
+  ctx.fillStyle = fillGrad;
+  ctx.fill();
+
+  ctx.lineWidth = 10;
+  ctx.strokeStyle = '#080c16';
+  ctx.stroke();
+
+  // Glowing saturated rim border (pink/gold for Unicorn, emerald-cyan for Tactical)
+  ctx.lineWidth = 5;
+  ctx.strokeStyle = isUnicorn ? '#ff5cd6' : '#28f8dc';
+  ctx.stroke();
+
+  // Inner top highlight accent bar
+  ctx.fillStyle = isUnicorn ? '#ffe45e' : '#9effef';
+  ctx.fillRect(x + 24, y + 6, w - 48, 4);
+
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  ctx.font = '900 58px "Segoe UI", Roboto, system-ui, sans-serif';
+  ctx.lineJoin = 'round';
+  ctx.lineWidth = 11;
+  ctx.strokeStyle = isUnicorn ? '#28041c' : '#040c14';
+  ctx.strokeText('+1', 80, 56);
+  ctx.fillStyle = isUnicorn ? '#ffe96b' : '#78fff0';
+  ctx.fillText('+1', 80, 56);
+
+  const tex = new THREE.CanvasTexture(canvas);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  return tex;
 }
 
 function createHazardWarningTexture(): THREE.Texture {
@@ -255,6 +327,19 @@ export const SHARED_DRUM_TEX = createRollingBarrelTexture();
 export const SHARED_BARREL_GEOS = createRollingBarrelGeometries();
 export const SHARED_GLOW_TEX = createPlasmaHaloTexture();
 export const SHARED_HAZARD_SIGN_TEX = createHazardWarningTexture();
+const SHARED_RECRUIT_BADGE_GEO = new THREE.PlaneGeometry(1.18, 0.76);
+const SHARED_RECRUIT_BADGE_MAT_TACTICAL = new THREE.MeshBasicMaterial({
+  map: createRecruitPlusOneTexture('TACTICAL'),
+  transparent: true,
+  depthWrite: false,
+  toneMapped: false,
+});
+const SHARED_RECRUIT_BADGE_MAT_UNICORN = new THREE.MeshBasicMaterial({
+  map: createRecruitPlusOneTexture('UNICORN'),
+  transparent: true,
+  depthWrite: false,
+  toneMapped: false,
+});
 export const SHARED_SPIKE_GEO = new THREE.ConeGeometry(0.17, 0.44, 5);
 export const SHARED_HOOP_GEO = (() => {
   const g = new THREE.CylinderGeometry(1.03, 1.03, 0.22, 12, 1, true);
@@ -288,6 +373,7 @@ export class SupplyDrumSlot {
   private readonly pickupPivot = new THREE.Group();
   private readonly glowHaloMesh: THREE.Mesh;
   private readonly hazardSignMesh: THREE.Mesh;
+  private readonly recruitBadgeMesh: THREE.Mesh;
   private readonly coinGroup: THREE.Group;
   private readonly recruitGroups: Record<SkinThemeId, THREE.Group>;
   private readonly weaponRigsByTheme: Record<SkinThemeId, Record<WeaponTierId, ShowcaseWeaponRig>>;
@@ -381,17 +467,18 @@ export class SupplyDrumSlot {
     this.hpLabelMesh.position.set(0, 1.26, 1.40);
     this.root.add(this.hpLabelMesh);
 
-    // Perched Top Reward Pivot (stays upright above rolling barrel!)
-    this.pickupPivot.position.set(0, 3.08, 0);
+    // Perched Top Reward Pivot (tightened to y = 2.92 to reduce sightline overlap with gates behind!)
+    this.pickupPivot.position.set(0, 2.92, 0);
     this.root.add(this.pickupPivot);
 
     this.glowHaloMesh = new THREE.Mesh(
-      new THREE.PlaneGeometry(2.15, 2.15),
+      new THREE.PlaneGeometry(2.22, 2.22),
       new THREE.MeshBasicMaterial({
         map: SHARED_GLOW_TEX,
         transparent: true,
         blending: THREE.AdditiveBlending,
         depthWrite: false,
+        toneMapped: false,
       })
     );
     this.glowHaloMesh.position.set(0, 0.04, -0.14);
@@ -419,6 +506,15 @@ export class SupplyDrumSlot {
     this.recruitGroups.TACTICAL.visible = false;
     this.recruitGroups.UNICORN.visible = false;
     this.pickupPivot.add(this.recruitGroups.TACTICAL, this.recruitGroups.UNICORN);
+
+    // Floating +1 Recruit badge nestled cleanly beside/above the perched recruit helmet
+    this.recruitBadgeMesh = new THREE.Mesh(
+      SHARED_RECRUIT_BADGE_GEO,
+      SHARED_RECRUIT_BADGE_MAT_UNICORN
+    );
+    this.recruitBadgeMesh.position.set(0.66, 0.44, 0.16);
+    this.recruitBadgeMesh.visible = false;
+    this.pickupPivot.add(this.recruitBadgeMesh);
 
     const badgeGeo = new THREE.PlaneGeometry(2.05, 0.60);
     const buildWeaponSet = (theme: SkinThemeId): Record<WeaponTierId, ShowcaseWeaponRig> => ({
@@ -495,6 +591,10 @@ export class SupplyDrumSlot {
     this.coinGroup.visible = isCoins;
     this.recruitGroups.TACTICAL.visible = isRecruit && !isUnicorn;
     this.recruitGroups.UNICORN.visible = isRecruit && isUnicorn;
+    this.recruitBadgeMesh.visible = isRecruit;
+    this.recruitBadgeMesh.material = isUnicorn
+      ? SHARED_RECRUIT_BADGE_MAT_UNICORN
+      : SHARED_RECRUIT_BADGE_MAT_TACTICAL;
     this.glowHaloMesh.visible = true;
 
     const wTier = Math.max(1, Math.min(5, Math.round(this.rewardValue))) as WeaponTierId;
@@ -506,18 +606,23 @@ export class SupplyDrumSlot {
       }
     }
 
+    const haloMat = this.glowHaloMesh.material as THREE.MeshBasicMaterial;
     if (isHazard) {
-      (this.glowHaloMesh.material as THREE.MeshBasicMaterial).color.setHex(0xff2448);
+      haloMat.color.setHex(0xff1e44);
+      haloMat.opacity = 0.96;
+      this.glowHaloMesh.scale.setScalar(1.06);
     } else if (isWeapon) {
-      (this.glowHaloMesh.material as THREE.MeshBasicMaterial).color.setHex(
-        getWeaponDisplaySpec(wTier, this.skinTheme).colorHex
-      );
+      haloMat.color.setHex(getWeaponDisplaySpec(wTier, this.skinTheme).colorHex);
+      haloMat.opacity = 0.96;
+      this.glowHaloMesh.scale.setScalar(1.14);
     } else if (isRecruit) {
-      (this.glowHaloMesh.material as THREE.MeshBasicMaterial).color.setHex(
-        isUnicorn ? 0xff66cc : 0x28f8dc
-      );
+      haloMat.color.setHex(isUnicorn ? 0xff4ad6 : 0x1effdc);
+      haloMat.opacity = 1.0;
+      this.glowHaloMesh.scale.setScalar(1.24);
     } else {
-      (this.glowHaloMesh.material as THREE.MeshBasicMaterial).color.setHex(0xffcf48);
+      haloMat.color.setHex(0xffc928);
+      haloMat.opacity = 0.86;
+      this.glowHaloMesh.scale.setScalar(0.95);
     }
   }
 
@@ -607,7 +712,7 @@ export class SupplyDrumSlot {
 
     this.spinAngle += dt * 2.4;
     const bobY = Math.sin(this.spinAngle * 1.5) * 0.08;
-    this.pickupPivot.position.y = 3.10 + bobY;
+    this.pickupPivot.position.y = 2.92 + bobY;
     this.glowHaloMesh.rotation.z = this.spinAngle * 0.45;
 
     const activeRecruitGroup = this.recruitGroups[this.skinTheme];
@@ -618,6 +723,8 @@ export class SupplyDrumSlot {
       this.coinGroup.rotation.y = Math.sin(this.spinAngle * 1.15) * 0.52;
     } else if (activeRecruitGroup.visible) {
       activeRecruitGroup.rotation.y = Math.sin(this.spinAngle * 0.95) * 0.44;
+      const badgePulse = 1 + Math.sin(this.spinAngle * 2.8) * 0.065;
+      this.recruitBadgeMesh.scale.set(badgePulse, badgePulse, 1);
     } else {
       const wTier = Math.max(1, Math.min(5, Math.round(this.rewardValue))) as WeaponTierId;
       const rig = this.weaponRigsByTheme[this.skinTheme][wTier];

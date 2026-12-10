@@ -36,6 +36,21 @@ const _euler = new THREE.Euler();
 const _scale = new THREE.Vector3();
 const _mat4 = new THREE.Matrix4();
 const _color = new THREE.Color();
+const _colorAlt = new THREE.Color();
+
+// Pre-allocated saturated weapon tier projectile colors (zero per-frame allocations)
+const TAC_LV1_COLOR = new THREE.Color(0x2ef8ff);
+const TAC_LV2_COLOR = new THREE.Color(0x28b8ff);
+const TAC_LV3_COLOR = new THREE.Color(0xffb830);
+const TAC_LV4_COLOR = new THREE.Color(0xff4838);
+const TAC_LV5_COLOR = new THREE.Color(0x5affff);
+
+const UNI_LV1_COLOR = new THREE.Color(0xff5cd6);
+const UNI_LV2_COLOR = new THREE.Color(0xd25cff);
+const UNI_LV3_GOLD = new THREE.Color(0xffd84a);
+const UNI_LV3_ROSE = new THREE.Color(0xff72be);
+const UNI_LV5_MAGENTA = new THREE.Color(0xf438ff);
+const UNI_LV5_GOLD = new THREE.Color(0xffd84a);
 
 function createContactShadowTexture(): THREE.CanvasTexture {
   const canvas = document.createElement('canvas');
@@ -482,8 +497,8 @@ function createTaperedProjectileMaterial(cacheKey: string): THREE.MeshBasicMater
     color: 0xffffff,
     vertexColors: true,
     transparent: true,
-    opacity: 0.98,
-    blending: THREE.NormalBlending,
+    opacity: 0.95,
+    blending: THREE.AdditiveBlending,
     toneMapped: false,
     depthWrite: false,
   });
@@ -494,23 +509,32 @@ function createTaperedProjectileMaterial(cacheKey: string): THREE.MeshBasicMater
         '#include <common>',
         `#include <common>
         attribute float aAlpha;
-        varying float vAlpha;`
+        varying float vAlpha;
+        varying float vCoreHot;`
       )
       .replace(
         '#include <begin_vertex>',
         `#include <begin_vertex>
-        vAlpha = aAlpha;`
+        vAlpha = aAlpha;
+        #if defined( USE_COLOR )
+          vCoreHot = clamp((color.r + color.g + color.b) * 0.3333 - 1.0, 0.0, 1.0);
+        #else
+          vCoreHot = 0.0;
+        #endif`
       );
     shader.fragmentShader = shader.fragmentShader
       .replace(
         '#include <common>',
         `#include <common>
-        varying float vAlpha;`
+        varying float vAlpha;
+        varying float vCoreHot;`
       )
       .replace(
         '#include <dithering_fragment>',
         `#include <dithering_fragment>
-        gl_FragColor.a *= clamp(vAlpha, 0.0, 1.0);`
+        float alphaFade = clamp(vAlpha, 0.0, 1.0);
+        gl_FragColor.rgb += vec3(vCoreHot * 0.42 * alphaFade);
+        gl_FragColor.a *= alphaFade;`
       );
   };
   return mat;
@@ -867,7 +891,7 @@ export class InstancedBatchRenderer {
       TACTICAL: createTacticalArrowheadGeometry(),
       UNICORN: createUnicornArrowheadGeometry(),
     };
-    this.bulletMat = createTaperedProjectileMaterial('tapered-projectile-v80');
+    this.bulletMat = createTaperedProjectileMaterial('tapered-projectile-v84');
     this.bulletMesh = new THREE.InstancedMesh(
       this.bulletStreakGeos.TACTICAL,
       this.bulletMat,
@@ -1183,7 +1207,9 @@ export class InstancedBatchRenderer {
 
     for (let i = 0; i < n; i++) {
       const tier = pool.weaponTier[i];
-      _pos.set(pool.x[i], pool.y[i], pool.z[i]);
+      const px = pool.x[i];
+      const pz = pool.z[i];
+      _pos.set(px, pool.y[i], pz);
       // Parallel straight-ahead along -Z (yaw = 0 when vx = 0, vz < 0)
       const yaw = Math.atan2(pool.vx[i], pool.vz[i]);
       _euler.set(0, yaw + Math.PI, 0);
@@ -1191,28 +1217,68 @@ export class InstancedBatchRenderer {
       const s = pool.scale[i];
 
       if (tier <= 1) {
-        // Lv1: Crisp short glowing bolt/streak tapering to transparent tail
+        // Lv1: Razor-sharp elongated streak / starlight dart
         if (isUnicorn) {
-          _scale.set(s * 0.94, s * 0.94, s * 0.98);
+          _scale.set(s * 0.84, s * 0.84, s * 0.98);
+          _color.copy(UNI_LV1_COLOR);
         } else {
-          _scale.set(s * 0.88, s * 0.88, s * 1.02);
+          _scale.set(s * 0.80, s * 0.80, s * 0.98);
+          _color.copy(TAC_LV1_COLOR);
         }
         _mat4.compose(_pos, _quat, _scale);
         this.bulletMesh.setMatrixAt(streakCount, _mat4);
-        this.bulletMesh.setColorAt(streakCount, _color.setRGB(1.06, 1.06, 1.06));
+        this.bulletMesh.setColorAt(streakCount, _color);
         streakCount++;
       } else {
-        // Lv2–Lv5: Crisp brighter swept arrowhead scaling cleanly with weapon tier!
-        const tierBoost = 1.0 + (Math.min(5, tier) - 2) * 0.09;
+        // Lv2–Lv5: Distinct tier-escalating saturated colors and visual silhouettes
         if (isUnicorn) {
-          _scale.set(s * 1.04 * tierBoost, s * 1.02, s * 1.04 * tierBoost);
+          if (tier === 2) {
+            // Lv2: Radiant violet-magenta horn bolt
+            _scale.set(s * 0.88, s * 0.86, s * 0.98);
+            _color.copy(UNI_LV2_COLOR);
+          } else if (tier === 3) {
+            // Lv3: Shimmering golden-rose wing lance
+            _scale.set(s * 1.00, s * 0.92, s * 1.08);
+            const shimmer = 0.5 + 0.5 * Math.sin(px * 0.95 - pz * 0.22 + pool.age[i] * 7.5);
+            _color.copy(UNI_LV3_GOLD).lerp(UNI_LV3_ROSE, shimmer * 0.34);
+          } else if (tier === 4) {
+            // Lv4: Vivid cycling ROYGBIV prism laser (sleek long rotary needle, stable across swap-remove)
+            _scale.set(s * 0.78, s * 0.82, s * 1.24);
+            const hue = (((px * 0.22 - pz * 0.045 + pool.age[i] * 1.65) % 1) + 1) % 1;
+            _color.setHSL(hue, 1.0, 0.54, THREE.SRGBColorSpace);
+          } else {
+            // Lv5: Wide royal iridescent magenta-gold piercing star-wave (1.65x wider X!)
+            _scale.set(s * 1.65, s * 0.98, s * 1.12);
+            const irid = 0.5 + 0.5 * Math.sin(px * 1.15 - pz * 0.28 + pool.age[i] * 9.0);
+            _colorAlt.copy(UNI_LV5_MAGENTA).lerp(UNI_LV5_GOLD, irid * 0.58);
+            _color.setRGB(_colorAlt.r * 1.14, _colorAlt.g * 1.14, _colorAlt.b * 1.14);
+          }
         } else {
-          _scale.set(s * 1.02 * tierBoost, s * 1.02, s * 1.06 * tierBoost);
+          if (tier === 2) {
+            // Lv2: Hyper-sky blue twin-crisp SMG dart
+            _scale.set(s * 0.84, s * 0.82, s * 0.96);
+            _color.copy(TAC_LV2_COLOR);
+          } else if (tier === 3) {
+            // Lv3: Blazing amber-gold assault lance
+            _scale.set(s * 0.98, s * 0.92, s * 1.06);
+            _color.copy(TAC_LV3_COLOR);
+          } else if (tier === 4) {
+            // Lv4: Roaring crimson-orange rotary laser (sleek long needle!)
+            _scale.set(s * 0.76, s * 0.80, s * 1.28);
+            _color.copy(TAC_LV4_COLOR);
+          } else {
+            // Lv5: Wide blazing turquoise-white piercing plasma crescent (1.65x wider X!)
+            _scale.set(s * 1.65, s * 0.98, s * 1.12);
+            _color.setRGB(
+              TAC_LV5_COLOR.r * 1.18,
+              TAC_LV5_COLOR.g * 1.18,
+              TAC_LV5_COLOR.b * 1.18
+            );
+          }
         }
         _mat4.compose(_pos, _quat, _scale);
         this.bulletArrowheadMesh.setMatrixAt(arrowCount, _mat4);
-        const bright = 1.06 + (Math.min(5, tier) - 2) * 0.06;
-        this.bulletArrowheadMesh.setColorAt(arrowCount, _color.setRGB(bright, bright, bright));
+        this.bulletArrowheadMesh.setColorAt(arrowCount, _color);
         arrowCount++;
       }
     }

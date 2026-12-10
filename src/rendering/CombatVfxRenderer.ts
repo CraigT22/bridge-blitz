@@ -77,9 +77,49 @@ function createWeldedOutlineMat(thickness: number, cacheKey: string): THREE.Mesh
   return mat;
 }
 
+function createShockwaveTexture(): THREE.Texture {
+  if (typeof document === 'undefined') {
+    const data = new Uint8Array([255, 255, 255, 255]);
+    const tex = new THREE.DataTexture(data, 1, 1);
+    tex.needsUpdate = true;
+    return tex;
+  }
+  const canvas = document.createElement('canvas');
+  canvas.width = 128;
+  canvas.height = 128;
+  const ctx = canvas.getContext('2d')!;
+  ctx.clearRect(0, 0, 128, 128);
+
+  // Soft-edge radial shockwave: transparent center -> glowing inner wake -> razor shockfront -> feathered outer edge
+  const grad = ctx.createRadialGradient(64, 64, 0, 64, 64, 62);
+  grad.addColorStop(0.0, 'rgba(255, 255, 255, 0.0)');
+  grad.addColorStop(0.38, 'rgba(255, 255, 255, 0.0)');
+  grad.addColorStop(0.58, 'rgba(255, 255, 255, 0.14)');
+  grad.addColorStop(0.74, 'rgba(255, 255, 255, 0.44)');
+  grad.addColorStop(0.83, 'rgba(255, 255, 255, 1.0)');
+  grad.addColorStop(0.88, 'rgba(255, 255, 255, 0.86)');
+  grad.addColorStop(0.94, 'rgba(255, 255, 255, 0.24)');
+  grad.addColorStop(1.0, 'rgba(255, 255, 255, 0.0)');
+  ctx.fillStyle = grad;
+  ctx.fillRect(0, 0, 128, 128);
+
+  // Subtle razor-bright concentric energy crest along the leading shockfront
+  ctx.beginPath();
+  ctx.arc(64, 64, 52, 0, Math.PI * 2);
+  ctx.strokeStyle = 'rgba(255, 255, 255, 0.65)';
+  ctx.lineWidth = 2.0;
+  ctx.stroke();
+
+  const tex = new THREE.CanvasTexture(canvas);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.minFilter = THREE.LinearFilter;
+  tex.magFilter = THREE.LinearFilter;
+  return tex;
+}
+
 /**
  * Zero-GC pooled arcade VFX system (single-pass forward WebGL, zero FBOs):
- * 1. Expanding flat ground shockwave rings
+ * 1. Expanding soft-edge glowing ground shockwaves
  * 2. Crisp 3-fin additive muzzle flash bursts
  * 3. Cel-outlined comic smoke/impact puff clouds
  * 4. Stylized billowing cartoon fireballs (on tire/barricade destruction)
@@ -173,16 +213,18 @@ export class CombatVfxRenderer {
   private coinSeed = 1;
 
   constructor(scene: THREE.Scene) {
-    // 1. Shockwave Ring InstancedMesh (Additive HDR glow)
-    const ringGeo = new THREE.RingGeometry(0.76, 1.0, 28);
+    // 1. Soft-Edge Glowing Radial Shockwave InstancedMesh (Additive HDR glow)
+    const ringGeo = new THREE.PlaneGeometry(2.0, 2.0);
     ringGeo.rotateX(-Math.PI / 2);
     const ringMat = new THREE.MeshBasicMaterial({
       color: 0xffffff,
+      map: createShockwaveTexture(),
       side: THREE.DoubleSide,
       transparent: true,
-      opacity: 0.9,
+      opacity: 0.94,
       blending: THREE.AdditiveBlending,
       depthWrite: false,
+      toneMapped: false,
     });
     this.ringMesh = new THREE.InstancedMesh(ringGeo, ringMat, MAX_SHOCKWAVES);
     this.ringMesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage);

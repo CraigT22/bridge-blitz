@@ -1,24 +1,20 @@
 import * as THREE from 'three';
-import type { BoardLayout } from '../core/types';
+import type { BoardLayout, SkinThemeId } from '../core/types';
 import { SPLIT_DIVIDER_X } from '../math/formationMath';
 import {
   createProceduralSurfaceTextures,
+  getBiomeIndex,
+  getBiomeVisualPalette,
+  setRawShaderColorHex,
   type RoadwayTextures,
 } from './ProceduralTextures';
 
 const WATER_VERTEX_SHADER = /* glsl */ `
-  uniform float uTime;
   varying vec3 vWorldPos;
-  varying float vWaveElev;
 
   void main() {
     vec4 worldPos = modelMatrix * vec4(position, 1.0);
-    float w1 = sin(worldPos.x * 0.12 + worldPos.z * 0.05 + uTime * 1.45) * 0.28;
-    float w2 = cos(worldPos.x * -0.07 + worldPos.z * 0.14 - uTime * 1.15) * 0.22;
-    float w3 = sin(worldPos.x * 0.23 - worldPos.z * 0.19 + uTime * 2.1) * 0.09;
-    worldPos.y += w1 + w2 + w3;
     vWorldPos = worldPos.xyz;
-    vWaveElev = w1 + w2 + w3;
     gl_Position = projectionMatrix * viewMatrix * worldPos;
   }
 `;
@@ -26,60 +22,107 @@ const WATER_VERTEX_SHADER = /* glsl */ `
 const WATER_FRAGMENT_SHADER = /* glsl */ `
   uniform float uTime;
   uniform vec3 uCamPos;
+  uniform vec3 uDeepCol;
+  uniform vec3 uSeaCol;
+  uniform vec3 uSkyCol;
+  uniform vec3 uSpecCol;
+  uniform vec3 uFogCol;
   varying vec3 vWorldPos;
-  varying float vWaveElev;
 
   void main() {
     vec2 p = vWorldPos.xz;
+    float dist = length(uCamPos.xz - p);
+    float swellDetailFade = 1.0 - smoothstep(55.0, 210.0, dist);
+    float nearFade = 1.0 - smoothstep(26.0, 135.0, dist);
+    float foamFade = 1.0 - smoothstep(22.0, 112.0, dist);
+    float farGradSoften = 1.0 - smoothstep(110.0, 290.0, dist) * 0.65;
 
-    // Multi-directional analytic wave derivatives for crisp wind-chopped ocean normals
-    float dx =
-      0.16 * cos(p.x * 0.34 + p.y * 0.21 + uTime * 1.8) -
-      0.13 * sin(p.x * -0.27 + p.y * 0.43 - uTime * 1.4) +
-      0.09 * cos(p.x * 0.78 - p.y * 0.61 + uTime * 2.7);
-    float dz =
-      0.11 * cos(p.x * 0.34 + p.y * 0.21 + uTime * 1.8) +
-      0.18 * sin(p.x * -0.27 + p.y * 0.43 - uTime * 1.4) -
-      0.08 * cos(p.x * 0.78 - p.y * 0.61 + uTime * 2.7);
+    // Gentle low-frequency domain warp breaks periodic straight lines & Cartesian lattice symmetry
+    vec2 warp = vec2(
+      sin(p.y * 0.053 + p.x * 0.029 + uTime * 0.41) + 0.55 * sin(p.y * 0.097 - p.x * 0.061 - uTime * 0.33),
+      cos(p.x * 0.047 - p.y * 0.031 + uTime * 0.37) + 0.55 * cos(p.x * 0.089 + p.y * 0.057 - uTime * 0.29)
+    );
+    vec2 pw = p + warp * 2.1;
+    vec2 pf = pw + warp.yx * 1.15;
 
-    vec3 N = normalize(vec3(-dx, 1.0, -dz));
+    // 4 incommensurate, non-orthogonal swell vectors (17°, 52°, 83°, 128°; zero orthogonal pairs)
+    vec2 k1 = vec2(0.085, 0.026);
+    vec2 k2 = vec2(0.081, 0.103);
+    vec2 k3 = vec2(0.024, 0.195);
+    vec2 k4 = vec2(-0.172, 0.220);
+
+    float ph1 = dot(pw, k1) + uTime * 1.13;
+    float ph2 = dot(pw, k2) - uTime * 0.89 + 1.1;
+    float ph3 = dot(pw, k3) + uTime * 1.67 + 2.4;
+    float ph4 = dot(pw, k4) - uTime * 1.39 + 3.8;
+
+    float waveElev =
+      sin(ph1) * 0.26 +
+      sin(ph2) * 0.20 +
+      sin(ph3) * 0.12 * swellDetailFade +
+      sin(ph4) * 0.07 * nearFade;
+
+    // 4 incommensurate, non-orthogonal shimmer ripple vectors (19°, 54°, 82°, 126°)
+    vec2 r1 = vec2(0.340, 0.117);
+    vec2 r2 = vec2(0.288, 0.396);
+    vec2 r3 = vec2(0.093, 0.663);
+    vec2 r4 = vec2(-0.523, 0.720);
+
+    float rp1 = dot(pf, r1) + uTime * 1.95;
+    float rp2 = dot(pf, r2) - uTime * 1.47 + 1.3;
+    float rp3 = dot(pf, r3) + uTime * 2.31 + 2.7;
+    float rp4 = dot(pf, r4) - uTime * 1.73 + 4.1;
+
+    // Multi-directional analytic wave derivatives for organic ocean normals
+    vec2 grad =
+      (k1 * (cos(ph1) * 1.15) + k2 * (cos(ph2) * 0.78)) * farGradSoften +
+      k3 * (cos(ph3) * 0.42 * swellDetailFade) +
+      k4 * (cos(ph4) * 0.24 * nearFade) +
+      r1 * (cos(rp1) * 0.24 * nearFade) +
+      r2 * (cos(rp2) * 0.17 * nearFade) +
+      r3 * (cos(rp3) * 0.10 * foamFade) +
+      r4 * (cos(rp4) * 0.06 * foamFade);
+
+    vec3 N = normalize(vec3(-grad.x, 1.0, -grad.y));
     vec3 V = normalize(uCamPos - vWorldPos);
 
     // Schlick Fresnel sky reflection (strictly positive pow base for mobile GLSL ES)
     float NoV = clamp(dot(N, V), 0.02, 0.9999);
     float fresnel = pow(max(0.0001, 1.0 - NoV), 4.0);
 
-    vec3 deepTrough = vec3(0.014, 0.042, 0.088);
-    vec3 seaBody = vec3(0.036, 0.125, 0.215);
-    vec3 skyReflect = mix(vec3(0.08, 0.19, 0.32), vec3(0.16, 0.52, 0.68), smoothstep(-0.2, 0.85, -V.z));
+    vec3 skyReflect = mix(uSeaCol * 1.18, uSkyCol, smoothstep(-0.2, 0.85, -V.z));
 
-    float crestMix = smoothstep(-0.38, 0.42, vWaveElev);
-    vec3 col = mix(deepTrough, seaBody, crestMix);
+    float crestMix = smoothstep(-0.38, 0.42, waveElev);
+    vec3 col = mix(uDeepCol, uSeaCol, crestMix);
     col = mix(col, skyReflect, clamp(fresnel * 0.78 + 0.08, 0.0, 0.88));
 
-    // Moonlit Ice-Cyan Specular Glitter Path across the storm bay
-    vec3 moonDir = normalize(vec3(-0.36, 0.25, -0.89));
-    vec3 H = normalize(moonDir + V);
+    // Celestial specular glitter path aligned with sky moon/sun across the bay
+    vec3 celestialDir = normalize(vec3(-0.30, 0.22, -0.92));
+    vec3 H = normalize(celestialDir + V);
     float NoH = max(0.0001, dot(N, H));
-    float specTight = pow(NoH, 96.0);
-    float specBroad = pow(NoH, 18.0);
-    col += vec3(0.95, 1.42, 1.65) * specTight * 1.35;
-    col += vec3(0.12, 0.44, 0.58) * specBroad * 0.42;
+    float specTight = pow(NoH, 92.0);
+    float specBroad = pow(NoH, 16.0);
+    col += uSpecCol * specTight * 1.45;
+    col += mix(uSkyCol, uSpecCol, 0.45) * specBroad * 0.36;
 
-    // Storm-chop whitecap foam streaks on high wave crests
-    float chop = sin(p.x * 0.63 + p.y * 0.39 + uTime * 2.3) * cos(p.x * -0.49 + p.y * 0.71 - uTime * 1.8);
-    float whitecap = smoothstep(0.29, 0.54, vWaveElev + chop * 0.24);
-    col = mix(col, vec3(0.72, 0.88, 0.96), whitecap * 0.34);
+    // Organic summed whitecap foam ribbons riding warped swell crests (zero sin*cos grid product)
+    float chop =
+      sin(rp1) * 0.34 +
+      sin(rp2) * 0.28 +
+      sin(rp3) * 0.22 +
+      sin(rp4) * 0.16;
+    float whitecap = smoothstep(0.36, 0.62, waveElev + chop * 0.19) * foamFade;
+    vec3 foamCol = mix(vec3(0.88, 0.92, 0.96), uSpecCol, 0.38);
+    col = mix(col, foamCol, whitecap * 0.26);
 
     // Viaduct shadow band directly beneath widened roadway (X in [-7.1, +7.1])
     float underBridge = 1.0 - smoothstep(6.5, 12.2, abs(p.x));
     col *= (1.0 - underBridge * 0.46);
 
-    // Distance atmospheric storm-slate blend
-    float dist = length(uCamPos.xz - p);
+    // Distance atmospheric horizon blend synchronized with active biome fog
     float dNorm = dist * 0.0044;
     float fogFactor = 1.0 - exp(-(dNorm * dNorm));
-    col = mix(col, vec3(0.068, 0.155, 0.245), clamp(fogFactor, 0.0, 0.92));
+    col = mix(col, uFogCol, clamp(fogFactor, 0.0, 0.94));
 
     gl_FragColor = vec4(col, 1.0);
   }
@@ -87,6 +130,7 @@ const WATER_FRAGMENT_SHADER = /* glsl */ `
 
 const CHUNK_LENGTH = 40;
 const CHUNK_COUNT = 10; // 5 seamless 80m cable-stayed naval viaduct spans!
+const _moteColor = new THREE.Color();
 
 /**
  * Exact catenary height for each half of an 80m viaduct span:
@@ -114,10 +158,23 @@ export class BridgeEnvironment {
   public readonly root = new THREE.Group();
   public readonly textures: RoadwayTextures;
   private readonly deckMat: THREE.MeshStandardMaterial;
+  private readonly concreteBarrierMat: THREE.MeshStandardMaterial;
+  private readonly curbMat: THREE.MeshStandardMaterial;
+  private readonly gunmetalMat: THREE.MeshStandardMaterial;
+  private readonly towerMat: THREE.MeshStandardMaterial;
+  private readonly lampGlowMat: THREE.MeshStandardMaterial;
+  private readonly beaconGlowMat: THREE.MeshStandardMaterial;
+  private readonly leftConduitMat: THREE.MeshBasicMaterial;
+  private readonly rightConduitMat: THREE.MeshBasicMaterial;
   private readonly waterMesh: THREE.Mesh;
   private readonly waterUniforms: {
     uTime: { value: number };
     uCamPos: { value: THREE.Vector3 };
+    uDeepCol: { value: THREE.Color };
+    uSeaCol: { value: THREE.Color };
+    uSkyCol: { value: THREE.Color };
+    uSpecCol: { value: THREE.Color };
+    uFogCol: { value: THREE.Color };
   };
   private readonly chunks: THREE.Group[] = [];
   private readonly bossPlatform: THREE.Group;
@@ -128,17 +185,25 @@ export class BridgeEnvironment {
   private finiteTerminusZ: number | null = null;
   private readonly atmospherePoints: THREE.Points;
   private readonly motePositions: Float32Array;
+  private readonly moteColors: Float32Array;
   private readonly moteCount = 160;
+  private activeSkinTheme: SkinThemeId | null = null;
+  private activeBiomeIndex = -1;
 
   constructor() {
     this.textures = createProceduralSurfaceTextures();
 
-    // 1. Midnight Storm Fresnel & Moonlit Specular Ocean Water
+    // 1. Per-Pixel Analytic Fresnel & Specular Ocean Water (zero desktop grid checkerboarding!)
     this.waterUniforms = {
       uTime: { value: 0 },
       uCamPos: { value: new THREE.Vector3(0, 9, 14) },
+      uDeepCol: { value: new THREE.Color() },
+      uSeaCol: { value: new THREE.Color() },
+      uSkyCol: { value: new THREE.Color() },
+      uSpecCol: { value: new THREE.Color() },
+      uFogCol: { value: new THREE.Color() },
     };
-    const waterGeo = new THREE.PlaneGeometry(520, 620, 64, 84);
+    const waterGeo = new THREE.PlaneGeometry(520, 620, 24, 32);
     waterGeo.rotateX(-Math.PI / 2);
     const waterMat = new THREE.ShaderMaterial({
       vertexShader: WATER_VERTEX_SHADER,
@@ -149,8 +214,8 @@ export class BridgeEnvironment {
     this.waterMesh.position.set(0, -4.6, -210);
     this.root.add(this.waterMesh);
 
-    // Shared Midnight Storm PBR Viaduct Materials (tuned for direct 4-light forward pass, metalness <= 0.48)
-    const deckMat = new THREE.MeshStandardMaterial({
+    // Shared PBR Viaduct Materials (tuned for direct 4-light forward pass, metalness <= 0.48)
+    this.deckMat = new THREE.MeshStandardMaterial({
       map: this.textures.albedo,
       bumpMap: this.textures.bump,
       bumpScale: 0.045,
@@ -158,9 +223,8 @@ export class BridgeEnvironment {
       roughness: 0.76,
       metalness: 0.24,
     });
-    this.deckMat = deckMat;
 
-    const concreteBarrierMat = new THREE.MeshStandardMaterial({
+    this.concreteBarrierMat = new THREE.MeshStandardMaterial({
       color: 0x38485c,
       bumpMap: this.textures.bump,
       bumpScale: 0.03,
@@ -168,13 +232,13 @@ export class BridgeEnvironment {
       metalness: 0.22,
     });
 
-    const curbMat = new THREE.MeshStandardMaterial({
+    this.curbMat = new THREE.MeshStandardMaterial({
       map: this.textures.hazardCurb,
       roughness: 0.48,
       metalness: 0.22,
     });
 
-    const gunmetalMat = new THREE.MeshStandardMaterial({
+    this.gunmetalMat = new THREE.MeshStandardMaterial({
       color: 0x485c74,
       bumpMap: this.textures.steelPlate,
       bumpScale: 0.025,
@@ -188,8 +252,8 @@ export class BridgeEnvironment {
       metalness: 0.48,
     });
 
-    // Obsidian-Titanium Naval Truss Towers (zero Golden-Gate red!)
-    const towerMat = new THREE.MeshStandardMaterial({
+    // Obsidian-Titanium Naval Truss Towers (tinted dynamically per skin & biome)
+    this.towerMat = new THREE.MeshStandardMaterial({
       color: 0x243447,
       bumpMap: this.textures.steelPlate,
       bumpScale: 0.035,
@@ -197,21 +261,24 @@ export class BridgeEnvironment {
       metalness: 0.44,
     });
 
-    // Crisp Ice-Cyan Viaduct Arc-LED Floodlights
-    const lampGlowMat = new THREE.MeshStandardMaterial({
+    // Viaduct Arc-LED Floodlights (skin & biome reactive)
+    this.lampGlowMat = new THREE.MeshStandardMaterial({
       color: 0x74f8ff,
       emissive: 0x1ad8ff,
       emissiveIntensity: 2.3,
       roughness: 0.18,
     });
 
-    // High-Voltage Volt-Amber / Crimson Naval Warning Strobes
-    const beaconGlowMat = new THREE.MeshStandardMaterial({
+    // High-Visibility Viaduct & Tower Warning Beacons (skin & biome reactive)
+    this.beaconGlowMat = new THREE.MeshStandardMaterial({
       color: 0xffa438,
       emissive: 0xff6218,
       emissiveIntensity: 2.6,
       roughness: 0.2,
     });
+
+    this.leftConduitMat = new THREE.MeshBasicMaterial({ color: 0x24f2d2 });
+    this.rightConduitMat = new THREE.MeshBasicMaterial({ color: 0xff3b6b });
 
     // Shared catenary cable geometries for phase 0 & phase 1 (+25% wider viaduct span!)
     const catenaryGeos: Record<0 | 1, [THREE.TubeGeometry, THREE.TubeGeometry]> = {
@@ -225,14 +292,14 @@ export class BridgeEnvironment {
       const chunk = this.createBridgeChunk(
         spanPhase,
         catenaryGeos[spanPhase],
-        deckMat,
-        concreteBarrierMat,
-        curbMat,
-        gunmetalMat,
+        this.deckMat,
+        this.concreteBarrierMat,
+        this.curbMat,
+        this.gunmetalMat,
         cableSteelMat,
-        towerMat,
-        lampGlowMat,
-        beaconGlowMat
+        this.towerMat,
+        this.lampGlowMat,
+        this.beaconGlowMat
       );
       chunk.position.z = 40 - i * CHUNK_LENGTH;
       this.chunks.push(chunk);
@@ -241,45 +308,33 @@ export class BridgeEnvironment {
 
     // 3. Widened Armored Boss Bastion Platform
     this.bossPlatform = this.createBossPlatform(
-      deckMat,
-      concreteBarrierMat,
-      curbMat,
-      gunmetalMat,
-      towerMat,
-      lampGlowMat,
-      beaconGlowMat
+      this.deckMat,
+      this.concreteBarrierMat,
+      this.curbMat,
+      this.gunmetalMat,
+      this.towerMat,
+      this.lampGlowMat,
+      this.beaconGlowMat
     );
     this.root.add(this.bossPlatform);
 
     // 3.5 Sculpted Split-Causeway Armored Naval Bulkhead Wall
     this.splitDividerGroup = this.createSplitDividerWall(
-      concreteBarrierMat,
-      curbMat,
-      gunmetalMat,
-      beaconGlowMat
+      this.concreteBarrierMat,
+      this.curbMat,
+      this.gunmetalMat,
+      this.beaconGlowMat
     );
     this.splitDividerGroup.visible = false;
     this.root.add(this.splitDividerGroup);
 
-    // 4. Wind-Driven Cyan Plasma Sparks & Storm Spray Motes
+    // 4. Wind-Driven Starlight Sparkles / Plasma Embers / Storm Spray Motes
     this.motePositions = new Float32Array(this.moteCount * 3);
-    const moteColors = new Float32Array(this.moteCount * 3);
-    const cMote = new THREE.Color();
+    this.moteColors = new Float32Array(this.moteCount * 3);
     for (let i = 0; i < this.moteCount; i++) {
       this.motePositions[i * 3] = ((i * 37) % 36) - 18;
       this.motePositions[i * 3 + 1] = 0.4 + ((i * 19) % 11) * 0.85;
       this.motePositions[i * 3 + 2] = -((i * 29) % 140) + 15;
-
-      if (i % 3 === 0) {
-        cMote.setHex(0x2ef5dc); // Electric-teal plasma spark
-      } else if (i % 5 === 0) {
-        cMote.setHex(0xff9f38); // Distant ordnance spark
-      } else {
-        cMote.setHex(0x9ed8ff); // Moonlit storm mist
-      }
-      moteColors[i * 3] = cMote.r;
-      moteColors[i * 3 + 1] = cMote.g;
-      moteColors[i * 3 + 2] = cMote.b;
     }
     const moteSpriteCanvas = document.createElement('canvas');
     moteSpriteCanvas.width = 64;
@@ -287,26 +342,29 @@ export class BridgeEnvironment {
     const mCtx = moteSpriteCanvas.getContext('2d')!;
     const mGrad = mCtx.createRadialGradient(32, 32, 2, 32, 32, 30);
     mGrad.addColorStop(0, 'rgba(255, 255, 255, 1.0)');
-    mGrad.addColorStop(0.38, 'rgba(130, 238, 255, 0.68)');
-    mGrad.addColorStop(1, 'rgba(32, 200, 240, 0.0)');
+    mGrad.addColorStop(0.42, 'rgba(255, 255, 255, 0.72)');
+    mGrad.addColorStop(1, 'rgba(255, 255, 255, 0.0)');
     mCtx.fillStyle = mGrad;
     mCtx.fillRect(0, 0, 64, 64);
     const moteTex = new THREE.CanvasTexture(moteSpriteCanvas);
 
     const moteGeo = new THREE.BufferGeometry();
     moteGeo.setAttribute('position', new THREE.BufferAttribute(this.motePositions, 3));
-    moteGeo.setAttribute('color', new THREE.BufferAttribute(moteColors, 3));
+    moteGeo.setAttribute('color', new THREE.BufferAttribute(this.moteColors, 3));
     const moteMat = new THREE.PointsMaterial({
-      size: 0.24,
+      size: 0.25,
       map: moteTex,
       vertexColors: true,
       transparent: true,
-      opacity: 0.78,
+      opacity: 0.80,
       blending: THREE.AdditiveBlending,
       depthWrite: false,
     });
     this.atmospherePoints = new THREE.Points(moteGeo, moteMat);
     this.root.add(this.atmospherePoints);
+
+    // Initialize default Unicorn Biome 0 theme so bridge, ocean & motes start 100% cohesive
+    this.setVisualTheme('UNICORN', 1);
   }
 
   private createBridgeChunk(
@@ -658,12 +716,16 @@ export class BridgeEnvironment {
     wallOutline.position.set(0, 1.82, -len / 2);
     group.add(wallOutline);
 
-    // Glowing Asymmetric Plasma Telemetry Conduits (Teal on Left Ordnance side, Crimson-Amber on Right Breach side)
-    const leftConduitMat = new THREE.MeshBasicMaterial({ color: 0x24f2d2 });
-    const rightConduitMat = new THREE.MeshBasicMaterial({ color: 0xff3b6b });
-    const leftConduit = new THREE.Mesh(new THREE.BoxGeometry(0.025, 0.11, len - 0.6), leftConduitMat);
+    // Glowing Asymmetric Telemetry Conduits (themed dynamically per skin & biome)
+    const leftConduit = new THREE.Mesh(
+      new THREE.BoxGeometry(0.025, 0.11, len - 0.6),
+      this.leftConduitMat
+    );
     leftConduit.position.set(-0.145, 2.42, -len / 2);
-    const rightConduit = new THREE.Mesh(new THREE.BoxGeometry(0.025, 0.11, len - 0.6), rightConduitMat);
+    const rightConduit = new THREE.Mesh(
+      new THREE.BoxGeometry(0.025, 0.11, len - 0.6),
+      this.rightConduitMat
+    );
     rightConduit.position.set(0.145, 2.42, -len / 2);
     group.add(leftConduit, rightConduit);
 
@@ -712,6 +774,54 @@ export class BridgeEnvironment {
     group.add(prowBeacon);
 
     return group;
+  }
+
+  public setVisualTheme(skinTheme: SkinThemeId, stageNumber: number): void {
+    const biomeIdx = getBiomeIndex(stageNumber);
+    if (this.activeSkinTheme === skinTheme && this.activeBiomeIndex === biomeIdx) {
+      return;
+    }
+    this.activeSkinTheme = skinTheme;
+    this.activeBiomeIndex = biomeIdx;
+
+    const palette = getBiomeVisualPalette(skinTheme, stageNumber);
+
+    // 1. Update ocean water shader uniforms in-place (zero allocations, zero shader rebuild)
+    setRawShaderColorHex(this.waterUniforms.uDeepCol.value, palette.waterDeepHex);
+    setRawShaderColorHex(this.waterUniforms.uSeaCol.value, palette.waterSeaHex);
+    setRawShaderColorHex(this.waterUniforms.uSkyCol.value, palette.waterSkyHex);
+    setRawShaderColorHex(this.waterUniforms.uSpecCol.value, palette.waterSpecHex);
+    setRawShaderColorHex(this.waterUniforms.uFogCol.value, palette.waterFogHex);
+
+    // 2. Tint bridge deck, curbs, towers, barriers, lamps, beacons & conduits cohesively
+    this.deckMat.color.setHex(palette.deckTintHex);
+    this.curbMat.color.setHex(palette.curbTintHex);
+    this.towerMat.color.setHex(palette.towerTintHex);
+    this.concreteBarrierMat.color.setHex(palette.barrierTintHex);
+    this.gunmetalMat.color.setHex(palette.gunmetalTintHex);
+
+    this.lampGlowMat.color.setHex(palette.lampHex);
+    this.lampGlowMat.emissive.setHex(palette.lampEmissiveHex);
+    this.beaconGlowMat.color.setHex(palette.beaconHex);
+    this.beaconGlowMat.emissive.setHex(palette.beaconEmissiveHex);
+
+    this.leftConduitMat.color.setHex(palette.leftConduitHex);
+    this.rightConduitMat.color.setHex(palette.rightConduitHex);
+
+    // 3. Repaint drifting atmospheric motes in-place (starlight sparkles / embers / storm sparks)
+    const [moteA, moteB, moteC] = palette.moteHexes;
+    for (let i = 0; i < this.moteCount; i++) {
+      const hex = i % 3 === 0 ? moteA : i % 5 === 0 ? moteB : moteC;
+      _moteColor.setHex(hex);
+      const base = i * 3;
+      this.moteColors[base] = _moteColor.r;
+      this.moteColors[base + 1] = _moteColor.g;
+      this.moteColors[base + 2] = _moteColor.b;
+    }
+    const colorAttr = this.atmospherePoints.geometry.getAttribute(
+      'color'
+    ) as THREE.BufferAttribute;
+    colorAttr.needsUpdate = true;
   }
 
   public configureBoardLayout(
