@@ -14,6 +14,7 @@ export class SoundSynthesizer {
   private lastGateTickTime = 0;
   private lastGateDecayTime = 0;
   private lastCoinSoundTime = 0;
+  private lastEnemyPopTime = 0;
   private noiseCursor = 0;
 
   constructor(settings: GameSettings) {
@@ -352,7 +353,54 @@ export class SoundSynthesizer {
     }
   }
 
-  public playEnemyPop(): void {
+  public playEnemyPop(streak = 0, isGolden = false): void {
+    const ctx = this.ensureReady();
+    if (!ctx) {
+      return;
+    }
+    const now = ctx.currentTime;
+    if (!isGolden && now - this.lastEnemyPopTime < 0.034) {
+      return;
+    }
+    this.lastEnemyPopTime = now;
+
+    // C-major rising pentatonic streak pitch so rapid chains play an ascending arcade melody
+    const pentatonic = [261.63, 293.66, 329.63, 392.0, 440.0, 523.25, 587.33, 659.25, 783.99];
+    const noteIdx = Math.min(pentatonic.length - 1, Math.floor(Math.max(0, streak) / 5));
+    const microRise = 1 + ((streak % 5) * 0.015);
+    const startFreq = pentatonic[noteIdx] * microRise;
+
+    const osc = ctx.createOscillator();
+    const gain = ctx.createGain();
+    osc.type = isGolden ? 'triangle' : 'sine';
+    osc.frequency.setValueAtTime(startFreq, now);
+    osc.frequency.exponentialRampToValueAtTime(Math.max(92, startFreq * 0.46), now + 0.065);
+    gain.gain.setValueAtTime(isGolden ? 0.075 : 0.048, now);
+    gain.gain.exponentialRampToValueAtTime(0.001, now + 0.072);
+    osc.connect(gain).connect(ctx.destination);
+    osc.start(now);
+    osc.stop(now + 0.076);
+    this.playFilteredNoise(ctx, now, 0.036, 'lowpass', 1200, 1.0, 0.022);
+
+    if (isGolden) {
+      const shimmer = [1046.5, 1567.98];
+      for (let i = 0; i < shimmer.length; i++) {
+        const gOsc = ctx.createOscillator();
+        const gGain = ctx.createGain();
+        const t = now + i * 0.035;
+        gOsc.type = 'triangle';
+        gOsc.frequency.setValueAtTime(shimmer[i], t);
+        gGain.gain.setValueAtTime(0.07, t);
+        gGain.gain.exponentialRampToValueAtTime(0.001, t + 0.14);
+        gOsc.connect(gGain).connect(ctx.destination);
+        gOsc.start(t);
+        gOsc.stop(t + 0.15);
+      }
+    }
+  }
+
+  public playBarrelExplosion(): void {
+    this.vibrate(14);
     const ctx = this.ensureReady();
     if (!ctx) {
       return;
@@ -360,15 +408,37 @@ export class SoundSynthesizer {
     const now = ctx.currentTime;
     const osc = ctx.createOscillator();
     const gain = ctx.createGain();
-    osc.type = 'sine';
-    osc.frequency.setValueAtTime(280, now);
-    osc.frequency.exponentialRampToValueAtTime(95, now + 0.06);
-    gain.gain.setValueAtTime(0.05, now);
-    gain.gain.exponentialRampToValueAtTime(0.001, now + 0.065);
+    osc.type = 'sawtooth';
+    osc.frequency.setValueAtTime(195, now);
+    osc.frequency.exponentialRampToValueAtTime(36, now + 0.24);
+    gain.gain.setValueAtTime(0.13, now);
+    gain.gain.exponentialRampToValueAtTime(0.001, now + 0.25);
     osc.connect(gain).connect(ctx.destination);
     osc.start(now);
-    osc.stop(now + 0.07);
-    this.playFilteredNoise(ctx, now, 0.038, 'lowpass', 1100, 1.0, 0.025);
+    osc.stop(now + 0.26);
+    this.playFilteredNoise(ctx, now, 0.22, 'lowpass', 740, 1.1, 0.11);
+  }
+
+  public playOverdriveActivate(): void {
+    this.vibrate(10);
+    const ctx = this.ensureReady();
+    if (!ctx) {
+      return;
+    }
+    const base = ctx.currentTime;
+    const notes = [440, 659.25, 880, 1318.51];
+    for (let i = 0; i < notes.length; i++) {
+      const osc = ctx.createOscillator();
+      const gain = ctx.createGain();
+      const t = base + i * 0.04;
+      osc.type = 'triangle';
+      osc.frequency.setValueAtTime(notes[i], t);
+      gain.gain.setValueAtTime(0.055, t);
+      gain.gain.exponentialRampToValueAtTime(0.001, t + 0.18);
+      osc.connect(gain).connect(ctx.destination);
+      osc.start(t);
+      osc.stop(t + 0.19);
+    }
   }
 
   public playBossDefeat(): void {

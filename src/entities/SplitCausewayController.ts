@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import type {
+  EnemyArchetypeId,
   SkinThemeId,
   SplitBarrelNodeDefinition,
   SplitCausewayDefinition,
@@ -27,6 +28,7 @@ import {
   ENEMY_BOLT_BASE_SPEED,
   type EnemyProjectileSystem,
 } from './EnemyProjectileSystem';
+import type { EliminatedEnemyEvent } from './EnemyWave';
 import {
   SHARED_BARREL_GEOS,
   SHARED_DRUM_TEX,
@@ -48,6 +50,7 @@ const BARREL_HIT_HALF_WIDTH_X = 2.42;
 const LEFT_GATE_PANEL_WIDTH = 4.44;
 const LEFT_GATE_PANEL_HEIGHT = 2.86;
 const MAX_CAUSEWAY_TROOPERS = 1600;
+const MAX_SPLIT_BARRELS = 8;
 const CELEBRATION_SPARK_COUNT = 14;
 const SPLIT_SHOOTER_TELEGRAPH_BASE_SEC = 0.50;
 const SPLIT_CHARGER_TELEGRAPH_BASE_SEC = 0.56;
@@ -137,6 +140,10 @@ export class SplitCausewayController {
   public readonly unitRank = new Uint8Array(MAX_CAUSEWAY_TROOPERS);
   public readonly unitIsShooter = new Uint8Array(MAX_CAUSEWAY_TROOPERS);
   public readonly unitIsCharger = new Uint8Array(MAX_CAUSEWAY_TROOPERS);
+  public readonly unitArchetype = new Uint8Array(MAX_CAUSEWAY_TROOPERS);
+  public readonly unitPalette = new Uint8Array(MAX_CAUSEWAY_TROOPERS);
+  public readonly unitIsGolden = new Uint8Array(MAX_CAUSEWAY_TROOPERS);
+  public readonly unitScale = new Float32Array(MAX_CAUSEWAY_TROOPERS);
   /** 0 = idle, 1 = telegraphing shot/charge, 2 = rushing forward */
   public readonly unitChargeState = new Uint8Array(MAX_CAUSEWAY_TROOPERS);
   public readonly unitChargeTimer = new Float32Array(MAX_CAUSEWAY_TROOPERS);
@@ -148,7 +155,34 @@ export class SplitCausewayController {
   public readonly unitHitFlash = new Float32Array(MAX_CAUSEWAY_TROOPERS);
   public readonly unitCoins = new Float32Array(MAX_CAUSEWAY_TROOPERS);
 
-  public readonly lastKill = { x: 0, z: 0, isHeavy: false, stoppedCharger: false, coinReward: 0 };
+  // Periodic explosive barrels inside Right-Corridor enemy echelons
+  public barrelCount = 0;
+  public readonly barrelAlive = new Uint8Array(MAX_SPLIT_BARRELS);
+  public readonly barrelX = new Float32Array(MAX_SPLIT_BARRELS);
+  public readonly barrelZ = new Float32Array(MAX_SPLIT_BARRELS);
+  public readonly barrelHp = new Float32Array(MAX_SPLIT_BARRELS);
+  public readonly barrelMaxHp = new Float32Array(MAX_SPLIT_BARRELS);
+  public readonly barrelHitFlash = new Float32Array(MAX_SPLIT_BARRELS);
+  public lastDetonatedBarrelX = 0;
+  public lastDetonatedBarrelZ = 0;
+
+  public lastKillCount = 0;
+  public readonly lastKills: EliminatedEnemyEvent[] = Array.from({ length: 28 }, () => ({
+    x: 0,
+    z: 0,
+    isHeavy: false,
+    stoppedCharger: false,
+    isGolden: false,
+    coinReward: 0,
+  }));
+  public readonly lastKill = {
+    x: 0,
+    z: 0,
+    isHeavy: false,
+    stoppedCharger: false,
+    isGolden: false,
+    coinReward: 0,
+  };
 
   private skinTheme: SkinThemeId = 'TACTICAL';
   private readonly pylonMat: THREE.MeshStandardMaterial;
@@ -519,6 +553,11 @@ export class SplitCausewayController {
 
     // Populate Right-Lane Multi-Echelon Army across the wider 7.00m Right Enemy Column [-0.88, +6.12]
     let idx = 0;
+    this.barrelCount = 0;
+    for (let b = 0; b < MAX_SPLIT_BARRELS; b++) {
+      this.barrelAlive[b] = 0;
+    }
+
     for (let e = 0; e < def.rightEchelons.length; e++) {
       const ech = def.rightEchelons[e];
       const cols = Math.max(2, ech.cols);
@@ -533,6 +572,17 @@ export class SplitCausewayController {
       const chargerBudget = Math.round(echSize * chargerRatio);
       let echShooters = 0;
       let echChargers = 0;
+
+      if (e >= 4 && e % 4 === 0 && this.barrelCount < MAX_SPLIT_BARRELS) {
+        const bIdx = this.barrelCount++;
+        this.barrelAlive[bIdx] = 1;
+        this.barrelX[bIdx] = 2.6 + ((e % 8) === 0 ? -1.1 : 1.1);
+        this.barrelZ[bIdx] = sectorBaseZ - (ech.startZ + rows * rowSpacingZ * 0.42);
+        const bHp = Math.max(20, Math.round(ech.hpPerUnit * 1.65));
+        this.barrelMaxHp[bIdx] = bHp;
+        this.barrelHp[bIdx] = bHp;
+        this.barrelHitFlash[bIdx] = 0;
+      }
 
       for (let r = 0; r < rows; r++) {
         for (let c = 0; c < cols; c++) {
@@ -550,6 +600,27 @@ export class SplitCausewayController {
 
           this.unitAlive[idx] = 1;
           this.unitRank[idx] = ech.rank;
+          const isGoldenHere =
+            ech.rank !== 2 && e >= 3 && e % 4 === 3 && r === 0 && c === Math.floor(cols / 2);
+          this.unitIsGolden[idx] = isGoldenHere ? 1 : 0;
+
+          if (isGoldenHere) {
+            this.unitArchetype[idx] = 0;
+            this.unitPalette[idx] = 4;
+            this.unitScale[idx] = 1.16;
+          } else if (ech.rank === 2) {
+            this.unitArchetype[idx] = 2;
+            this.unitPalette[idx] = 0;
+            this.unitScale[idx] = 1.0;
+          } else {
+            const mix = (idx * 7 + r * 3) % 10;
+            const arch: EnemyArchetypeId =
+              ech.rank === 0 ? ((c + r) % 3 === 0 ? 1 : 0) : mix < 3 ? 0 : mix < 8 ? 1 : 2;
+            this.unitArchetype[idx] = arch;
+            this.unitPalette[idx] = (e + r) % 4;
+            this.unitScale[idx] = 1 + ((((idx * 19 + r * 11) % 15) - 7) / 100);
+          }
+
           if (ech.rank !== 2 && echShooters < shooterBudget && r >= 1 && (c + r) % 2 === 0) {
             this.unitIsShooter[idx] = 1;
             echShooters++;
@@ -567,10 +638,11 @@ export class SplitCausewayController {
           this.unitX[idx] = wx;
           this.unitZ[idx] = wz;
           this.unitSpeedMul[idx] = Math.max(0.65, ech.speed / this.marchSpeed);
-          this.unitMaxHp[idx] = Math.max(4, ech.hpPerUnit);
+          const unitBaseHp = Math.max(4, ech.hpPerUnit);
+          this.unitMaxHp[idx] = isGoldenHere ? Math.round(unitBaseHp * 2.4) : unitBaseHp;
           this.unitHp[idx] = this.unitMaxHp[idx];
           this.unitHitFlash[idx] = 0;
-          this.unitCoins[idx] = ech.coinPerKill;
+          this.unitCoins[idx] = isGoldenHere ? ech.coinPerKill * 8 : ech.coinPerKill;
           idx++;
         }
       }
@@ -582,6 +654,7 @@ export class SplitCausewayController {
       this.unitAlive[rest] = 0;
       this.unitIsShooter[rest] = 0;
       this.unitIsCharger[rest] = 0;
+      this.unitIsGolden[rest] = 0;
       this.unitChargeState[rest] = 0;
     }
 
@@ -594,6 +667,10 @@ export class SplitCausewayController {
     this.retractedForBoss = false;
     this.totalTroopers = 0;
     this.rightAliveCount = 0;
+    this.barrelCount = 0;
+    for (let b = 0; b < MAX_SPLIT_BARRELS; b++) {
+      this.barrelAlive[b] = 0;
+    }
     this.celebrationTimer = 0;
     this.celebrationGroup.visible = false;
     this.root.visible = false;
@@ -891,6 +968,19 @@ export class SplitCausewayController {
     this.siegeDistance = Math.min(this.siegeColumnSpan, this.siegeDistance + stepSpeed * dt);
     this.marchPhase += dt * 13.2 * (speedBoost > 1 ? 1.28 : 1.0);
 
+    for (let b = 0; b < this.barrelCount; b++) {
+      if (this.barrelAlive[b] === 0) {
+        continue;
+      }
+      if (this.barrelHitFlash[b] > 0) {
+        this.barrelHitFlash[b] = Math.max(0, this.barrelHitFlash[b] - dt * 24.0);
+      }
+      this.barrelZ[b] += stepSpeed * 0.92 * dt;
+      if (this.barrelZ[b] > squadZ + 11) {
+        this.barrelAlive[b] = 0;
+      }
+    }
+
     const cadence = Math.max(0.6, threatCadenceMult);
     const shooterTelegraphDur = SPLIT_SHOOTER_TELEGRAPH_BASE_SEC / Math.sqrt(cadence);
     const chargerTelegraphDur = SPLIT_CHARGER_TELEGRAPH_BASE_SEC / Math.sqrt(cadence);
@@ -1021,6 +1111,10 @@ export class SplitCausewayController {
       } else {
         const advance = stepSpeed * this.unitSpeedMul[i] * rushMul * dt;
         this.unitZ[i] += advance;
+        if (this.unitIsGolden[i] === 1) {
+          const weaveVel = Math.sin(this.marchPhase * 0.42 + i * 1.7) * 1.65;
+          this.unitX[i] = Math.max(-0.32, Math.min(5.45, this.unitX[i] + weaveVel * dt));
+        }
       }
 
       alive++;
@@ -1222,6 +1316,99 @@ export class SplitCausewayController {
     };
   }
 
+  public tryRightBarrelBulletHit(
+    bx: number,
+    bz: number,
+    prevBz: number,
+    damage: number,
+    lastHitId: number
+  ): { status: 'MISS' | 'HIT' | 'DETONATED'; entityId: number } {
+    if (!this.active || this.barrelCount <= 0) {
+      return { status: 'MISS', entityId: -1 };
+    }
+    if (bz <= this.dividerTipZ && bx < SPLIT_DIVIDER_X + 0.22) {
+      return { status: 'MISS', entityId: -1 };
+    }
+    const segMinZ = Math.min(bz, prevBz) - 0.85;
+    const segMaxZ = Math.max(bz, prevBz) + 0.85;
+    for (let b = 0; b < this.barrelCount; b++) {
+      if (this.barrelAlive[b] === 0) {
+        continue;
+      }
+      const bEntityId = 29000 + b;
+      if (bEntityId === lastHitId) {
+        continue;
+      }
+      const bZ = this.barrelZ[b];
+      if (bZ < segMinZ || bZ > segMaxZ) {
+        continue;
+      }
+      if (Math.abs(bx - this.barrelX[b]) > 0.78) {
+        continue;
+      }
+      this.barrelHitFlash[b] = 1.0;
+      this.barrelHp[b] -= damage;
+      if (this.barrelHp[b] <= 0) {
+        this.detonateRightBarrel(b);
+        return { status: 'DETONATED', entityId: bEntityId };
+      }
+      return { status: 'HIT', entityId: bEntityId };
+    }
+    return { status: 'MISS', entityId: -1 };
+  }
+
+  private detonateRightBarrel(b: number): void {
+    const cx = this.barrelX[b];
+    const cz = this.barrelZ[b];
+    this.barrelAlive[b] = 0;
+    this.lastDetonatedBarrelX = cx;
+    this.lastDetonatedBarrelZ = cz;
+    const refHp = Math.max(12, this.barrelMaxHp[b] * 2.8);
+    this.applySplashDamage(cx, cz, 5.4, refHp);
+  }
+
+  public applySplashDamage(cx: number, cz: number, radius: number, damage: number): number {
+    if (!this.active || this.rightAliveCount <= 0) {
+      this.lastKillCount = 0;
+      return 0;
+    }
+    const r2 = radius * radius;
+    let kills = 0;
+    this.lastKillCount = 0;
+    for (let i = 0; i < this.totalTroopers; i++) {
+      if (this.unitAlive[i] === 0) {
+        continue;
+      }
+      const dx = this.unitX[i] - cx;
+      const dz = this.unitZ[i] - cz;
+      if (dx * dx + dz * dz > r2) {
+        continue;
+      }
+      this.unitHitFlash[i] = 1.0;
+      this.unitHp[i] -= damage;
+      if (this.unitHp[i] <= 0) {
+        const wasCharging =
+          this.unitIsCharger[i] === 1 && this.unitChargeState[i] === 2;
+        this.unitAlive[i] = 0;
+        this.unitChargeState[i] = 0;
+        this.rightAliveCount = Math.max(0, this.rightAliveCount - 1);
+        if (this.lastKillCount < this.lastKills.length) {
+          const slot = this.lastKills[this.lastKillCount++];
+          slot.x = this.unitX[i];
+          slot.z = this.unitZ[i];
+          slot.isHeavy = this.unitRank[i] === 2;
+          slot.stoppedCharger = wasCharging;
+          slot.isGolden = this.unitIsGolden[i] === 1;
+          slot.coinReward = wasCharging
+            ? Math.round(this.unitCoins[i] * 1.5)
+            : this.unitCoins[i];
+        }
+        kills++;
+      }
+    }
+    return kills;
+  }
+
   public tryRightArmyBulletHit(
     bx: number,
     bz: number,
@@ -1286,6 +1473,7 @@ export class SplitCausewayController {
       this.lastKill.z = this.unitZ[bestIdx];
       this.lastKill.isHeavy = this.unitRank[bestIdx] === 2;
       this.lastKill.stoppedCharger = wasCharging;
+      this.lastKill.isGolden = this.unitIsGolden[bestIdx] === 1;
       this.lastKill.coinReward = wasCharging
         ? Math.round(this.unitCoins[bestIdx] * 1.5)
         : this.unitCoins[bestIdx];
@@ -1362,39 +1550,61 @@ export class SplitCausewayController {
   }
 
   public pushInstances(renderer: InstancedBatchRenderer, isCombatMoving: boolean): void {
-    if (!this.active || this.rightAliveCount <= 0) {
+    if (!this.active) {
       return;
     }
     const minRenderZ = this.sectorBaseZ - 118;
     const maxRenderZ = this.sectorBaseZ + 10;
 
-    for (let i = 0; i < this.totalTroopers; i++) {
-      if (this.unitAlive[i] === 0) {
+    if (this.rightAliveCount > 0) {
+      for (let i = 0; i < this.totalTroopers; i++) {
+        if (this.unitAlive[i] === 0) {
+          continue;
+        }
+        const uz = this.unitZ[i];
+        if (uz < minRenderZ || uz > maxRenderZ) {
+          continue;
+        }
+        const rank = this.unitRank[i];
+        if (rank === 2) {
+          renderer.pushHeavyEnemySoldier(
+            this.unitX[i],
+            uz,
+            this.marchPhase + i * 0.55,
+            this.unitHitFlash[i],
+            isCombatMoving
+          );
+        } else {
+          renderer.pushEnemySoldier(
+            this.unitX[i],
+            uz,
+            this.marchPhase + i * 0.78,
+            this.unitHitFlash[i],
+            isCombatMoving,
+            rank === 0,
+            this.unitArchetype[i] as EnemyArchetypeId,
+            this.unitPalette[i],
+            this.unitScale[i]
+          );
+        }
+      }
+    }
+
+    for (let b = 0; b < this.barrelCount; b++) {
+      if (this.barrelAlive[b] === 0) {
         continue;
       }
-      const uz = this.unitZ[i];
-      if (uz < minRenderZ || uz > maxRenderZ) {
+      const bz = this.barrelZ[b];
+      if (bz < minRenderZ || bz > maxRenderZ) {
         continue;
       }
-      const rank = this.unitRank[i];
-      if (rank === 2) {
-        renderer.pushHeavyEnemySoldier(
-          this.unitX[i],
-          uz,
-          this.marchPhase + i * 0.55,
-          this.unitHitFlash[i],
-          isCombatMoving
-        );
-      } else {
-        renderer.pushEnemySoldier(
-          this.unitX[i],
-          uz,
-          this.marchPhase + i * 0.78,
-          this.unitHitFlash[i],
-          isCombatMoving,
-          rank === 0
-        );
-      }
+      renderer.pushWaveBarrel(
+        this.barrelX[b],
+        bz,
+        this.marchPhase + b * 2.1,
+        this.barrelHitFlash[b],
+        Math.max(0, this.barrelHp[b] / Math.max(1, this.barrelMaxHp[b]))
+      );
     }
   }
 

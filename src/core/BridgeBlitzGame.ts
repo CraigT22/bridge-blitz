@@ -1,7 +1,7 @@
 import { SoundSynthesizer } from '../audio/SoundSynthesizer';
 import { BossEntity } from '../entities/BossEntity';
 import { EnemyProjectileSystem } from '../entities/EnemyProjectileSystem';
-import { EnemyWaveSlot } from '../entities/EnemyWave';
+import { type EliminatedEnemyEvent, EnemyWaveSlot } from '../entities/EnemyWave';
 import { GatePairSlot } from '../entities/GatePair';
 import { MidBridgeBrute } from '../entities/MidBridgeBrute';
 import {
@@ -10,7 +10,10 @@ import {
 } from '../entities/SplitCausewayController';
 import { SquadController } from '../entities/SquadController';
 import { SupplyDrumSlot } from '../entities/SupplyDrum';
-import { TireWeaponStackSlot } from '../entities/TireWeaponStack';
+import {
+  computeBarricadeCrashAttrition,
+  TireWeaponStackSlot,
+} from '../entities/TireWeaponStack';
 import { SPLIT_DIVIDER_X } from '../math/formationMath';
 import { formatGateLabel, resolveGateSquadCount } from '../math/gateMath';
 import {
@@ -70,6 +73,7 @@ import type {
   TelemetrySnapshot,
   UpgradeKey,
   WeaponTierId,
+  WildcardModifierId,
 } from './types';
 
 const MAX_SUPPLY_DRUMS = 28;
@@ -202,6 +206,12 @@ export class BridgeBlitzGame {
   private killStreakTimer = 0;
   private lastSyncedComboStreak = -1;
   private lastSyncedComboFever = false;
+  private activeWildcard: WildcardModifierId = 'NONE';
+  private wildcardTimer = 0;
+  private wildcardCycleCursor = 0;
+  private lastSyncedWildcard: WildcardModifierId = 'NONE';
+  private lastSyncedWildcardSec = -1;
+  private overdriveWasActive = false;
   private pendingSummary: RunSummary | null = null;
   private pendingPrevBestProgress = 0;
   private readonly bestProgressByKey = new Map<string, number>();
@@ -519,9 +529,159 @@ export class BridgeBlitzGame {
     this.hud.updateComboMeter(streak, feverActive);
   }
 
+  private syncWildcardHud(): void {
+    const sec = this.activeWildcard === 'NONE' || this.wildcardTimer <= 0
+      ? 0
+      : Math.ceil(this.wildcardTimer);
+    if (
+      this.activeWildcard === this.lastSyncedWildcard &&
+      sec === this.lastSyncedWildcardSec
+    ) {
+      return;
+    }
+    this.lastSyncedWildcard = this.activeWildcard;
+    this.lastSyncedWildcardSec = sec;
+    this.hud.updateWildcardModifier(this.activeWildcard, this.wildcardTimer);
+  }
+
+  private isOverdriveActive(): boolean {
+    return this.killStreak >= 20;
+  }
+
+  private triggerNextWildcard(worldX: number, worldZ: number): void {
+    const order: readonly WildcardModifierId[] = ['SPREAD_FAN', 'BLAST_BOLTS', 'COIN_FRENZY'];
+    const next = order[this.wildcardCycleCursor % order.length];
+    this.wildcardCycleCursor += 1;
+    this.activeWildcard = next;
+    this.wildcardTimer = 7.0;
+    this.syncWildcardHud();
+    this.sound.playOverdriveActivate();
+
+    const hex = next === 'SPREAD_FAN' ? 0x38f6ff : next === 'BLAST_BOLTS' ? 0xff7834 : 0xffd84a;
+    const label =
+      next === 'SPREAD_FAN'
+        ? 'SPREAD FAN 7s!'
+        : next === 'BLAST_BOLTS'
+          ? 'BLAST BOLTS 7s!'
+          : '2× COIN FRENZY!';
+    this.vfx.spawnShockwave(this.squad.x, this.squad.z, 3.6, 0.36, hex);
+    this.combatText.spawn(
+      worldX,
+      2.35,
+      worldZ,
+      label,
+      next === 'COIN_FRENZY' ? 'gold' : 'cyan',
+      1.08
+    );
+  }
+
+  private spawnEnemyDeathRagdoll(x: number, z: number, power = 1.0): void {
+    if (this.ragdollPool.activeCount < 28) {
+      this.ragdollPool.spawnKnockback(x, z, true, power);
+    }
+  }
+
+  private resolveEnemyKillBatch(
+    kills: ReadonlyArray<EliminatedEnemyEvent>,
+    count: number,
+    isUnicorn: boolean,
+    isBlast = false
+  ): void {
+    if (count <= 0) {
+      return;
+    }
+    const n = Math.min(count, kills.length);
+    const lead = kills[0];
+    this.enemiesDefeatedThisRun += n;
+    this.addKillStreak(n, lead.x, 1.12, lead.z);
+
+    let anyGolden = false;
+    for (let k = 0; k < n; k++) {
+      if (kills[k].isGolden) {
+        anyGolden = true;
+        break;
+      }
+    }
+    this.sound.playEnemyPop(this.killStreak, anyGolden);
+
+    const maxFx = Math.min(n, isBlast ? 5 : 3);
+    for (let k = 0; k < maxFx; k++) {
+      const ev = kills[k];
+      this.vfx.spawnImpactSplash(
+        ev.x,
+        0.96,
+        ev.z,
+        ev.isGolden ? 1.55 : ev.isHeavy ? 1.48 : 1.02,
+        ev.isGolden ? 0xffdf4d : 0xffffff
+      );
+      this.particlePool.spawnBurst(
+        ev.x,
+        0.96,
+        ev.z,
+        ev.isGolden ? 14 : ev.isHeavy ? 14 : 6,
+        ev.isHeavy || ev.isGolden ? 6.4 : 4.8,
+        ev.isGolden ? 0xffd84a : isUnicorn ? 0x249dff : 0xff4757,
+        0.15,
+        0.38
+      );
+      this.spawnEnemyDeathRagdoll(ev.x, ev.z, ev.isHeavy || isBlast ? 1.32 : 1.04);
+    }
+
+    let totalBaseCoins = 0;
+    let goldenCoins = 0;
+    let goldenX = lead.x;
+    let goldenZ = lead.z;
+    let stoppedCharger = false;
+    let anyHeavy = false;
+    for (let k = 0; k < n; k++) {
+      const ev = kills[k];
+      if (ev.isGolden) {
+        goldenCoins += ev.coinReward;
+        goldenX = ev.x;
+        goldenZ = ev.z;
+      } else {
+        totalBaseCoins += ev.coinReward;
+      }
+      if (ev.stoppedCharger) {
+        stoppedCharger = true;
+      }
+      if (ev.isHeavy) {
+        anyHeavy = true;
+      }
+    }
+
+    if (totalBaseCoins > 0) {
+      this.awardLiveCoins(
+        totalBaseCoins,
+        lead.x,
+        lead.z,
+        !isBlast && anyHeavy && !stoppedCharger,
+        anyHeavy || isBlast ? 4 : 2
+      );
+    }
+    if (goldenCoins > 0) {
+      const earnedGold = this.awardLiveCoins(goldenCoins, goldenX, goldenZ, false, 7);
+      this.vfx.spawnShockwave(goldenX, goldenZ, 3.3, 0.34, 0xffdf4d);
+      this.spawnGoldConfettiShower(goldenX, 1.35, goldenZ, 12);
+      this.combatText.spawn(
+        goldenX,
+        2.15,
+        goldenZ,
+        `GOLDEN +${formatCoinAmount(earnedGold)}!`,
+        'gold',
+        1.05
+      );
+    }
+    if (stoppedCharger) {
+      this.vfx.spawnShockwave(lead.x, lead.z, 2.8, 0.30, 0xffd84d);
+      this.combatText.spawn(lead.x, 2.05, lead.z, 'CHARGER STOPPED!', 'gold', 0.92);
+    }
+  }
+
   private onSquadDamaged(): void {
     this.killStreak = 0;
     this.killStreakTimer = 0;
+    this.overdriveWasActive = false;
     this.hud.flashScreenFeedback('damage');
   }
 
@@ -536,6 +696,22 @@ export class BridgeBlitzGame {
     }
     this.killStreak += amount;
     this.killStreakTimer = 3.2;
+
+    if (this.killStreak >= 20 && !this.overdriveWasActive) {
+      this.overdriveWasActive = true;
+      this.sound.playOverdriveActivate();
+      this.hud.flashScreenFeedback('powerup');
+      this.sceneManager.addFovKick(2.8);
+      this.vfx.spawnShockwave(this.squad.x, this.squad.z, 3.8, 0.38, 0x38f6ff);
+      this.combatText.spawn(
+        this.squad.x,
+        2.25,
+        this.squad.z,
+        'OVERDRIVE! +RATE +PIERCE',
+        'cyan',
+        1.1
+      );
+    }
 
     if (
       this.killStreak >= 15 &&
@@ -582,6 +758,13 @@ export class BridgeBlitzGame {
     this.killStreakTimer = 0;
     this.lastSyncedComboStreak = -1;
     this.lastSyncedComboFever = false;
+    this.activeWildcard = 'NONE';
+    this.wildcardTimer = 0;
+    this.wildcardCycleCursor = 0;
+    this.lastSyncedWildcard = 'NONE';
+    this.lastSyncedWildcardSec = -1;
+    this.overdriveWasActive = false;
+    this.hud.updateWildcardModifier('NONE', 0);
     this.pendingSummary = null;
     this.pendingPrevBestProgress = 0;
     this.coinFountainTimer = 0;
@@ -887,7 +1070,13 @@ export class BridgeBlitzGame {
     }
     const save = this.saveManager.getData();
     const diffMult = getDifficultyProfile(save.difficulty).coinMultiplier;
-    const mult = getWarChestMultiplier(save.upgrades.warChest) * diffMult;
+    const overdriveCoinMult = this.isOverdriveActive() ? 1.25 : 1.0;
+    const wildcardCoinMult = this.activeWildcard === 'COIN_FRENZY' ? 2.0 : 1.0;
+    const mult =
+      getWarChestMultiplier(save.upgrades.warChest) *
+      diffMult *
+      overdriveCoinMult *
+      wildcardCoinMult;
     const earned = Math.max(1, Math.round(rawBaseCoins * mult));
     this.liveCoinsThisRun += earned;
 
@@ -933,6 +1122,9 @@ export class BridgeBlitzGame {
         'gold',
         0.95
       );
+      if (overflow >= 4) {
+        this.triggerNextWildcard(worldX, worldZ);
+      }
     }
   }
 
@@ -1426,7 +1618,18 @@ export class BridgeBlitzGame {
       if (this.killStreakTimer <= 0) {
         this.killStreakTimer = 0;
         this.killStreak = 0;
+        this.overdriveWasActive = false;
       }
+    }
+    if (
+      (state === 'RUNNING' || state === 'BOSS_FIGHT') &&
+      this.wildcardTimer > 0
+    ) {
+      this.wildcardTimer = Math.max(0, this.wildcardTimer - dt);
+      if (this.wildcardTimer <= 0) {
+        this.activeWildcard = 'NONE';
+      }
+      this.syncWildcardHud();
     }
     const save = this.saveManager.getData();
     const diffProfile = getDifficultyProfile(save.difficulty);
@@ -1472,12 +1675,15 @@ export class BridgeBlitzGame {
       if (isSplit) {
         this.squad.z = this.sectorBaseZ;
       }
+      const overdriveActive = this.isOverdriveActive();
       const fired = this.squad.updateAutoFire(
         dt,
-        getFireRateMultiplier(save.upgrades.fireRate),
+        getFireRateMultiplier(save.upgrades.fireRate) * (overdriveActive ? 1.18 : 1.0),
         getBulletPowerMultiplier(save.upgrades.bulletPower),
         this.bulletPool,
-        shotRange
+        shotRange,
+        overdriveActive ? 1 : 0,
+        this.activeWildcard
       );
       if (fired) {
         this.sound.playGunfire(this.squad.weaponTier, this.squad.logicalCount);
@@ -1587,12 +1793,15 @@ export class BridgeBlitzGame {
       if (isSplit) {
         this.splitCauseway.update(dt, this.squad.x, this.squad.z, false);
       }
+      const overdriveActive = this.isOverdriveActive();
       const fired = this.squad.updateAutoFire(
         dt,
-        getFireRateMultiplier(save.upgrades.fireRate),
+        getFireRateMultiplier(save.upgrades.fireRate) * (overdriveActive ? 1.18 : 1.0),
         getBulletPowerMultiplier(save.upgrades.bulletPower),
         this.bulletPool,
-        shotRange
+        shotRange,
+        overdriveActive ? 1 : 0,
+        this.activeWildcard
       );
       if (fired) {
         this.sound.playGunfire(this.squad.weaponTier, this.squad.logicalCount);
@@ -1693,10 +1902,10 @@ export class BridgeBlitzGame {
         }
       }
 
-      // Update Gate Visuals (including Passive Decay after 0.32s grace pause) & Squad Gate Passes
+      // Update Gate Visuals (including Passive Decay after difficulty grace pause) & Squad Gate Passes
       for (let i = 0; i < MAX_GATE_PAIRS; i++) {
         const pair = this.gatePairs[i];
-        pair.updateVisuals(dt, this.squad.z);
+        pair.updateVisuals(dt, this.squad.z, diffProfile.gateDecayGraceSec);
         if (pair.lastStepDecayTicks > 0 && state === 'RUNNING') {
           this.sound.playGateDecayTick(pair.lastStepDecayValue);
           if (pair.lastStepFlippedBackToRed) {
@@ -1763,28 +1972,63 @@ export class BridgeBlitzGame {
         if (state === 'RUNNING' && this.squad.logicalCount > 0) {
           if (stack.checkCoreLaneCrash(this.squad.x, this.squad.z)) {
             this.onSquadDamaged();
-            const ragBursts = Math.min(12, this.squad.logicalCount);
-            for (let r = 0; r < ragBursts; r++) {
-              this.ragdollPool.spawnKnockback(
-                this.squad.x + ((r % 3) - 1) * 0.45,
-                this.squad.z,
-                false,
-                1.18
+            if (!diffProfile.lethalBarricadeCrash) {
+              const loss = computeBarricadeCrashAttrition(
+                this.squad.logicalCount,
+                stack.remainingBreakCount,
+                stack.initialBreakCount
               );
+              stack.smashThrough();
+              this.squad.setLogicalCount(Math.max(0, this.squad.logicalCount - loss));
+              const ragBursts = Math.min(8, loss);
+              for (let r = 0; r < ragBursts; r++) {
+                this.ragdollPool.spawnKnockback(
+                  this.squad.x + ((r % 3) - 1) * 0.45,
+                  this.squad.z,
+                  false,
+                  1.18
+                );
+              }
+              this.sceneManager.addShake(0.45);
+              this.vfx.spawnTireDebris(stack.x, stack.z, 8);
+              this.vfx.spawnShockwave(stack.x, stack.z, 3.2, 0.36, 0xff3b56);
+              this.particlePool.spawnBurst(stack.x, 0.95, stack.z, 20, 5.8, 0x2d3540);
+              this.sound.playTireBreak(false);
+              this.combatText.spawn(
+                stack.x,
+                1.85,
+                stack.z,
+                `-${loss} CRASH!`,
+                'negative',
+                0.96
+              );
+              if (this.squad.logicalCount <= 0) {
+                this.triggerRunDefeat();
+              }
+            } else {
+              const ragBursts = Math.min(12, this.squad.logicalCount);
+              for (let r = 0; r < ragBursts; r++) {
+                this.ragdollPool.spawnKnockback(
+                  this.squad.x + ((r % 3) - 1) * 0.45,
+                  this.squad.z,
+                  false,
+                  1.18
+                );
+              }
+              this.sceneManager.addShake(0.55);
+              this.vfx.spawnShockwave(stack.x, stack.z, 3.2, 0.38, 0xff3b56);
+              this.particlePool.spawnBurst(stack.x, 0.95, stack.z, 22, 5.8, 0x2d3540);
+              this.sound.playEnemyPop();
+              this.combatText.spawn(
+                stack.x,
+                1.85,
+                stack.z,
+                'BARRICADE!',
+                'negative',
+                1.0
+              );
+              this.triggerRunDefeat();
             }
-            this.sceneManager.addShake(0.55);
-            this.vfx.spawnShockwave(stack.x, stack.z, 3.2, 0.38, 0xff3b56);
-            this.particlePool.spawnBurst(stack.x, 0.95, stack.z, 22, 5.8, 0x2d3540);
-            this.sound.playEnemyPop();
-            this.combatText.spawn(
-              stack.x,
-              1.85,
-              stack.z,
-              'BARRICADE!',
-              'negative',
-              1.0
-            );
-            this.triggerRunDefeat();
           } else if (stack.active && !stack.broken) {
             this.squad.funnelAroundStandingObstacle(stack.x, stack.z, 1.28, 1.14, dt);
           }
@@ -2332,6 +2576,48 @@ export class BridgeBlitzGame {
         }
 
         // 1C. Split Causeway Right-Lane Multi-Echelon Battalion (Instant pop into sparks + magnetized 3D coins!)
+        // 1B-2. Split Causeway Right-Corridor Explosive Barrels
+        if (!consumedHit) {
+          const bRes = this.splitCauseway.tryRightBarrelBulletHit(
+            bx,
+            bz,
+            prevZ,
+            dmg,
+            lastHit
+          );
+          if (bRes.status !== 'MISS') {
+            pool.lastHitEntityId[i] = bRes.entityId;
+            consumedHit = true;
+            if (bRes.status === 'DETONATED') {
+              const ex = this.splitCauseway.lastDetonatedBarrelX;
+              const ez = this.splitCauseway.lastDetonatedBarrelZ;
+              this.sound.playBarrelExplosion();
+              this.vfx.spawnCartoonFireball(ex, 1.15, ez, 2.5);
+              this.vfx.spawnShockwave(ex, ez, 5.4, 0.42, 0xff7834);
+              this.sceneManager.addShake(0.38);
+              this.stateMachine.triggerHitStop(0.028);
+              const blastKills = this.splitCauseway.lastKillCount;
+              this.combatText.spawn(
+                ex,
+                2.35,
+                ez,
+                blastKills > 0 ? `BOOM! ${blastKills}×!` : 'BOOM!',
+                'gold',
+                1.05
+              );
+              this.resolveEnemyKillBatch(
+                this.splitCauseway.lastKills,
+                blastKills,
+                isUnicorn,
+                true
+              );
+            } else {
+              this.vfx.spawnImpactSplash(bx, 1.05, bz, 0.96, 0xffaa38);
+            }
+          }
+        }
+
+        // 1C. Split Causeway Right-Lane Echelon Horde
         if (!consumedHit) {
           const armyRes = this.splitCauseway.tryRightArmyBulletHit(
             bx,
@@ -2344,40 +2630,35 @@ export class BridgeBlitzGame {
             pool.lastHitEntityId[i] = armyRes.entityId;
             consumedHit = true;
             if (armyRes.status === 'KILL') {
-              const ev = this.splitCauseway.lastKill;
-              this.enemiesDefeatedThisRun += 1;
-              this.addKillStreak(1, ev.x, 1.12, ev.z);
-              this.sound.playEnemyPop();
-              this.vfx.spawnImpactSplash(
-                ev.x,
-                0.96,
-                ev.z,
-                ev.isHeavy ? 1.48 : 1.02,
-                0xffffff
-              );
-              this.particlePool.spawnBurst(
-                ev.x,
-                0.96,
-                ev.z,
-                ev.isHeavy ? 14 : 7,
-                ev.isHeavy ? 6.4 : 4.8,
-                isUnicorn ? 0x249dff : 0xff4757,
-                0.15,
-                0.38
-              );
-              this.awardLiveCoins(
-                ev.coinReward,
-                ev.x,
-                ev.z,
-                ev.isHeavy && !ev.stoppedCharger,
-                ev.isHeavy ? 4 : 2
-              );
-              if (ev.stoppedCharger) {
-                this.vfx.spawnShockwave(ev.x, ev.z, 2.8, 0.30, 0xffd84d);
-                this.combatText.spawn(ev.x, 2.05, ev.z, 'CHARGER STOPPED!', 'gold', 0.92);
-              }
+              const src = this.splitCauseway.lastKill;
+              const dst = this.splitCauseway.lastKills[0];
+              dst.x = src.x;
+              dst.z = src.z;
+              dst.isHeavy = src.isHeavy;
+              dst.stoppedCharger = src.stoppedCharger;
+              dst.isGolden = src.isGolden;
+              dst.coinReward = src.coinReward;
+              this.resolveEnemyKillBatch(this.splitCauseway.lastKills, 1, isUnicorn, false);
             } else {
               this.vfx.spawnImpactSplash(bx, 0.94, bz, 0.78, weaponSplashHex);
+            }
+            if (pool.isExplosive[i] === 1) {
+              this.vfx.spawnCartoonFireball(bx, 0.95, bz, 1.35);
+              this.vfx.spawnShockwave(bx, bz, 2.6, 0.28, 0xff7834);
+              const splashKills = this.splitCauseway.applySplashDamage(
+                bx,
+                bz,
+                2.65,
+                dmg * 0.65
+              );
+              if (splashKills > 0) {
+                this.resolveEnemyKillBatch(
+                  this.splitCauseway.lastKills,
+                  this.splitCauseway.lastKillCount,
+                  isUnicorn,
+                  true
+                );
+              }
             }
           }
         }
@@ -2522,6 +2803,34 @@ export class BridgeBlitzGame {
       if (!consumedHit && (!isSplit || this.stateMachine.state === 'BOSS_FIGHT')) {
         for (let w = 0; w < MAX_ENEMY_WAVES; w++) {
           const wave = this.enemyWaves[w];
+          const barrelHit = wave.tryBarrelBulletHit(bx, bz, prevZ, dmg, lastHit);
+          if (barrelHit !== 'MISS') {
+            pool.lastHitEntityId[i] = wave.lastHitUnitEntityId;
+            consumedHit = true;
+            if (barrelHit === 'DETONATED') {
+              const ex = wave.lastDetonatedBarrelX;
+              const ez = wave.lastDetonatedBarrelZ;
+              this.sound.playBarrelExplosion();
+              this.vfx.spawnCartoonFireball(ex, 1.15, ez, 2.5);
+              this.vfx.spawnShockwave(ex, ez, 5.4, 0.42, 0xff7834);
+              this.sceneManager.addShake(0.38);
+              this.stateMachine.triggerHitStop(0.028);
+              const blastKills = wave.lastKillCount;
+              this.combatText.spawn(
+                ex,
+                2.35,
+                ez,
+                blastKills > 0 ? `BOOM! ${blastKills}×!` : 'BOOM!',
+                'gold',
+                1.05
+              );
+              this.resolveEnemyKillBatch(wave.lastKills, blastKills, isUnicorn, true);
+            } else {
+              this.vfx.spawnImpactSplash(bx, 1.05, bz, 0.96, 0xffaa38);
+            }
+            break;
+          }
+
           const kills = wave.tryBulletHit(bx, bz, prevZ, dmg, lastHit);
           if (kills < 0) {
             continue;
@@ -2530,40 +2839,17 @@ export class BridgeBlitzGame {
           consumedHit = true;
 
           if (kills > 0 && wave.lastKillCount > 0) {
-            const ev = wave.lastKills[0];
-            this.enemiesDefeatedThisRun += kills;
-            this.addKillStreak(kills, ev.x, 1.12, ev.z);
-            this.sound.playEnemyPop();
-            this.vfx.spawnImpactSplash(
-              ev.x,
-              0.96,
-              ev.z,
-              ev.isHeavy ? 1.48 : 1.02,
-              0xffffff
-            );
-            this.particlePool.spawnBurst(
-              ev.x,
-              0.96,
-              ev.z,
-              ev.isHeavy ? 14 : 7,
-              ev.isHeavy ? 6.4 : 4.8,
-              isUnicorn ? 0x249dff : 0xff4757,
-              0.15,
-              0.38
-            );
-            this.awardLiveCoins(
-              ev.coinReward * kills,
-              ev.x,
-              ev.z,
-              ev.isHeavy && !ev.stoppedCharger,
-              ev.isHeavy ? 4 : 2
-            );
-            if (ev.stoppedCharger) {
-              this.vfx.spawnShockwave(ev.x, ev.z, 2.8, 0.30, 0xffd84d);
-              this.combatText.spawn(ev.x, 2.05, ev.z, 'CHARGER STOPPED!', 'gold', 0.92);
-            }
+            this.resolveEnemyKillBatch(wave.lastKills, wave.lastKillCount, isUnicorn, false);
           } else {
             this.vfx.spawnImpactSplash(bx, 0.94, bz, 0.78, weaponSplashHex);
+          }
+          if (pool.isExplosive[i] === 1) {
+            this.vfx.spawnCartoonFireball(bx, 0.95, bz, 1.35);
+            this.vfx.spawnShockwave(bx, bz, 2.6, 0.28, 0xff7834);
+            const splashKills = wave.applySplashDamage(bx, bz, 2.65, dmg * 0.65);
+            if (splashKills > 0) {
+              this.resolveEnemyKillBatch(wave.lastKills, wave.lastKillCount, isUnicorn, true);
+            }
           }
           break;
         }
@@ -2775,6 +3061,7 @@ export class BridgeBlitzGame {
       'gold',
       1.15
     );
+    this.triggerNextWildcard(brute.x, brute.z);
   }
 
   private applyWeaponDrop(
@@ -2818,6 +3105,7 @@ export class BridgeBlitzGame {
         'gold',
         1.1
       );
+      this.triggerNextWildcard(worldX, worldZ);
     }
   }
 
@@ -2994,6 +3282,10 @@ export class BridgeBlitzGame {
     const prevBest = this.recordRunProgressAndGetPreviousBest(summary);
     this.pendingSummary = summary;
     this.pendingPrevBestProgress = prevBest;
+    this.activeWildcard = 'NONE';
+    this.wildcardTimer = 0;
+    this.overdriveWasActive = false;
+    this.syncWildcardHud();
     this.syncComboHud(0, false);
     this.stateMachine.transitionTo('VICTORY');
     if (isUnicorn) {
@@ -3012,6 +3304,10 @@ export class BridgeBlitzGame {
     }
     this.killStreak = 0;
     this.killStreakTimer = 0;
+    this.activeWildcard = 'NONE';
+    this.wildcardTimer = 0;
+    this.overdriveWasActive = false;
+    this.syncWildcardHud();
     this.syncComboHud(0, false);
     this.squad.setLogicalCount(0);
     this.sceneManager.addShake(0.55);
@@ -3219,7 +3515,7 @@ export class BridgeBlitzGame {
     );
 
     if (state === 'RUNNING' || state === 'BOSS_FIGHT') {
-      this.syncComboHud(this.killStreak, this.killStreak >= 15);
+      this.syncComboHud(this.killStreak, this.killStreak >= 20);
     } else {
       this.syncComboHud(0, false);
     }
@@ -3408,6 +3704,9 @@ export class BridgeBlitzGame {
       activeEnemyBolts: this.enemyProjectiles.activeBoltCount,
       activeBullets: this.bulletPool.activeCount,
       activeParticles: this.particlePool.activeCount,
+      wildcard: this.activeWildcard,
+      comboStreak: this.killStreak,
+      overdriveActive: this.isOverdriveActive(),
       upgrades: { ...save.upgrades },
     };
   }

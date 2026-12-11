@@ -1,4 +1,4 @@
-import type { EnemyWaveDefinition, WaveFormation } from '../core/types';
+import type { EnemyArchetypeId, EnemyWaveDefinition, WaveFormation } from '../core/types';
 import { computeSquadOuterRadius } from '../math/formationMath';
 import type { InstancedBatchRenderer } from '../rendering/InstancedBatchRenderer';
 import {
@@ -7,6 +7,7 @@ import {
 } from './EnemyProjectileSystem';
 
 const MAX_UNITS_PER_WAVE = 240;
+const MAX_WAVE_BARRELS = 2;
 const SHOOTER_TELEGRAPH_BASE_SEC = 0.48;
 const CHARGER_TELEGRAPH_BASE_SEC = 0.54;
 
@@ -15,6 +16,7 @@ export interface EliminatedEnemyEvent {
   z: number;
   isHeavy: boolean;
   stoppedCharger: boolean;
+  isGolden: boolean;
   coinReward: number;
 }
 
@@ -40,6 +42,10 @@ export class EnemyWaveSlot {
   public readonly unitIsVanguard = new Uint8Array(MAX_UNITS_PER_WAVE);
   public readonly unitIsShooter = new Uint8Array(MAX_UNITS_PER_WAVE);
   public readonly unitIsCharger = new Uint8Array(MAX_UNITS_PER_WAVE);
+  public readonly unitArchetype = new Uint8Array(MAX_UNITS_PER_WAVE);
+  public readonly unitPalette = new Uint8Array(MAX_UNITS_PER_WAVE);
+  public readonly unitIsGolden = new Uint8Array(MAX_UNITS_PER_WAVE);
+  public readonly unitScale = new Float32Array(MAX_UNITS_PER_WAVE);
   /** 0 = idle, 1 = telegraphing shot/charge, 2 = actively rushing lane */
   public readonly unitChargeState = new Uint8Array(MAX_UNITS_PER_WAVE);
   public readonly unitChargeTimer = new Float32Array(MAX_UNITS_PER_WAVE);
@@ -50,9 +56,20 @@ export class EnemyWaveSlot {
   public readonly unitHitFlash = new Float32Array(MAX_UNITS_PER_WAVE);
   public readonly unitCoins = new Float32Array(MAX_UNITS_PER_WAVE);
 
-  // Reusable scratch buffer for kills resolved during a bullet step (zero allocations)
+  // In-wave explosive fuel barrels (up to 2 per wave)
+  public barrelCount = 0;
+  public readonly barrelAlive = new Uint8Array(MAX_WAVE_BARRELS);
+  public readonly barrelX = new Float32Array(MAX_WAVE_BARRELS);
+  public readonly barrelZ = new Float32Array(MAX_WAVE_BARRELS);
+  public readonly barrelHp = new Float32Array(MAX_WAVE_BARRELS);
+  public readonly barrelMaxHp = new Float32Array(MAX_WAVE_BARRELS);
+  public readonly barrelHitFlash = new Float32Array(MAX_WAVE_BARRELS);
+
+  // Reusable scratch buffer for kills resolved during bullet hits or barrel blasts (zero allocations)
   public lastKillCount = 0;
   public lastHitUnitEntityId = -1;
+  public lastDetonatedBarrelX = 0;
+  public lastDetonatedBarrelZ = 0;
   public readonly lastKills: EliminatedEnemyEvent[] = [];
 
   private totalConfigured = 0;
@@ -64,12 +81,13 @@ export class EnemyWaveSlot {
 
   constructor(waveIndex: number) {
     this.entityId = 800 + waveIndex;
-    for (let i = 0; i < 8; i++) {
+    for (let i = 0; i < 28; i++) {
       this.lastKills.push({
         x: 0,
         z: 0,
         isHeavy: false,
         stoppedCharger: false,
+        isGolden: false,
         coinReward: 0,
       });
     }
@@ -245,6 +263,27 @@ export class EnemyWaveSlot {
       this.unitIsHeavy[i] = isHeavy;
       const row = Math.floor(i / cols);
       this.unitIsVanguard[i] = !isHeavy && row < vanguardRowCutoff ? 1 : 0;
+      this.unitIsGolden[i] = 0;
+
+      if (isHeavy === 1) {
+        this.unitArchetype[i] = 2;
+        this.unitPalette[i] = 0;
+        this.unitScale[i] = 1.0;
+      } else {
+        let arch: EnemyArchetypeId = 1;
+        if (def.formation === 'WEDGE_BLITZ' && row <= 1) {
+          arch = 0;
+        } else if (this.unitIsVanguard[i] === 1 && i % 3 === 0) {
+          arch = 2;
+        } else {
+          const mix = (i * 7 + row * 3) % 10;
+          arch = mix < 3 ? 0 : mix < 8 ? 1 : 2;
+        }
+        this.unitArchetype[i] = arch;
+        this.unitPalette[i] = (row + Math.floor((i % cols) / 2)) % 4;
+        const sizeJitter = (((i * 23 + row * 11) % 15) - 7) / 100;
+        this.unitScale[i] = 1 + sizeJitter;
+      }
 
       // Designate Armored Chargers from front Heavies
       if (isHeavy === 1 && assignedChargers < chargerTarget) {
@@ -359,6 +398,54 @@ export class EnemyWaveSlot {
       this.unitCoins[i] = isHeavy ? Math.round(baseCoin * 3.2) : baseCoin;
     }
 
+    // Designate weaving Golden Pinata Runners (2.4x HP, 8x coins!)
+    const goldenTarget =
+      total >= 8 ? Math.min(Math.floor(total * 0.2), def.goldenRunners ?? 0) : 0;
+    for (let g = 0; g < goldenTarget; g++) {
+      const candIdx = Math.min(
+        total - 1,
+        Math.floor(((g + 0.5) / goldenTarget) * Math.min(total, Math.max(6, Math.round(total * 0.65))))
+      );
+      for (let probe = candIdx; probe < total; probe++) {
+        if (this.unitIsHeavy[probe] === 0 && this.unitIsGolden[probe] === 0) {
+          this.unitIsGolden[probe] = 1;
+          this.unitArchetype[probe] = 0;
+          this.unitPalette[probe] = 4;
+          this.unitScale[probe] = 1.16;
+          this.unitMaxHp[probe] = Math.max(8, Math.round(this.unitMaxHp[probe] * 2.4));
+          this.unitHp[probe] = this.unitMaxHp[probe];
+          this.unitCoins[probe] = Math.round(this.unitCoins[probe] * 8);
+          break;
+        }
+      }
+    }
+
+    // Plant up to 2 volatile fuel barrels inside mid-large waves
+    const wantedBarrels =
+      total >= 24 ? Math.min(MAX_WAVE_BARRELS, def.explosiveBarrels ?? 0) : 0;
+    this.barrelCount = wantedBarrels;
+    const waveDepthSpan = Math.max(3.5, maxConfiguredZ - minConfiguredZ);
+    for (let b = 0; b < MAX_WAVE_BARRELS; b++) {
+      if (b < wantedBarrels) {
+        this.barrelAlive[b] = 1;
+        const rawBx =
+          wantedBarrels === 1
+            ? this.x + ((Math.round(Math.abs(def.z)) & 1) === 0 ? -0.95 : 0.95)
+            : b === 0
+              ? -2.05
+              : 2.05;
+        this.barrelX[b] = Math.max(-4.35, Math.min(4.35, rawBx));
+        this.barrelZ[b] =
+          def.z - waveDepthSpan * (wantedBarrels === 1 ? 0.36 : b === 0 ? 0.28 : 0.62);
+        const bHp = Math.max(16, Math.round(this.hpPerEnemy * (total >= 120 ? 1.85 : 1.45)));
+        this.barrelMaxHp[b] = bHp;
+        this.barrelHp[b] = bHp;
+        this.barrelHitFlash[b] = 0;
+      } else {
+        this.barrelAlive[b] = 0;
+      }
+    }
+
     // Backfill shooters if formation filter left quota short
     if (assignedShooters < shooterTarget) {
       for (let i = total - 1; i >= 0 && assignedShooters < shooterTarget; i--) {
@@ -378,6 +465,10 @@ export class EnemyWaveSlot {
     this.active = false;
     this.aliveCount = 0;
     this.totalConfigured = 0;
+    this.barrelCount = 0;
+    for (let b = 0; b < MAX_WAVE_BARRELS; b++) {
+      this.barrelAlive[b] = 0;
+    }
     this.isMarching = false;
   }
 
@@ -419,6 +510,26 @@ export class EnemyWaveSlot {
     if (withinEngage) {
       this.z = Math.min(maxAllowedUnitZ, this.z + this.speed * formationSpeedMul * dt);
       this.marchPhase += dt * (this.formation === 'WEDGE_BLITZ' ? 12.0 : 10.8);
+    }
+
+    for (let b = 0; b < this.barrelCount; b++) {
+      if (this.barrelAlive[b] === 0) {
+        continue;
+      }
+      if (this.barrelHitFlash[b] > 0) {
+        this.barrelHitFlash[b] = Math.max(0, this.barrelHitFlash[b] - dt * 24.0);
+      }
+      if (withinEngage) {
+        this.barrelZ[b] = Math.min(
+          maxAllowedUnitZ,
+          this.barrelZ[b] + this.speed * formationSpeedMul * 0.92 * dt
+        );
+      } else if (this.barrelZ[b] > maxAllowedUnitZ) {
+        this.barrelZ[b] = maxAllowedUnitZ;
+      }
+      if (this.barrelZ[b] > squadZ + 11) {
+        this.barrelAlive[b] = 0;
+      }
     }
 
     const cadence = Math.max(0.6, threatCadenceMult);
@@ -571,6 +682,11 @@ export class EnemyWaveSlot {
             uz + this.speed * speedMul * dt
           );
 
+          if (this.unitIsGolden[i] === 1) {
+            const weaveVel = Math.sin(this.marchPhase * 0.42 + i * 1.7) * 2.15;
+            this.unitX[i] = Math.max(-4.85, Math.min(4.85, this.unitX[i] + weaveVel * dt));
+          }
+
           // Controlled close-range flank squeeze (< 12m, nearby lanes within 3.6m):
           // Pressures passive camping while still rewarding carving a clean corridor through massive hordes!
           if (distZ <= 12.0 && distZ > 0.35) {
@@ -675,34 +791,157 @@ export class EnemyWaveSlot {
   }
 
   public pushInstances(renderer: InstancedBatchRenderer, isCombatMoving = true): void {
-    if (!this.active || this.aliveCount <= 0 || !this.withinRenderRange) {
+    if (!this.active || !this.withinRenderRange) {
       return;
     }
     const marching = isCombatMoving && this.isMarching;
-    for (let i = 0; i < this.totalConfigured; i++) {
-      if (this.unitAlive[i] === 0) {
-        continue;
+    if (this.aliveCount > 0) {
+      for (let i = 0; i < this.totalConfigured; i++) {
+        if (this.unitAlive[i] === 0) {
+          continue;
+        }
+        if (this.unitIsHeavy[i] === 1) {
+          const rushPhaseBoost = this.unitChargeState[i] === 2 ? 2.1 : 1.0;
+          renderer.pushHeavyEnemySoldier(
+            this.unitX[i],
+            this.unitZ[i],
+            this.marchPhase * rushPhaseBoost + i * 0.65,
+            this.unitHitFlash[i],
+            marching || this.unitChargeState[i] === 2
+          );
+        } else {
+          renderer.pushEnemySoldier(
+            this.unitX[i],
+            this.unitZ[i],
+            this.marchPhase + i * 0.85,
+            this.unitHitFlash[i],
+            marching,
+            this.unitIsVanguard[i] === 1,
+            this.unitArchetype[i] as EnemyArchetypeId,
+            this.unitPalette[i],
+            this.unitScale[i]
+          );
+        }
       }
-      if (this.unitIsHeavy[i] === 1) {
-        const rushPhaseBoost = this.unitChargeState[i] === 2 ? 2.1 : 1.0;
-        renderer.pushHeavyEnemySoldier(
-          this.unitX[i],
-          this.unitZ[i],
-          this.marchPhase * rushPhaseBoost + i * 0.65,
-          this.unitHitFlash[i],
-          marching || this.unitChargeState[i] === 2
-        );
-      } else {
-        renderer.pushEnemySoldier(
-          this.unitX[i],
-          this.unitZ[i],
-          this.marchPhase + i * 0.85,
-          this.unitHitFlash[i],
-          marching,
-          this.unitIsVanguard[i] === 1
+    }
+
+    for (let b = 0; b < this.barrelCount; b++) {
+      if (this.barrelAlive[b] === 1) {
+        renderer.pushWaveBarrel(
+          this.barrelX[b],
+          this.barrelZ[b],
+          this.marchPhase + b * 2.1,
+          this.barrelHitFlash[b],
+          Math.max(0, this.barrelHp[b] / Math.max(1, this.barrelMaxHp[b]))
         );
       }
     }
+  }
+
+  public tryBarrelBulletHit(
+    bx: number,
+    bz: number,
+    prevBz: number,
+    damage: number,
+    lastHitId: number
+  ): 'MISS' | 'HIT' | 'DETONATED' {
+    if (!this.active || this.barrelCount <= 0) {
+      return 'MISS';
+    }
+    const segMinZ = Math.min(bz, prevBz) - 0.85;
+    const segMaxZ = Math.max(bz, prevBz) + 0.85;
+    for (let b = 0; b < this.barrelCount; b++) {
+      if (this.barrelAlive[b] === 0) {
+        continue;
+      }
+      const bEntityId = this.entityId * 256 + 240 + b;
+      if (bEntityId === lastHitId) {
+        continue;
+      }
+      const bZ = this.barrelZ[b];
+      if (bZ < segMinZ || bZ > segMaxZ) {
+        continue;
+      }
+      if (Math.abs(bx - this.barrelX[b]) > 0.78) {
+        continue;
+      }
+      this.lastHitUnitEntityId = bEntityId;
+      this.barrelHitFlash[b] = 1.0;
+      this.barrelHp[b] -= damage;
+      if (this.barrelHp[b] <= 0) {
+        this.detonateBarrel(b);
+        return 'DETONATED';
+      }
+      return 'HIT';
+    }
+    return 'MISS';
+  }
+
+  private detonateBarrel(b: number): void {
+    const cx = this.barrelX[b];
+    const cz = this.barrelZ[b];
+    this.barrelAlive[b] = 0;
+    this.lastDetonatedBarrelX = cx;
+    this.lastDetonatedBarrelZ = cz;
+    const blastDamage = Math.max(32, this.hpPerEnemy * 4.8);
+    this.applySplashDamage(cx, cz, 5.4, blastDamage);
+  }
+
+  public applySplashDamage(cx: number, cz: number, radius: number, damage: number): number {
+    if (!this.active || this.aliveCount <= 0) {
+      this.lastKillCount = 0;
+      return 0;
+    }
+    const r2 = radius * radius;
+    let kills = 0;
+    this.lastKillCount = 0;
+
+    if (cz >= this.minUnitZ - radius && cz <= this.maxUnitZ + radius) {
+      for (let i = 0; i < this.totalConfigured; i++) {
+        if (this.unitAlive[i] === 0) {
+          continue;
+        }
+        const dx = this.unitX[i] - cx;
+        const dz = this.unitZ[i] - cz;
+        if (dx * dx + dz * dz > r2) {
+          continue;
+        }
+        this.unitHitFlash[i] = 1.0;
+        this.unitHp[i] -= damage;
+        if (this.unitHp[i] <= 0) {
+          const wasCharging = this.unitIsCharger[i] === 1 && this.unitChargeState[i] === 2;
+          this.unitAlive[i] = 0;
+          this.unitChargeState[i] = 0;
+          this.aliveCount = Math.max(0, this.aliveCount - 1);
+          if (this.lastKillCount < this.lastKills.length) {
+            const slot = this.lastKills[this.lastKillCount++];
+            slot.x = this.unitX[i];
+            slot.z = this.unitZ[i];
+            slot.isHeavy = this.unitIsHeavy[i] === 1;
+            slot.stoppedCharger = wasCharging;
+            slot.isGolden = this.unitIsGolden[i] === 1;
+            slot.coinReward = wasCharging
+              ? Math.round(this.unitCoins[i] * 1.5)
+              : this.unitCoins[i];
+          }
+          kills++;
+        }
+      }
+    }
+
+    if (this.aliveCount <= 0) {
+      let anyBarrel = false;
+      for (let b = 0; b < this.barrelCount; b++) {
+        if (this.barrelAlive[b] === 1) {
+          anyBarrel = true;
+          break;
+        }
+      }
+      if (!anyBarrel) {
+        this.active = false;
+      }
+    }
+    return kills;
   }
 
   /**
@@ -770,6 +1009,7 @@ export class EnemyWaveSlot {
       slot.z = this.unitZ[bestIdx];
       slot.isHeavy = this.unitIsHeavy[bestIdx] === 1;
       slot.stoppedCharger = wasCharging;
+      slot.isGolden = this.unitIsGolden[bestIdx] === 1;
       slot.coinReward = wasCharging
         ? Math.round(this.unitCoins[bestIdx] * 1.5)
         : this.unitCoins[bestIdx];

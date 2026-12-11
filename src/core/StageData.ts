@@ -787,12 +787,46 @@ export function applyDifficultyToStage(
   difficulty: DifficultyTier
 ): StageDefinition {
   const prof = getDifficultyProfile(difficulty);
+  const isNormal = prof.id === 'NORMAL';
+  const isStandardMarathon =
+    isNormal && stage.boardLayout === 'STANDARD_BRIDGE' && stage.enemyWaves.length >= 16;
+
   const scaleGate = (g: GateDefinition | null | undefined): GateDefinition | null | undefined => {
     if (!g) return g;
     if (g.isLocked) return g;
     return {
       ...g,
       damagePerIncrement: Math.max(5, Math.round(g.damagePerIncrement * prof.gateCostMult)),
+    };
+  };
+
+  // On Normal, replace punitive Locked traps with true Risk/Reward Blue vs Shootable Gate choices
+  const transformNormalGateSide = (
+    g: GateDefinition | null | undefined,
+    actIdx: number
+  ): GateDefinition | null | undefined => {
+    if (!g) return g;
+    if (g.isLocked) {
+      return {
+        operator: 'ADD',
+        initialValue: 3 + actIdx * 2,
+        damagePerIncrement: 10,
+        isLocked: true,
+      };
+    }
+    if (g.operator === 'MUL') {
+      return {
+        operator: 'MUL',
+        initialValue: Math.max(0.55, g.initialValue),
+        damagePerIncrement: Math.max(5, Math.round(g.damagePerIncrement * prof.gateCostMult * 0.78)),
+        isLocked: false,
+      };
+    }
+    return {
+      operator: 'ADD',
+      initialValue: g.initialValue < 0 ? Math.max(-3 - actIdx, g.initialValue) : g.initialValue,
+      damagePerIncrement: Math.max(5, Math.round(g.damagePerIncrement * prof.gateCostMult * 0.80)),
+      isLocked: false,
     };
   };
 
@@ -811,6 +845,13 @@ export function applyDifficultyToStage(
       )
     ),
   });
+
+  // 3-Act Standard Bridge pacing on Normal (~1,181m, ~2 min, 12 waves, 1 Brute centered at ~52.4%)
+  const actSpan = isStandardMarathon
+    ? Math.max(380, Math.round((stage.trackLength - 38) / 4))
+    : Math.max(380, stage.trackLength);
+  const effectiveTrackLength = isStandardMarathon ? actSpan * 3 + 38 : stage.trackLength;
+  const actCutoffZ = isStandardMarathon ? -(actSpan * 3 - 2) : -Infinity;
 
   const scaledPrimaryBrute = stage.midBrute ? scaleBrute(stage.midBrute) : undefined;
   let scaledMidBrutes: MidBridgeBruteDefinition[] | undefined;
@@ -835,7 +876,7 @@ export function applyDifficultyToStage(
     const sc = stage.splitCauseway;
     const totalEch = Math.max(1, sc.rightEchelons.length);
     const swarmRhythm = [0.76, 1.12, 0.84, 1.28] as const;
-    let reflowCursorZ = sc.rightEchelons[0]?.startZ ?? 22.0;
+    let reflowCursorZ = isNormal ? 34.0 : (sc.rightEchelons[0]?.startZ ?? 22.0);
 
     const scaledEchelons: SplitHordeEchelonDefinition[] = sc.rightEchelons.map((ech, idx) => {
       if (!prof.enableWaveHeavies) {
@@ -906,14 +947,19 @@ export function applyDifficultyToStage(
     const nextSiegeSpan = !prof.enableWaveHeavies
       ? Math.max(sc.siegeColumnSpan, Math.round(reflowCursorZ * 0.92))
       : sc.siegeColumnSpan;
+    const normalOpenerBarrelHps = [26, 62, 118] as const;
+    const stageMul = Math.max(1, 1 + (stage.stageNumber - 1) * 0.08);
 
     scaledSplitCauseway = {
       ...sc,
       siegeColumnSpan: nextSiegeSpan,
       marchSpeed: Number((sc.marchSpeed * prof.enemySpeedMult).toFixed(2)),
-      leftQueue: sc.leftQueue.map((node) => ({
+      leftQueue: sc.leftQueue.map((node, i) => ({
         ...node,
-        barrelHp: Math.max(32, Math.round(node.barrelHp * prof.drumHpMult)),
+        barrelHp:
+          isNormal && i < 3
+            ? Math.round(normalOpenerBarrelHps[i] * stageMul)
+            : Math.max(32, Math.round(node.barrelHp * prof.drumHpMult)),
       })),
       rightEchelons: scaledEchelons,
       goliathSpawns:
@@ -929,27 +975,59 @@ export function applyDifficultyToStage(
     };
   }
 
+  const baseDrums = isStandardMarathon
+    ? stage.supplyDrums.filter((dr) => dr.z >= actCutoffZ)
+    : stage.supplyDrums;
+  const baseGates = isStandardMarathon
+    ? stage.gatePairs.filter((gp) => gp.z >= actCutoffZ)
+    : stage.gatePairs;
+  const baseTires = isStandardMarathon
+    ? stage.tireStacks.filter((ts) => ts.z >= actCutoffZ)
+    : stage.tireStacks;
+  const baseWaves = isStandardMarathon
+    ? stage.enemyWaves.filter((wv) => wv.z >= actCutoffZ)
+    : stage.enemyWaves;
+
   return {
     ...stage,
-    supplyDrums: stage.supplyDrums.map((dr) => ({
+    trackLength: effectiveTrackLength,
+    supplyDrums: baseDrums.map((dr) => ({
       ...dr,
       hp: Math.max(10, Math.round(dr.hp * prof.drumHpMult)),
       rollSpeed: dr.rollSpeed
         ? Number((dr.rollSpeed * prof.enemySpeedMult).toFixed(2))
         : undefined,
     })),
-    gatePairs: stage.gatePairs.map((gp) => ({
-      ...gp,
-      left: scaleGate(gp.left) ?? null,
-      right: scaleGate(gp.right) ?? null,
-      full: gp.full ? scaleGate(gp.full) : gp.full,
-    })),
-    tireStacks: stage.tireStacks.map((ts) => ({
+    gatePairs: baseGates.map((gp, gpIdx) => {
+      const actIdx = Math.floor(gpIdx / 3);
+      if (isNormal && !gp.full) {
+        return {
+          ...gp,
+          left: transformNormalGateSide(gp.left, actIdx) ?? null,
+          right: transformNormalGateSide(gp.right, actIdx) ?? null,
+        };
+      }
+      return {
+        ...gp,
+        left: scaleGate(gp.left) ?? null,
+        right: scaleGate(gp.right) ?? null,
+        full: gp.full
+          ? isNormal
+            ? transformNormalGateSide(gp.full, actIdx)
+            : scaleGate(gp.full)
+          : gp.full,
+      };
+    }),
+    tireStacks: baseTires.map((ts) => ({
       ...ts,
       breakCount: Math.max(90, Math.round(ts.breakCount * prof.drumHpMult)),
     })),
-    enemyWaves: stage.enemyWaves.map((wv) => {
-      const scaledCount = Math.min(waveUnitCap, Math.round(wv.count * prof.waveCountMult));
+    enemyWaves: baseWaves.map((wv, wvIdx) => {
+      const rawScaled = Math.round(wv.count * prof.waveCountMult);
+      const isClimax = isStandardMarathon && wvIdx === baseWaves.length - 1;
+      const scaledCount = isClimax
+        ? Math.min(waveUnitCap, Math.max(216, Math.round(rawScaled * 1.14)))
+        : Math.min(waveUnitCap, rawScaled);
       const scaledHeavy = prof.enableWaveHeavies
         ? Math.min(
             Math.floor(scaledCount * 0.34),
@@ -969,6 +1047,10 @@ export function applyDifficultyToStage(
               Math.round((wv.chargerCount ?? 2) * prof.threatCadenceMult)
             )
           : 0;
+      const barrels = wv.explosiveBarrels ?? (scaledCount >= 112 ? 2 : scaledCount >= 52 ? 1 : 0);
+      const golden =
+        wv.goldenRunners ??
+        (scaledCount >= 135 ? 2 : scaledCount >= 32 && wvIdx % 2 === 1 ? 1 : 0);
       return {
         ...wv,
         count: scaledCount,
@@ -977,6 +1059,8 @@ export function applyDifficultyToStage(
         speed: Number((wv.speed * prof.enemySpeedMult).toFixed(2)),
         shooterCount: scaledShooters,
         chargerCount: scaledChargers,
+        explosiveBarrels: barrels,
+        goldenRunners: golden,
       };
     }),
     midBrute: scaledPrimaryBrute,

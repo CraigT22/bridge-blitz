@@ -1,9 +1,11 @@
 import * as THREE from 'three';
 import type { BulletPool, ParticlePool, RagdollPool } from '../core/ObjectPool';
-import type { SkinThemeId, WeaponTierId } from '../core/types';
+import type { EnemyArchetypeId, SkinThemeId, WeaponTierId } from '../core/types';
 import { COMMANDO_MODEL_SCALE, MAX_VISUAL_SOLDIERS } from '../math/weaponMath';
 import {
+  createBoyCaptainGeometry,
   createBoyEnemySoldierGeometry,
+  createBoyRunnerGeometry,
   createEnemySoldierGeometry,
   createHeavyBoyEnemyGeometry,
   createHeavyEnemyGeometry,
@@ -11,8 +13,11 @@ import {
   createPinkGirlSoldierGeometry,
   createPlayerSoldierGeometry,
   createTacticalArrowheadGeometry,
+  createTacticalScoutGeometry,
+  createTacticalVanguardGeometry,
   createTracerBoltGeometry,
   createUnicornArrowheadGeometry,
+  createWaveExplosiveBarrelGeometry,
 } from './ProceduralGeometries';
 import {
   createEquippedWeaponGeometry,
@@ -21,10 +26,12 @@ import {
 } from './WeaponRigFactory';
 
 const MAX_ENEMY_INSTANCES = 1400;
+const MAX_ENEMY_PER_ARCHETYPE = 768;
 const MAX_HEAVY_ENEMY_INSTANCES = 240;
+const MAX_WAVE_BARRELS = 24;
 const MAX_RAGDOLL_INSTANCES = 96;
 const MAX_SHADOW_DISCS =
-  MAX_VISUAL_SOLDIERS + MAX_ENEMY_INSTANCES + MAX_HEAVY_ENEMY_INSTANCES;
+  MAX_VISUAL_SOLDIERS + MAX_ENEMY_INSTANCES + MAX_HEAVY_ENEMY_INSTANCES + MAX_WAVE_BARRELS;
 
 const ENEMY_MODEL_SCALE = 1.62;
 const HEAVY_ENEMY_SCALE = 2.10;
@@ -76,7 +83,8 @@ interface CommandoUniforms {
 
 function buildCommandoStrideSnippet(
   enablePerInstanceStride: boolean,
-  enableSplitBodyStrafe: boolean
+  enableSplitBodyStrafe: boolean,
+  enableEnemyArmSwing = false
 ): string {
   const ampExpr = enablePerInstanceStride ? '(uStrideAmp * aStrideScale)' : 'uStrideAmp';
   const strafeBlock = enableSplitBodyStrafe
@@ -92,6 +100,22 @@ function buildCommandoStrideSnippet(
     }
     `
     : '';
+  const armBlock = enableEnemyArmSwing
+    ? /* glsl */ `
+    } else if (aPartId > 3.5 && aPartId < 4.5) {
+      limbAngle = -strideVal * 0.65;
+      pivotY = 0.66;
+    } else if (aPartId > 4.5) {
+      limbAngle = strideVal * 0.72;
+      pivotY = 0.66;
+    `
+    : /* glsl */ `
+    } else if (aPartId > 3.5) {
+      limbAngle = uRecoilKick * 0.08;
+      pivotY = 0.58;
+      transformed.z += uRecoilKick * 0.055;
+      transformed.y += uRecoilKick * 0.015;
+    `;
   return /* glsl */ `
   {
     float phase = uStrideTime + float(gl_InstanceID) * 0.92;
@@ -108,13 +132,9 @@ function buildCommandoStrideSnippet(
       limbAngle = -strideVal;
       bootLift = max(0.0, -sRaw) * effStrideAmp * 0.065;
     } else if (aPartId > 2.5 && aPartId < 3.5) {
-      limbAngle = -strideVal * 0.25;
+      limbAngle = -strideVal * 0.28;
       pivotY = 0.45;
-    } else if (aPartId > 3.5) {
-      limbAngle = uRecoilKick * 0.08;
-      pivotY = 0.58;
-      transformed.z += uRecoilKick * 0.055;
-      transformed.y += uRecoilKick * 0.015;
+    ${armBlock}
     }
     if (abs(limbAngle) > 0.001) {
       float c = cos(limbAngle);
@@ -131,7 +151,7 @@ function buildCommandoStrideSnippet(
 /**
  * Injects single-pass GPU vertex animation (`aPartId`) with decoupled upper/lower body strafe yaw
  * (`uLegStrafeYaw`), crisp 1-2 frame solid-white hit-flash (`aHitFlash`), per-instance stride gating,
- * and echelon/outfit tint!
+ * and curated palette + Golden Runner shader tinting!
  */
 function applyCommandoShader(
   mat: THREE.MeshStandardMaterial,
@@ -139,13 +159,15 @@ function applyCommandoShader(
   cacheKey: string,
   enableHitFlash = false,
   enablePerInstanceStride = false,
-  enableRankTint = false,
-  enableSplitBodyStrafe = false
+  enablePaletteTint = false,
+  enableSplitBodyStrafe = false,
+  enableEnemyArmSwing = false
 ): void {
   const ampExpr = enablePerInstanceStride ? '(uStrideAmp * aStrideScale)' : 'uStrideAmp';
   const strideSnippet = buildCommandoStrideSnippet(
     enablePerInstanceStride,
-    enableSplitBodyStrafe
+    enableSplitBodyStrafe,
+    enableEnemyArmSwing
   );
   const normalStrafeBlock = enableSplitBodyStrafe
     ? /* glsl */ `
@@ -160,6 +182,18 @@ function applyCommandoShader(
           }
     `
     : '';
+  const normalArmBlock = enableEnemyArmSwing
+    ? /* glsl */ `
+          } else if (aPartId > 3.5 && aPartId < 4.5) {
+            nAngle = -strideVal * 0.65;
+          } else if (aPartId > 4.5) {
+            nAngle = strideVal * 0.72;
+    `
+    : /* glsl */ `
+          } else if (aPartId > 3.5) {
+            nAngle = uRecoilKick * 0.09;
+    `;
+  const hasSkinUniform = Boolean(uniforms.uUnicornSkin);
 
   mat.customProgramCacheKey = () => cacheKey;
   mat.onBeforeCompile = (shader) => {
@@ -169,7 +203,7 @@ function applyCommandoShader(
     if (enableSplitBodyStrafe && uniforms.uLegStrafeYaw) {
       shader.uniforms.uLegStrafeYaw = uniforms.uLegStrafeYaw;
     }
-    if (enableRankTint && uniforms.uUnicornSkin) {
+    if (uniforms.uUnicornSkin) {
       shader.uniforms.uUnicornSkin = uniforms.uUnicornSkin;
     }
     shader.vertexShader = shader.vertexShader
@@ -180,7 +214,7 @@ function applyCommandoShader(
         attribute float aPartId;
         ${enableHitFlash ? 'attribute float aHitFlash;\nvarying float vHitFlash;' : ''}
         ${enablePerInstanceStride ? 'attribute float aStrideScale;' : ''}
-        ${enableRankTint ? 'attribute float aRankTint;\nvarying float vRankTint;\nvarying float vLocalY;\nvarying float vAltOutfit;' : ''}
+        ${enablePaletteTint ? 'attribute float aPaletteId;\nvarying float vPaletteId;\nvarying float vLocalY;' : ''}
         varying vec3 vToonWorldNormal;
         uniform float uStrideTime;
         uniform float uStrideAmp;
@@ -201,9 +235,8 @@ function applyCommandoShader(
           } else if (aPartId > 1.5 && aPartId < 2.5) {
             nAngle = -strideVal;
           } else if (aPartId > 2.5 && aPartId < 3.5) {
-            nAngle = -strideVal * 0.25;
-          } else if (aPartId > 3.5) {
-            nAngle = uRecoilKick * 0.09;
+            nAngle = -strideVal * 0.28;
+          ${normalArmBlock}
           }
           if (abs(nAngle) > 0.001) {
             float cn = cos(nAngle);
@@ -222,7 +255,7 @@ function applyCommandoShader(
         /* glsl */ `
         #include <begin_vertex>
         ${enableHitFlash ? 'vHitFlash = aHitFlash;' : ''}
-        ${enableRankTint ? 'vRankTint = aRankTint;\nvLocalY = position.y;\nvAltOutfit = mod(float(gl_InstanceID), 2.0);' : ''}
+        ${enablePaletteTint ? 'vPaletteId = aPaletteId;\nvLocalY = position.y;' : ''}
         ${strideSnippet}
         {
           vec3 wn = mat3(modelMatrix) * objectNormal;
@@ -240,7 +273,8 @@ function applyCommandoShader(
         /* glsl */ `
         #include <common>
         ${enableHitFlash ? 'varying float vHitFlash;' : ''}
-        ${enableRankTint ? 'varying float vRankTint;\nvarying float vLocalY;\nvarying float vAltOutfit;\nuniform float uUnicornSkin;' : ''}
+        ${enablePaletteTint ? 'varying float vPaletteId;\nvarying float vLocalY;' : ''}
+        ${hasSkinUniform ? 'uniform float uUnicornSkin;' : ''}
         varying vec3 vToonWorldNormal;
         `
       )
@@ -249,32 +283,68 @@ function applyCommandoShader(
         /* glsl */ `
         #include <dithering_fragment>
         ${
-          enableRankTint
+          enablePaletteTint
             ? `
-        if (uUnicornSkin > 0.5) {
-          if (vAltOutfit > 0.5 && max(gl_FragColor.g, gl_FragColor.b) > gl_FragColor.r * 1.18) {
-            gl_FragColor.rgb = vec3(gl_FragColor.r, gl_FragColor.b * 0.92, gl_FragColor.g * 1.06);
+        if (vPaletteId > 3.5) {
+          float lumG = dot(gl_FragColor.rgb, vec3(0.299, 0.587, 0.114));
+          if (max(gl_FragColor.r, max(gl_FragColor.g, gl_FragColor.b)) > 0.16) {
+            vec3 goldTone = vec3(1.18, 0.88, 0.15) * (0.64 + 0.58 * lumG);
+            gl_FragColor.rgb = mix(gl_FragColor.rgb, goldTone, 0.92);
           }
-        } else if (vRankTint < 0.5 && vLocalY < 0.78 && vLocalY > 0.09) {
-          vec3 voltSyndicate = gl_FragColor.rgb * vec3(1.18, 0.82, 0.22) + vec3(0.14, 0.07, 0.0);
-          gl_FragColor.rgb = mix(gl_FragColor.rgb, voltSyndicate, 0.84);
+        } else if (${hasSkinUniform ? 'uUnicornSkin > 0.5' : 'false'}) {
+          bool isOutfitChroma = max(gl_FragColor.g, gl_FragColor.b) > gl_FragColor.r * 1.28 && (gl_FragColor.g + gl_FragColor.b) > 0.40;
+          if (isOutfitChroma) {
+            if (vPaletteId > 0.5 && vPaletteId < 1.5) {
+              gl_FragColor.rgb = vec3(gl_FragColor.r, gl_FragColor.b * 0.92, gl_FragColor.g * 1.04);
+            } else if (vPaletteId > 1.5 && vPaletteId < 2.5) {
+              float m = max(gl_FragColor.g, gl_FragColor.b);
+              gl_FragColor.rgb = gl_FragColor.b > gl_FragColor.g
+                ? vec3(m * 1.02, m * 0.36, m * 0.22)
+                : vec3(m * 1.05, m * 0.78, m * 0.18);
+            } else if (vPaletteId > 2.5) {
+              float m = max(gl_FragColor.g, gl_FragColor.b);
+              gl_FragColor.rgb = gl_FragColor.b > gl_FragColor.g
+                ? vec3(m * 0.52, m * 0.28, m * 1.02)
+                : vec3(m * 0.18, m * 0.90, m * 0.96);
+            }
+          }
+        } else {
+          bool isCrimsonAccent = gl_FragColor.r > max(gl_FragColor.g, gl_FragColor.b) * 1.42 && gl_FragColor.r > 0.34;
+          if (isCrimsonAccent) {
+            float lumT = gl_FragColor.r;
+            if (vPaletteId > 0.5 && vPaletteId < 1.5) {
+              gl_FragColor.rgb = vec3(lumT * 0.72, lumT * 0.20, lumT * 1.04);
+            } else if (vPaletteId > 1.5 && vPaletteId < 2.5) {
+              gl_FragColor.rgb = vec3(lumT * 1.05, lumT * 0.58, lumT * 0.14);
+            } else if (vPaletteId > 2.5) {
+              gl_FragColor.rgb = vec3(lumT * 0.14, lumT * 0.88, lumT * 0.64);
+            }
+          }
         }
         `
             : ''
         }
         {
-          // Crisp stylized 2-band cel-saturation lift + moonlit cyan sky rim so characters pop!
           vec3 wn = vToonWorldNormal / max(0.0001, length(vToonWorldNormal));
           float topBand = smoothstep(-0.22, 0.35, wn.y * 0.72 - wn.z * 0.38 - wn.x * 0.25);
           gl_FragColor.rgb *= mix(0.92, 1.18, topBand);
-          float skyRim = smoothstep(0.55, 0.92, wn.y);
+          float skyRim = smoothstep(0.42, 0.90, wn.y);
+          ${
+            hasSkinUniform
+              ? `
+          float rimPow = uUnicornSkin > 0.5 ? 0.14 : 0.38;
+          vec3 rimHue = uUnicornSkin > 0.5 ? vec3(0.45, 0.65, 0.95) : vec3(0.28, 0.62, 0.92);
+          gl_FragColor.rgb += rimHue * skyRim * rimPow;
+          `
+              : `
           gl_FragColor.rgb += vec3(0.04, 0.09, 0.12) * skyRim;
+          `
+          }
         }
         ${
           enableHitFlash
             ? `
         if (vHitFlash > 0.05) {
-          // Crisp 1-2 frame pure solid-white hit-flash on bullet impact!
           float flashMask = smoothstep(0.08, 0.35, vHitFlash);
           gl_FragColor.rgb = mix(gl_FragColor.rgb, vec3(1.52, 1.52, 1.52), flashMask);
         }
@@ -295,7 +365,8 @@ function createCommandoCelOutlineMaterial(
   outlineThickness: number,
   cacheKey: string,
   enablePerInstanceStride = false,
-  enableSplitBodyStrafe = false
+  enableSplitBodyStrafe = false,
+  enableEnemyArmSwing = false
 ): THREE.MeshBasicMaterial {
   const mat = new THREE.MeshBasicMaterial({
     color: 0x0b1018,
@@ -304,7 +375,8 @@ function createCommandoCelOutlineMaterial(
   const thickStr = outlineThickness.toFixed(4);
   const strideSnippet = buildCommandoStrideSnippet(
     enablePerInstanceStride,
-    enableSplitBodyStrafe
+    enableSplitBodyStrafe,
+    enableEnemyArmSwing
   );
   mat.customProgramCacheKey = () => cacheKey;
   mat.onBeforeCompile = (shader) => {
@@ -453,8 +525,13 @@ function desaturateGeometryToAshGrey(geo: THREE.BufferGeometry): void {
     const g = cAttr.getY(i);
     const b = cAttr.getZ(i);
     const lum = 0.299 * r + 0.587 * g + 0.114 * b;
-    const grey = 0.18 + lum * 0.56;
-    cAttr.setXYZ(i, grey * 0.95, grey * 0.99, grey * 1.05);
+    const grey = 0.24 + lum * 0.54;
+    cAttr.setXYZ(
+      i,
+      r * 0.45 + grey * 0.52,
+      g * 0.45 + grey * 0.55,
+      b * 0.45 + grey * 0.58
+    );
   }
   cAttr.needsUpdate = true;
 }
@@ -543,10 +620,17 @@ function createTaperedProjectileMaterial(cacheKey: string): THREE.MeshBasicMater
 export class InstancedBatchRenderer {
   public readonly playerMesh: THREE.InstancedMesh;
   public readonly playerOutlineMesh: THREE.InstancedMesh;
+  public readonly enemyScoutMesh: THREE.InstancedMesh;
+  public readonly enemyScoutOutlineMesh: THREE.InstancedMesh;
   public readonly enemyMesh: THREE.InstancedMesh;
   public readonly enemyOutlineMesh: THREE.InstancedMesh;
+  public readonly enemyCaptainMesh: THREE.InstancedMesh;
+  public readonly enemyCaptainOutlineMesh: THREE.InstancedMesh;
   public readonly heavyEnemyMesh: THREE.InstancedMesh;
   public readonly heavyEnemyOutlineMesh: THREE.InstancedMesh;
+  public readonly waveBarrelMesh: THREE.InstancedMesh;
+  public readonly waveBarrelOutlineMesh: THREE.InstancedMesh;
+  public readonly waveBarrelGlowMesh: THREE.InstancedMesh;
   public readonly squadWeaponMeshes: Readonly<Record<WeaponTierId, THREE.InstancedMesh>>;
   public readonly squadWeaponOutlineMeshes: Readonly<Record<WeaponTierId, THREE.InstancedMesh>>;
   public readonly playerRagdollMesh: THREE.InstancedMesh;
@@ -560,7 +644,12 @@ export class InstancedBatchRenderer {
 
   private readonly playerGeos: Record<SkinThemeId, THREE.BufferGeometry>;
   private readonly weaponGeos: Record<SkinThemeId, Record<WeaponTierId, THREE.BufferGeometry>>;
-  private readonly enemyGeos: Record<SkinThemeId, THREE.BufferGeometry>;
+  private readonly enemyArchetypeGeos: readonly Record<SkinThemeId, THREE.BufferGeometry>[];
+  private readonly enemyArchetypeMeshes: readonly THREE.InstancedMesh[];
+  private readonly enemyArchetypeOutlines: readonly THREE.InstancedMesh[];
+  private readonly enemyArchetypeHitFlash: readonly THREE.InstancedBufferAttribute[];
+  private readonly enemyArchetypeStrideScale: readonly THREE.InstancedBufferAttribute[];
+  private readonly enemyArchetypePalette: readonly THREE.InstancedBufferAttribute[];
   private readonly heavyGeos: Record<SkinThemeId, THREE.BufferGeometry>;
   private readonly ragdollPlayerGeos: Record<SkinThemeId, THREE.BufferGeometry>;
   private readonly ragdollEnemyGeos: Record<SkinThemeId, THREE.BufferGeometry>;
@@ -569,11 +658,8 @@ export class InstancedBatchRenderer {
   private readonly bulletMat: THREE.MeshBasicMaterial;
   private activeSkinTheme: SkinThemeId = 'TACTICAL';
 
-  private readonly enemyHitFlashAttr: THREE.InstancedBufferAttribute;
   private readonly heavyHitFlashAttr: THREE.InstancedBufferAttribute;
-  private readonly enemyStrideScaleAttr: THREE.InstancedBufferAttribute;
   private readonly heavyStrideScaleAttr: THREE.InstancedBufferAttribute;
-  private readonly enemyRankTintAttr: THREE.InstancedBufferAttribute;
 
   private readonly playerUniforms: CommandoUniforms = {
     uStrideTime: { value: 0 },
@@ -697,62 +783,146 @@ export class InstancedBatchRenderer {
     this.squadWeaponMeshes = wMeshes;
     this.squadWeaponOutlineMeshes = wOutlines;
 
-    // 3. Standard Enemy Shock Troopers / Blue & Green Boys + Shared InstancedBufferAttributes
-    this.enemyGeos = {
-      TACTICAL: createEnemySoldierGeometry(),
-      UNICORN: createBoyEnemySoldierGeometry(),
-    };
-    this.enemyHitFlashAttr = new THREE.InstancedBufferAttribute(
-      new Float32Array(MAX_ENEMY_INSTANCES),
-      1
-    );
-    this.enemyHitFlashAttr.setUsage(THREE.DynamicDrawUsage);
-
-    const enemyStrideInitial = new Float32Array(MAX_ENEMY_INSTANCES);
-    enemyStrideInitial.fill(1);
-    this.enemyStrideScaleAttr = new THREE.InstancedBufferAttribute(enemyStrideInitial, 1);
-    this.enemyStrideScaleAttr.setUsage(THREE.DynamicDrawUsage);
-
-    const enemyRankInitial = new Float32Array(MAX_ENEMY_INSTANCES);
-    enemyRankInitial.fill(1);
-    this.enemyRankTintAttr = new THREE.InstancedBufferAttribute(enemyRankInitial, 1);
-    this.enemyRankTintAttr.setUsage(THREE.DynamicDrawUsage);
-
-    for (const g of [this.enemyGeos.TACTICAL, this.enemyGeos.UNICORN]) {
-      g.setAttribute('aHitFlash', this.enemyHitFlashAttr);
-      g.setAttribute('aStrideScale', this.enemyStrideScaleAttr);
-      g.setAttribute('aRankTint', this.enemyRankTintAttr);
-    }
-
+    // 3. Three Distinct Enemy Archetypes (0: Scout/Runner, 1: Trooper/Brawler, 2: Vanguard/Captain)
+    this.enemyArchetypeGeos = [
+      { TACTICAL: createTacticalScoutGeometry(), UNICORN: createBoyRunnerGeometry() },
+      { TACTICAL: createEnemySoldierGeometry(), UNICORN: createBoyEnemySoldierGeometry() },
+      { TACTICAL: createTacticalVanguardGeometry(), UNICORN: createBoyCaptainGeometry() },
+    ];
     const enemyMat = new THREE.MeshStandardMaterial({
       vertexColors: true,
       roughness: 0.40,
       metalness: 0.18,
     });
-    applyCommandoShader(enemyMat, this.enemyUniforms, 'commando-enemy-v71', true, true, true);
-
-    const enemyGeo = this.enemyGeos.TACTICAL;
-    this.enemyMesh = new THREE.InstancedMesh(enemyGeo, enemyMat, MAX_ENEMY_INSTANCES);
-    this.enemyMesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
-    this.enemyMesh.frustumCulled = false;
-    this.enemyMesh.count = 0;
-    scene.add(this.enemyMesh);
+    applyCommandoShader(
+      enemyMat,
+      this.enemyUniforms,
+      'commando-enemy-v86',
+      true,
+      true,
+      true,
+      false,
+      true
+    );
 
     const enemyOutlineMat = createCommandoCelOutlineMaterial(
       this.enemyUniforms,
       0.019,
-      'commando-enemy-outline-v81',
+      'commando-enemy-outline-v86',
+      true,
+      false,
       true
     );
-    this.enemyOutlineMesh = new THREE.InstancedMesh(
-      enemyGeo,
-      enemyOutlineMat,
-      MAX_ENEMY_INSTANCES
+
+    const eMeshes: THREE.InstancedMesh[] = [];
+    const eOutlines: THREE.InstancedMesh[] = [];
+    const eHitFlashes: THREE.InstancedBufferAttribute[] = [];
+    const eStrides: THREE.InstancedBufferAttribute[] = [];
+    const ePalettes: THREE.InstancedBufferAttribute[] = [];
+
+    for (let arch = 0; arch < 3; arch++) {
+      const hitAttr = new THREE.InstancedBufferAttribute(
+        new Float32Array(MAX_ENEMY_PER_ARCHETYPE),
+        1
+      );
+      hitAttr.setUsage(THREE.DynamicDrawUsage);
+
+      const strideArr = new Float32Array(MAX_ENEMY_PER_ARCHETYPE);
+      strideArr.fill(1);
+      const strideAttr = new THREE.InstancedBufferAttribute(strideArr, 1);
+      strideAttr.setUsage(THREE.DynamicDrawUsage);
+
+      const paletteAttr = new THREE.InstancedBufferAttribute(
+        new Float32Array(MAX_ENEMY_PER_ARCHETYPE),
+        1
+      );
+      paletteAttr.setUsage(THREE.DynamicDrawUsage);
+
+      const geos = this.enemyArchetypeGeos[arch];
+      for (const g of [geos.TACTICAL, geos.UNICORN]) {
+        g.setAttribute('aHitFlash', hitAttr);
+        g.setAttribute('aStrideScale', strideAttr);
+        g.setAttribute('aPaletteId', paletteAttr);
+      }
+
+      const mesh = new THREE.InstancedMesh(geos.TACTICAL, enemyMat, MAX_ENEMY_PER_ARCHETYPE);
+      mesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
+      mesh.frustumCulled = false;
+      mesh.count = 0;
+      scene.add(mesh);
+
+      const outlineMesh = new THREE.InstancedMesh(
+        geos.TACTICAL,
+        enemyOutlineMat,
+        MAX_ENEMY_PER_ARCHETYPE
+      );
+      outlineMesh.instanceMatrix = mesh.instanceMatrix;
+      outlineMesh.frustumCulled = false;
+      outlineMesh.count = 0;
+      scene.add(outlineMesh);
+
+      eMeshes.push(mesh);
+      eOutlines.push(outlineMesh);
+      eHitFlashes.push(hitAttr);
+      eStrides.push(strideAttr);
+      ePalettes.push(paletteAttr);
+    }
+
+    this.enemyArchetypeMeshes = eMeshes;
+    this.enemyArchetypeOutlines = eOutlines;
+    this.enemyArchetypeHitFlash = eHitFlashes;
+    this.enemyArchetypeStrideScale = eStrides;
+    this.enemyArchetypePalette = ePalettes;
+    this.enemyScoutMesh = eMeshes[0];
+    this.enemyScoutOutlineMesh = eOutlines[0];
+    this.enemyMesh = eMeshes[1];
+    this.enemyOutlineMesh = eOutlines[1];
+    this.enemyCaptainMesh = eMeshes[2];
+    this.enemyCaptainOutlineMesh = eOutlines[2];
+
+    // 3b. In-Wave & Causeway Explosive Fuel Barrels + Ground Danger Rings
+    const barrelGeo = createWaveExplosiveBarrelGeometry();
+    const barrelMat = new THREE.MeshStandardMaterial({
+      vertexColors: true,
+      roughness: 0.34,
+      metalness: 0.28,
+    });
+    this.waveBarrelMesh = new THREE.InstancedMesh(barrelGeo, barrelMat, MAX_WAVE_BARRELS);
+    this.waveBarrelMesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
+    this.waveBarrelMesh.frustumCulled = false;
+    this.waveBarrelMesh.count = 0;
+    scene.add(this.waveBarrelMesh);
+
+    const barrelOutlineMat = createStaticCelOutlineMaterial(0.022, 'wave-barrel-outline-v86');
+    this.waveBarrelOutlineMesh = new THREE.InstancedMesh(
+      barrelGeo,
+      barrelOutlineMat,
+      MAX_WAVE_BARRELS
     );
-    this.enemyOutlineMesh.instanceMatrix = this.enemyMesh.instanceMatrix;
-    this.enemyOutlineMesh.frustumCulled = false;
-    this.enemyOutlineMesh.count = 0;
-    scene.add(this.enemyOutlineMesh);
+    this.waveBarrelOutlineMesh.instanceMatrix = this.waveBarrelMesh.instanceMatrix;
+    this.waveBarrelOutlineMesh.frustumCulled = false;
+    this.waveBarrelOutlineMesh.count = 0;
+    scene.add(this.waveBarrelOutlineMesh);
+
+    const barrelGlowGeo = new THREE.RingGeometry(0.64, 0.90, 20);
+    barrelGlowGeo.rotateX(-Math.PI / 2);
+    const barrelGlowMat = new THREE.MeshBasicMaterial({
+      color: 0xff5a22,
+      transparent: true,
+      opacity: 0.72,
+      blending: THREE.AdditiveBlending,
+      depthWrite: false,
+      toneMapped: false,
+    });
+    this.waveBarrelGlowMesh = new THREE.InstancedMesh(
+      barrelGlowGeo,
+      barrelGlowMat,
+      MAX_WAVE_BARRELS
+    );
+    this.waveBarrelGlowMesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
+    this.waveBarrelGlowMesh.frustumCulled = false;
+    this.waveBarrelGlowMesh.count = 0;
+    scene.add(this.waveBarrelGlowMesh);
 
     // 4. Heavy Armored Juggernauts / Varsity Blue & Green Boy Captains
     this.heavyGeos = {
@@ -951,8 +1121,11 @@ export class InstancedBatchRenderer {
       this.squadWeaponOutlineMeshes[tier].geometry = wg;
     }
 
-    this.enemyMesh.geometry = this.enemyGeos[theme];
-    this.enemyOutlineMesh.geometry = this.enemyGeos[theme];
+    for (let arch = 0; arch < 3; arch++) {
+      const geo = this.enemyArchetypeGeos[arch][theme];
+      this.enemyArchetypeMeshes[arch].geometry = geo;
+      this.enemyArchetypeOutlines[arch].geometry = geo;
+    }
 
     this.heavyEnemyMesh.geometry = this.heavyGeos[theme];
     this.heavyEnemyOutlineMesh.geometry = this.heavyGeos[theme];
@@ -1069,10 +1242,15 @@ export class InstancedBatchRenderer {
   }
 
   public beginEnemyFrame(): void {
-    this.enemyMesh.count = 0;
-    this.enemyOutlineMesh.count = 0;
+    for (let arch = 0; arch < 3; arch++) {
+      this.enemyArchetypeMeshes[arch].count = 0;
+      this.enemyArchetypeOutlines[arch].count = 0;
+    }
     this.heavyEnemyMesh.count = 0;
     this.heavyEnemyOutlineMesh.count = 0;
+    this.waveBarrelMesh.count = 0;
+    this.waveBarrelOutlineMesh.count = 0;
+    this.waveBarrelGlowMesh.count = 0;
   }
 
   public pushEnemySoldier(
@@ -1081,34 +1259,84 @@ export class InstancedBatchRenderer {
     phase: number,
     hitFlash: number,
     isMarching = true,
-    isVanguard = false
+    isVanguard = false,
+    archetype: EnemyArchetypeId = 1,
+    paletteId = 0,
+    scaleFactor = 1.0
   ): void {
-    const idx = this.enemyMesh.count;
-    if (idx >= MAX_ENEMY_INSTANCES) {
+    const slot = archetype === 0 ? 0 : archetype === 2 ? 2 : 1;
+    const mesh = this.enemyArchetypeMeshes[slot];
+    const idx = mesh.count;
+    if (idx >= MAX_ENEMY_PER_ARCHETYPE) {
       return;
     }
-    this.enemyMesh.count = idx + 1;
-    this.enemyOutlineMesh.count = idx + 1;
+    mesh.count = idx + 1;
+    this.enemyArchetypeOutlines[slot].count = idx + 1;
 
     const bob = isMarching ? Math.abs(Math.sin(phase)) * 0.068 : 0;
-    const roll = isMarching ? Math.sin(phase) * 0.048 : 0;
-    const scalePop = ENEMY_MODEL_SCALE * (isVanguard ? 0.96 : 1.0) * (1 + hitFlash * 0.11);
+    const roll = isMarching ? Math.sin(phase) * 0.052 : 0;
+    const baseScale = ENEMY_MODEL_SCALE * scaleFactor * (isVanguard ? 1.02 : 0.98);
+    // Expressive hit-flinch squash-and-stretch + knockback pitch stagger
+    const sx = baseScale * (1 + hitFlash * 0.14);
+    const sy = baseScale * (1 - hitFlash * 0.11);
+    const sz = baseScale * (1 + hitFlash * 0.10);
 
     _pos.set(x, bob, z);
-    _euler.set(isMarching ? 0.08 : 0.03, 0, roll);
+    _euler.set((isMarching ? 0.09 : 0.03) - hitFlash * 0.18, 0, roll);
     _quat.setFromEuler(_euler);
-    _scale.set(scalePop, scalePop, scalePop);
+    _scale.set(sx, sy, sz);
     _mat4.compose(_pos, _quat, _scale);
-    this.enemyMesh.setMatrixAt(idx, _mat4);
-    this.enemyHitFlashAttr.setX(idx, hitFlash);
-    this.enemyStrideScaleAttr.setX(idx, isMarching ? 1.0 : 0.04);
-    this.enemyRankTintAttr.setX(idx, isVanguard ? 0.0 : 1.0);
+    mesh.setMatrixAt(idx, _mat4);
+    this.enemyArchetypeHitFlash[slot].setX(idx, hitFlash);
+    this.enemyArchetypeStrideScale[slot].setX(idx, isMarching ? 1.0 : 0.04);
+    this.enemyArchetypePalette[slot].setX(idx, paletteId);
 
     if (this.shadowDiscCursor < MAX_SHADOW_DISCS) {
       _pos.set(x, 0.022, z);
       _quat.identity();
-      const shadowScale = 1.32 - bob * 0.9;
+      const shadowScale = 1.32 * scaleFactor - bob * 0.9;
       _scale.set(shadowScale, 1, shadowScale);
+      _mat4.compose(_pos, _quat, _scale);
+      this.shadowDiscMesh.setMatrixAt(this.shadowDiscCursor++, _mat4);
+    }
+  }
+
+  public pushWaveBarrel(
+    x: number,
+    z: number,
+    pulsePhase: number,
+    hitFlash: number,
+    hpRatio: number
+  ): void {
+    const idx = this.waveBarrelMesh.count;
+    if (idx >= MAX_WAVE_BARRELS) {
+      return;
+    }
+    this.waveBarrelMesh.count = idx + 1;
+    this.waveBarrelOutlineMesh.count = idx + 1;
+    this.waveBarrelGlowMesh.count = idx + 1;
+
+    const bob = hitFlash * 0.05;
+    const tilt = Math.sin(pulsePhase * 7.5) * hitFlash * 0.10;
+    const bScale = 1.06 + hitFlash * 0.12;
+    _pos.set(x, bob, z);
+    _euler.set(0, Math.sin(pulsePhase * 0.6) * 0.12, tilt);
+    _quat.setFromEuler(_euler);
+    _scale.set(bScale, bScale * (1 - hitFlash * 0.08), bScale);
+    _mat4.compose(_pos, _quat, _scale);
+    this.waveBarrelMesh.setMatrixAt(idx, _mat4);
+
+    const ringScale = 1.0 + 0.18 * Math.sin(pulsePhase * 5.0) + (1 - hpRatio) * 0.24;
+    _pos.set(x, 0.035, z);
+    _quat.identity();
+    _scale.set(ringScale, 1, ringScale);
+    _mat4.compose(_pos, _quat, _scale);
+    this.waveBarrelGlowMesh.setMatrixAt(idx, _mat4);
+
+    if (this.shadowDiscCursor < MAX_SHADOW_DISCS) {
+      _pos.set(x, 0.022, z);
+      _quat.identity();
+      _scale.set(1.55, 1, 1.55);
       _mat4.compose(_pos, _quat, _scale);
       this.shadowDiscMesh.setMatrixAt(this.shadowDiscCursor++, _mat4);
     }
@@ -1152,13 +1380,17 @@ export class InstancedBatchRenderer {
   }
 
   public finishEnemyFrame(): void {
-    this.enemyMesh.instanceMatrix.needsUpdate = true;
-    this.enemyHitFlashAttr.needsUpdate = true;
-    this.enemyStrideScaleAttr.needsUpdate = true;
-    this.enemyRankTintAttr.needsUpdate = true;
+    for (let arch = 0; arch < 3; arch++) {
+      this.enemyArchetypeMeshes[arch].instanceMatrix.needsUpdate = true;
+      this.enemyArchetypeHitFlash[arch].needsUpdate = true;
+      this.enemyArchetypeStrideScale[arch].needsUpdate = true;
+      this.enemyArchetypePalette[arch].needsUpdate = true;
+    }
     this.heavyEnemyMesh.instanceMatrix.needsUpdate = true;
     this.heavyHitFlashAttr.needsUpdate = true;
     this.heavyStrideScaleAttr.needsUpdate = true;
+    this.waveBarrelMesh.instanceMatrix.needsUpdate = true;
+    this.waveBarrelGlowMesh.instanceMatrix.needsUpdate = true;
     this.shadowDiscMesh.count = this.shadowDiscCursor;
     this.shadowDiscMesh.instanceMatrix.needsUpdate = true;
   }

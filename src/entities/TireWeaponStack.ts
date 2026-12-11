@@ -46,7 +46,14 @@ function createHexBlastArmorTexture(): THREE.CanvasTexture {
   return tex;
 }
 
-const _sharedBlastArmorTex = createHexBlastArmorTexture();
+let _sharedBlastArmorTex: THREE.CanvasTexture | null = null;
+
+function getSharedBlastArmorTexture(): THREE.CanvasTexture {
+  if (!_sharedBlastArmorTex) {
+    _sharedBlastArmorTex = createHexBlastArmorTexture();
+  }
+  return _sharedBlastArmorTex;
+}
 
 /**
  * Modular Hex-Chevron Reactive Blast Barricade (replaces rubber off-road tire stacks while
@@ -83,11 +90,12 @@ export class TireWeaponStackSlot {
 
   constructor(slotIndex: number) {
     this.entityId = 500 + slotIndex;
+    const blastArmorTex = getSharedBlastArmorTexture();
 
     this.armorMat = new THREE.MeshStandardMaterial({
       color: 0xd8e8f8,
-      map: _sharedBlastArmorTex,
-      bumpMap: _sharedBlastArmorTex,
+      map: blastArmorTex,
+      bumpMap: blastArmorTex,
       bumpScale: 0.035,
       roughness: 0.38,
       metalness: 0.42,
@@ -401,4 +409,25 @@ export class TireWeaponStackSlot {
           : Math.abs(squadX) < 1.32;
     return dz > -0.22 && dz < 1.08 && inLane;
   }
+
+  public smashThrough(): void {
+    this.remainingBreakCount = 0;
+    this.broken = true;
+    this.active = false;
+    this.root.visible = false;
+  }
+}
+
+export function computeBarricadeCrashAttrition(
+  logicalSquad: number,
+  remainingHp: number,
+  initialHp: number
+): number {
+  if (logicalSquad <= 0) {
+    return 0;
+  }
+  const safeInit = Math.max(1, initialHp);
+  const hpRatio = Math.max(0, Math.min(1, remainingHp / safeInit));
+  const loss = Math.max(4, Math.ceil(logicalSquad * (0.30 + 0.36 * hpRatio)));
+  return Math.min(logicalSquad, loss);
 }

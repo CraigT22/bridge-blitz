@@ -157,16 +157,50 @@ describe('progressionMath', () => {
     const nmS1 = applyDifficultyToStage(baseS1, 'NIGHTMARE');
     expect(baseS1.boss.maxHp).toBe(18000);
 
-    // Normal: softer Boss/Brute/enemies, 1 mid-bridge Brute, 0 shooters/heavies/chargers, larger swarms
+    // Normal: softer Boss/Brute/enemies, 1 mid-bridge Brute, 0 shooters/heavies/chargers, 3-act 12-wave climax & Risk/Reward gates
+    const normal = getDifficultyProfile('NORMAL');
+    const hard = getDifficultyProfile('HARD');
+    const nightmare = getDifficultyProfile('NIGHTMARE');
+    expect(normal.gateDecayGraceSec).toBeCloseTo(0.85, 2);
+    expect(normal.lethalBarricadeCrash).toBe(false);
+    expect(hard.lethalBarricadeCrash).toBe(true);
+    expect(nightmare.lethalBarricadeCrash).toBe(true);
     expect(normS1.boss.maxHp).toBe(Math.round(18000 * 0.80));
+    expect(normS1.trackLength).toBeLessThan(baseS1.trackLength);
+    expect(normS1.trackLength).toBeGreaterThanOrEqual(1160);
+    expect(normS1.enemyWaves).toHaveLength(12);
     expect(normS1.midBrutes).toHaveLength(1);
+    const bruteRatio = Math.abs(normS1.midBrutes![0].z) / normS1.trackLength;
+    expect(bruteRatio).toBeGreaterThan(0.45);
+    expect(bruteRatio).toBeLessThan(0.60);
+    expect(normS1.gatePairs).toHaveLength(9);
+    expect(
+      normS1.gatePairs.every(
+        (gp) =>
+          (gp.left?.operator !== 'DIV') &&
+          (gp.right?.operator !== 'DIV') &&
+          !(gp.left?.isLocked && gp.left.initialValue < 0) &&
+          !(gp.right?.isLocked && gp.right.initialValue < 0)
+      )
+    ).toBe(true);
     expect(normS1.enemyWaves.every((w) => (w.shooterCount ?? 0) === 0)).toBe(true);
     expect(normS1.enemyWaves.every((w) => (w.heavyCount ?? 0) === 0)).toBe(true);
     expect(normS1.enemyWaves.every((w) => (w.chargerCount ?? 0) === 0)).toBe(true);
     expect(normS1.enemyWaves[0].count).toBeLessThanOrEqual(28); // sparse opener
-    expect(normS1.enemyWaves[normS1.enemyWaves.length - 1].count).toBeGreaterThanOrEqual(200);
-    expect(normS1.enemyWaves[normS1.enemyWaves.length - 1].count).toBeLessThanOrEqual(240);
+    expect(normS1.enemyWaves[normS1.enemyWaves.length - 1].count).toBeGreaterThanOrEqual(215);
+    expect(normS1.enemyWaves[normS1.enemyWaves.length - 1].count).toBeLessThanOrEqual(224);
+    expect(normS1.enemyWaves.some((w) => (w.explosiveBarrels ?? 0) >= 1)).toBe(true);
+    expect(normS1.enemyWaves.some((w) => (w.goldenRunners ?? 0) >= 1)).toBe(true);
     expect(normS1.enemyWaves[0].hpPerEnemy).toBeLessThan(baseS1.enemyWaves[0].hpPerEnemy);
+
+    // Proportional barricade crash attrition on Normal preserves surviving squad rather than 1-frame wipeout
+    const { computeBarricadeCrashAttrition } = await import('../src/entities/TireWeaponStack');
+    expect(computeBarricadeCrashAttrition(0, 100, 100)).toBe(0);
+    const fullCrashLoss = computeBarricadeCrashAttrition(40, 100, 100);
+    const chippedCrashLoss = computeBarricadeCrashAttrition(40, 10, 100);
+    expect(fullCrashLoss).toBeGreaterThan(chippedCrashLoss);
+    expect(fullCrashLoss).toBeLessThan(40);
+    expect(chippedCrashLoss).toBeGreaterThanOrEqual(4);
 
     // Hard & Nightmare: escalating Boss/Enemy HP, all 3 Brutes, shooters/heavies/chargers restored
     expect(hardS1.boss.maxHp).toBeGreaterThan(normS1.boss.maxHp);
@@ -183,12 +217,16 @@ describe('progressionMath', () => {
     expect(nmS1.enemyWaves[0].hpPerEnemy).toBeGreaterThan(hardS1.enemyWaves[0].hpPerEnemy);
     expect(nmS1.boss.salvoInterval).toBeLessThan(hardS1.boss.salvoInterval);
 
-    // Split Causeway Normal parity: 1 Goliath, zero shooters/heavies/chargers, sparse-to-long non-overlapping echelons
+    // Split Causeway Normal parity: 1 Goliath, zero shooters/heavies/chargers, smoother opener startZ=34 & softer barrels 1..3
     const normSplit = applyDifficultyToStage(CAMPAIGN_STAGES[1], 'NORMAL');
     const hardSplit = applyDifficultyToStage(CAMPAIGN_STAGES[1], 'HARD');
     expect(normSplit.splitCauseway).toBeDefined();
     expect(normSplit.splitCauseway!.goliathSpawns).toHaveLength(1);
     expect(hardSplit.splitCauseway!.goliathSpawns).toHaveLength(3);
+    expect(normSplit.splitCauseway!.rightEchelons[0].startZ).toBe(34);
+    expect(normSplit.splitCauseway!.leftQueue[0].barrelHp).toBeLessThanOrEqual(32);
+    expect(normSplit.splitCauseway!.leftQueue[1].barrelHp).toBeLessThanOrEqual(72);
+    expect(normSplit.splitCauseway!.leftQueue[2].barrelHp).toBeLessThanOrEqual(132);
     expect(normSplit.splitCauseway!.rightEchelons.every((e) => e.rank !== 2)).toBe(true);
     expect(normSplit.splitCauseway!.rightEchelons.every((e) => (e.shooterRatio ?? 0) === 0)).toBe(true);
     expect(normSplit.splitCauseway!.rightEchelons.every((e) => (e.chargerRatio ?? 0) === 0)).toBe(true);

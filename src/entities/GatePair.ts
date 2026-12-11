@@ -401,7 +401,7 @@ export class GatePairSlot {
     };
   }
 
-  public updateVisuals(dt: number, squadZ: number): void {
+  public updateVisuals(dt: number, squadZ: number, decayGraceSeconds?: number): void {
     this.lastStepDecayTicks = 0;
     this.lastStepFlippedBackToRed = false;
     if (!this.active) {
@@ -430,12 +430,12 @@ export class GatePairSlot {
         this.applySplitLayout(this.currentSplitX);
       }
     }
-    this.tickSide(this.leftSlot, dt);
-    this.tickSide(this.rightSlot, dt);
-    this.tickSide(this.fullSlot, dt);
+    this.tickSide(this.leftSlot, dt, decayGraceSeconds);
+    this.tickSide(this.rightSlot, dt, decayGraceSeconds);
+    this.tickSide(this.fullSlot, dt, decayGraceSeconds);
   }
 
-  private tickSide(slot: SingleGateSlot, dt: number): void {
+  private tickSide(slot: SingleGateSlot, dt: number, decayGraceSeconds?: number): void {
     if (!slot.active) {
       return;
     }
@@ -449,7 +449,7 @@ export class GatePairSlot {
       slot.decayPulseTimer = Math.max(0, slot.decayPulseTimer - dt * 8.5);
     }
 
-    // v8.0 Shoot-to-Charge Gate Passive Decay after ~0.45s grace pause (zero-alloc fast path when at initial value)
+    // v8.0 Shoot-to-Charge Gate Passive Decay after grace pause (zero-alloc fast path when at initial value)
     if (
       !this.triggered &&
       !slot.isLocked &&
@@ -467,7 +467,8 @@ export class GatePairSlot {
           timeSinceLastHit: slot.timeSinceLastHit,
           decayAccumulator: slot.decayAccumulator,
         },
-        dt
+        dt,
+        decayGraceSeconds
       );
       slot.value = decay.value;
       slot.hitAccumulator = decay.hitAccumulator;

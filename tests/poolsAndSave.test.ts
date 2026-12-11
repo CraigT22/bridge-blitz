@@ -699,4 +699,63 @@ describe('ObjectPool & Core State Integrity', () => {
     expect(finale.lastHitUnitEntityId).toBeGreaterThanOrEqual(finale.entityId * 256);
     expect(finale.lastHitUnitEntityId).toBeLessThan((finale.entityId + 1) * 256);
   });
+
+  it('tracks BulletPool.isExplosive and EnemyWave archetypes, Golden Runners, ±7% scales, and explosive barrels', () => {
+    const pool = new BulletPool(6);
+    const b0 = pool.spawn(0, 1, -5, 0, -30, 5, 1, 1, 1, 2, 0xffffff, 1);
+    const b1 = pool.spawn(1, 1, -5, 0, -30, 5, 1, 1, 1, 2, 0xffffff, 0);
+    expect(pool.isExplosive[b0]).toBe(1);
+    expect(pool.isExplosive[b1]).toBe(0);
+    pool.deactivate(b0);
+    expect(pool.isExplosive[0]).toBe(0);
+
+    const wave = new EnemyWaveSlot(2);
+    wave.configure({
+      z: -120,
+      lane: 'CENTER',
+      count: 64,
+      hpPerEnemy: 10,
+      speed: 2.5,
+      heavyCount: 0,
+      goldenRunners: 2,
+      explosiveBarrels: 2,
+      coinPerKill: 4,
+    });
+
+    const archetypesSeen = new Set<number>();
+    const palettesSeen = new Set<number>();
+    let goldenCount = 0;
+    let minRegScale = Infinity;
+    let maxRegScale = -Infinity;
+
+    for (let i = 0; i < wave.getConfiguredCount(); i++) {
+      archetypesSeen.add(wave.unitArchetype[i]);
+      palettesSeen.add(wave.unitPalette[i]);
+      if (wave.unitIsGolden[i] === 1) {
+        goldenCount++;
+        expect(wave.unitPalette[i]).toBe(4);
+        expect(wave.unitCoins[i]).toBe(32);
+        expect(wave.unitMaxHp[i]).toBe(24);
+      } else {
+        if (wave.unitScale[i] < minRegScale) minRegScale = wave.unitScale[i];
+        if (wave.unitScale[i] > maxRegScale) maxRegScale = wave.unitScale[i];
+      }
+    }
+
+    expect(archetypesSeen.size).toBe(3);
+    expect(palettesSeen.size).toBeGreaterThanOrEqual(4);
+    expect(goldenCount).toBe(2);
+    expect(minRegScale).toBeCloseTo(0.93, 2);
+    expect(maxRegScale).toBeCloseTo(1.07, 2);
+    expect(wave.barrelCount).toBe(2);
+    expect(wave.barrelAlive[0]).toBe(1);
+
+    const bx = wave.barrelX[0];
+    const bz = wave.barrelZ[0];
+    const boomRes = wave.tryBarrelBulletHit(bx, bz, bz + 2, wave.barrelMaxHp[0] + 10, -1);
+    expect(boomRes).toBe('DETONATED');
+    expect(wave.barrelAlive[0]).toBe(0);
+    expect(wave.lastKillCount).toBeGreaterThan(0);
+    expect(wave.aliveCount).toBeLessThan(64);
+  });
 });

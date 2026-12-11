@@ -113,6 +113,10 @@ export interface TireStackDefinition {
   readonly coinReward?: number;
 }
 
+export type WildcardModifierId = 'NONE' | 'SPREAD_FAN' | 'BLAST_BOLTS' | 'COIN_FRENZY';
+
+export type EnemyArchetypeId = 0 | 1 | 2;
+
 export type WaveFormation =
   | 'STANDARD'
   | 'SHIELD_PHALANX'
@@ -136,6 +140,10 @@ export interface EnemyWaveDefinition {
   readonly chargerCount?: number;
   /** Maximum rear-tail length (meters) this wave should stretch along -Z to stay clear of trailing walls/gates */
   readonly maxDepthMeters?: number;
+  /** In-wave volatile fuel barrels that blast nearby grunts on shatter */
+  readonly explosiveBarrels?: number;
+  /** Weaving golden pinata runners that burst for 8x coins on kill */
+  readonly goldenRunners?: number;
   /** v8.3 Tactical enemy wave formation geometry & combat behavior */
   readonly formation?: WaveFormation;
 }
@@ -268,5 +276,8 @@ export interface TelemetrySnapshot {
   activeBullets: number;
   activeParticles: number;
   skinTheme: SkinThemeId;
+  wildcard?: WildcardModifierId;
+  comboStreak?: number;
+  overdriveActive?: boolean;
   upgrades: UpgradeLevels;
 }

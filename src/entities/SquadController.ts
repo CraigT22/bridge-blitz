@@ -1,5 +1,5 @@
 import type { BulletPool } from '../core/ObjectPool';
-import type { SkinThemeId, WeaponTierId } from '../core/types';
+import type { SkinThemeId, WeaponTierId, WildcardModifierId } from '../core/types';
 import {
   clampBulletSpawnX,
   clampSquadCenterX,
@@ -50,6 +50,8 @@ export class SquadController {
   private readonly soldierFireTimer = new Float32Array(MAX_VISUAL_SOLDIERS);
   private readonly soldierBurstTimer = new Float32Array(MAX_VISUAL_SOLDIERS);
   private readonly soldierBurstDamage = new Float32Array(MAX_VISUAL_SOLDIERS);
+  private readonly soldierBurstPierce = new Int16Array(MAX_VISUAL_SOLDIERS);
+  private readonly soldierBurstExplosive = new Uint8Array(MAX_VISUAL_SOLDIERS);
 
   // Zero-GC list of soldier indices that fired during the latest updateAutoFire tick (for muzzle VFX)
   public readonly lastFiredSoldierIndices = new Uint8Array(MAX_VISUAL_SOLDIERS);
@@ -80,6 +82,8 @@ export class SquadController {
       this.soldierFireTimer[i] = phase * baseInterval;
       this.soldierBurstTimer[i] = -1;
       this.soldierBurstDamage[i] = 0;
+      this.soldierBurstPierce[i] = 1;
+      this.soldierBurstExplosive[i] = 0;
     }
 
     const vis = Math.min(this.logicalCount, MAX_VISUAL_SOLDIERS);
@@ -264,7 +268,9 @@ export class SquadController {
     fireRateMultiplier: number,
     bulletPowerMultiplier: number,
     bulletPool: BulletPool,
-    maxRangeMeters = PARALLEL_SHOT_RANGE
+    maxRangeMeters = PARALLEL_SHOT_RANGE,
+    extraPierce = 0,
+    wildcard: WildcardModifierId = 'NONE'
   ): boolean {
     this.lastFiredCount = 0;
     if (this.logicalCount <= 0 || dt <= 0) {
@@ -291,6 +297,8 @@ export class SquadController {
     const muzzleY = 0.548 * COMMANDO_MODEL_SCALE;
     const muzzleLocalZ = -0.68 * COMMANDO_MODEL_SCALE;
     const bulletScale = 1.22;
+    const effPierce = spec.pierceCount + Math.max(0, extraPierce);
+    const explosiveFlag = wildcard === 'BLAST_BOLTS' ? 1 : 0;
 
     computeParallelShotTrajectory(speed, maxRangeMeters, _shotTraj);
 
@@ -311,11 +319,12 @@ export class SquadController {
             0,
             _shotTraj.vz,
             this.soldierBurstDamage[i],
-            spec.pierceCount,
+            this.soldierBurstPierce[i],
             _shotTraj.maxAge,
             bulletScale,
             this.weaponTier,
-            spec.colorHex
+            spec.colorHex,
+            this.soldierBurstExplosive[i]
           );
           this.recordMuzzleEvent(i, sx, sz);
           firedAny = true;
@@ -350,11 +359,12 @@ export class SquadController {
           0,
           _shotTraj.vz,
           damagePerShot,
-          spec.pierceCount,
+          effPierce,
           _shotTraj.maxAge,
           bulletScale,
           this.weaponTier,
-          spec.colorHex
+          spec.colorHex,
+          explosiveFlag
         );
         bulletPool.spawn(
           rightX,
@@ -363,11 +373,12 @@ export class SquadController {
           0,
           _shotTraj.vz,
           damagePerShot,
-          spec.pierceCount,
+          effPierce,
           Math.max(0.08, _shotTraj.maxAge - Math.abs(leadZ) / speed),
           bulletScale,
           this.weaponTier,
-          spec.colorHex
+          spec.colorHex,
+          explosiveFlag
         );
       } else {
         bulletPool.spawn(
@@ -377,16 +388,51 @@ export class SquadController {
           0,
           _shotTraj.vz,
           damagePerShot,
-          spec.pierceCount,
+          effPierce,
           _shotTraj.maxAge,
           bulletScale,
           this.weaponTier,
-          spec.colorHex
+          spec.colorHex,
+          explosiveFlag
         );
         if (spec.pattern === 'BURST_2') {
           this.soldierBurstTimer[i] = 0.058;
           this.soldierBurstDamage[i] = damagePerShot;
+          this.soldierBurstPierce[i] = effPierce;
+          this.soldierBurstExplosive[i] = explosiveFlag;
         }
+      }
+
+      if (wildcard === 'SPREAD_FAN' && (i % 2 === 0 || vis <= 2)) {
+        const fanAge = Math.max(0.18, _shotTraj.maxAge * 0.85);
+        bulletPool.spawn(
+          sx,
+          muzzleY,
+          sz,
+          -5.4,
+          _shotTraj.vz,
+          damagePerShot * 0.65,
+          effPierce,
+          fanAge,
+          bulletScale * 0.92,
+          this.weaponTier,
+          spec.colorHex,
+          explosiveFlag
+        );
+        bulletPool.spawn(
+          sx,
+          muzzleY,
+          sz,
+          5.4,
+          _shotTraj.vz,
+          damagePerShot * 0.65,
+          effPierce,
+          fanAge,
+          bulletScale * 0.92,
+          this.weaponTier,
+          spec.colorHex,
+          explosiveFlag
+        );
       }
 
       this.recordMuzzleEvent(i, sx, sz);

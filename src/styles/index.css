@@ -477,14 +477,15 @@ button {
   transform: translateY(2px);
 }
 
-/* Kill-Streak / Blitz Fever Badge (Upper-Left below Pause Button) */
+/* Kill-Streak / Blitz Fever Badge (Row 3 Upper-Left below Weapon/Wildcard row) */
 .combo-badge {
   pointer-events: none;
   display: inline-flex;
   align-items: center;
   gap: 5px;
-  height: 27px;
-  padding: 0 9px;
+  margin-top: 20px;
+  height: 25px;
+  padding: 0 8px;
   border-radius: 4px;
   border: 1.5px solid rgba(40, 248, 220, 0.72);
   background: linear-gradient(135deg, rgba(10, 24, 42, 0.94), rgba(6, 14, 26, 0.96));
@@ -812,6 +813,48 @@ button {
 
 .top-difficulty-pill.is-nightmare .top-difficulty-pill__label {
   color: #ff7ba0;
+}
+
+.wildcard-pill {
+  display: inline-flex;
+  align-items: center;
+  padding: 3px 9px;
+  border-radius: 3px;
+  clip-path: polygon(6px 0, calc(100% - 6px) 0, 100% 50%, calc(100% - 6px) 100%, 6px 100%, 0 50%);
+  background: rgba(12, 26, 44, 0.94);
+  border-top: 1.5px solid #38f6ff;
+  border-bottom: 1.5px solid #38f6ff;
+  box-shadow: 0 0 12px rgba(56, 246, 255, 0.36);
+}
+
+.wildcard-pill__label {
+  font-family: var(--font-display);
+  font-size: 9.8px;
+  font-weight: 900;
+  letter-spacing: 0.06em;
+  color: #70f8ff;
+}
+
+.wildcard-pill.is-blast {
+  background: rgba(42, 16, 10, 0.95);
+  border-top-color: #ff7834;
+  border-bottom-color: #ff7834;
+  box-shadow: 0 0 12px rgba(255, 118, 48, 0.42);
+}
+
+.wildcard-pill.is-blast .wildcard-pill__label {
+  color: #ffb166;
+}
+
+.wildcard-pill.is-coin {
+  background: rgba(36, 26, 6, 0.95);
+  border-top-color: #ffd84a;
+  border-bottom-color: #ffd84a;
+  box-shadow: 0 0 12px rgba(255, 216, 74, 0.45);
+}
+
+.wildcard-pill.is-coin .wildcard-pill__label {
+  color: #ffe878;
 }
 
 .boss-hud.is-enraged {

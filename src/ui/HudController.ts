@@ -11,6 +11,7 @@ import type {
   SkinThemeId,
   UpgradeKey,
   WeaponTierId,
+  WildcardModifierId,
 } from '../core/types';
 import { CAMPAIGN_STAGES, getBossVisualProfile } from '../core/StageData';
 import type { EnemyWaveSlot } from '../entities/EnemyWave';
@@ -147,6 +148,8 @@ export class HudController {
   private readonly topWeaponPill = mustEl<HTMLElement>('top-weapon-pill');
   private readonly topDifficultyPill = mustEl<HTMLElement>('top-difficulty-pill');
   private readonly topDifficultyLabel = mustEl<HTMLElement>('top-difficulty-label');
+  private readonly wildcardPillEl = mustEl<HTMLElement>('wildcard-pill');
+  private readonly wildcardLabelEl = mustEl<HTMLElement>('wildcard-label');
   private readonly progressFillEl = mustEl<HTMLElement>('track-progress-fill');
   private readonly trackMilestonesEl = mustEl<HTMLElement>('track-milestones');
   private readonly progressFlagEl = mustEl<HTMLElement>('track-progress-flag');
@@ -498,6 +501,10 @@ export class HudController {
     const activeDiff = this.latestSaveSnapshot?.difficulty ?? 'NORMAL';
     this.topDifficultyPill.classList.toggle('is-hidden', inHub || activeDiff === 'NORMAL');
     this.btnPause.classList.toggle('is-hidden', !inMission);
+    if (!inMission) {
+      this.wildcardPillEl.classList.add('is-hidden');
+      this.wildcardPillEl.classList.remove('is-spread', 'is-blast', 'is-coin');
+    }
 
     if (!inHub) {
       this.settingsDrawerEl.classList.add('is-hidden');
@@ -1044,13 +1051,33 @@ export class HudController {
 
     this.comboBadgeEl.classList.remove('is-hidden');
     this.comboCountEl.textContent = `${cleanStreak}×`;
-    this.comboLabelEl.textContent = effectiveFever ? 'BLITZ FEVER!' : 'STREAK';
+    this.comboLabelEl.textContent = effectiveFever ? 'OVERDRIVE! +PIERCE' : 'STREAK';
     this.comboBadgeEl.classList.toggle('is-fever', effectiveFever);
 
     if (cleanStreak > prevStreak) {
       this.comboBadgeEl.classList.remove('is-pop');
       void this.comboBadgeEl.offsetWidth;
       this.comboBadgeEl.classList.add('is-pop');
+    }
+  }
+
+  public updateWildcardModifier(id: WildcardModifierId, remainingSec: number): void {
+    if (id === 'NONE' || remainingSec <= 0) {
+      this.wildcardPillEl.classList.add('is-hidden');
+      this.wildcardPillEl.classList.remove('is-spread', 'is-blast', 'is-coin');
+      return;
+    }
+    const secText = Math.max(1, Math.ceil(remainingSec));
+    this.wildcardPillEl.classList.remove('is-hidden', 'is-spread', 'is-blast', 'is-coin');
+    if (id === 'SPREAD_FAN') {
+      this.wildcardPillEl.classList.add('is-spread');
+      this.wildcardLabelEl.textContent = `SPREAD FAN ${secText}s`;
+    } else if (id === 'BLAST_BOLTS') {
+      this.wildcardPillEl.classList.add('is-blast');
+      this.wildcardLabelEl.textContent = `BLAST BOLTS ${secText}s`;
+    } else {
+      this.wildcardPillEl.classList.add('is-coin');
+      this.wildcardLabelEl.textContent = `2× COINS ${secText}s`;
     }
   }
 

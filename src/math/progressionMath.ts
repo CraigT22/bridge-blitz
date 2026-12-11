@@ -25,6 +25,10 @@ export interface DifficultyProfile {
   readonly enableBruteAmbush: boolean;
   /** Number of Mid-Bridge Brutes / Causeway Goliaths spawned per sector (1 = mid-bridge checkpoint, 3 = all). */
   readonly midBruteCount: 1 | 3;
+  /** Seconds before shootable +/x gates start passively decaying after last bullet hit. */
+  readonly gateDecayGraceSec: number;
+  /** Whether colliding into a barricade deals full-sweep lethality or proportional attrition. */
+  readonly lethalBarricadeCrash: boolean;
 }
 
 export const DIFFICULTY_ORDER: ReadonlyArray<DifficultyTier> = [
@@ -41,7 +45,7 @@ export const DIFFICULTY_PROFILES: Readonly<Record<DifficultyTier, DifficultyProf
     coinMultiplier: 1.0,
     enemyHpMult: 0.60,
     enemySpeedMult: 1.0,
-    waveCountMult: 1.55,
+    waveCountMult: 1.65,
     drumHpMult: 0.82,
     gateCostMult: 0.82,
     bossHpMult: 0.80,
@@ -54,6 +58,8 @@ export const DIFFICULTY_PROFILES: Readonly<Record<DifficultyTier, DifficultyProf
     enableWaveChargers: false,
     enableBruteAmbush: false,
     midBruteCount: 1,
+    gateDecayGraceSec: 0.85,
+    lethalBarricadeCrash: false,
   },
   HARD: {
     id: 'HARD',
@@ -75,6 +81,8 @@ export const DIFFICULTY_PROFILES: Readonly<Record<DifficultyTier, DifficultyProf
     enableWaveChargers: true,
     enableBruteAmbush: true,
     midBruteCount: 3,
+    gateDecayGraceSec: 0.38,
+    lethalBarricadeCrash: true,
   },
   NIGHTMARE: {
     id: 'NIGHTMARE',
@@ -96,6 +104,8 @@ export const DIFFICULTY_PROFILES: Readonly<Record<DifficultyTier, DifficultyProf
     enableWaveChargers: true,
     enableBruteAmbush: true,
     midBruteCount: 3,
+    gateDecayGraceSec: 0.32,
+    lethalBarricadeCrash: true,
   },
 };
 

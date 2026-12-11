@@ -278,7 +278,8 @@ export function applyGateBulletHit(state: GateHitState, bulletDamage: number): G
  */
 export function stepGatePassiveDecay(
   state: GateDecayState,
-  dt: number
+  dt: number,
+  graceSeconds = GATE_DECAY_GRACE_SECONDS
 ): GateDecayOutcome {
   if (
     state.isLocked ||
@@ -297,6 +298,7 @@ export function stepGatePassiveDecay(
     };
   }
 
+  const grace = Math.max(0, graceSeconds);
   const nextTime = state.timeSinceLastHit + dt;
   const thresholdNow = computeGateStepThreshold(
     state.damagePerIncrement,
@@ -304,8 +306,8 @@ export function stepGatePassiveDecay(
     state.operator
   );
 
-  // Grace pause (~0.45s) holds current charge before passive decay starts ticking down
-  if (nextTime <= GATE_DECAY_GRACE_SECONDS) {
+  // Grace pause holds current charge before passive decay starts ticking down
+  if (nextTime <= grace) {
     return {
       value: state.value,
       hitAccumulator: state.hitAccumulator,
@@ -317,7 +319,7 @@ export function stepGatePassiveDecay(
     };
   }
 
-  const decayDt = Math.min(dt, nextTime - GATE_DECAY_GRACE_SECONDS);
+  const decayDt = Math.min(dt, nextTime - grace);
 
   if (state.value <= state.initialValue + 1e-6 && state.hitAccumulator <= 0) {
     return {

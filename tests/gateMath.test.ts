@@ -261,5 +261,24 @@ describe('gateMath', () => {
     );
     expect(lockedRes.value).toBe(8);
     expect(lockedRes.deltaDecrements).toBe(0);
+
+    // 4. Custom Normal-tier graceSeconds (0.85s) holds charge longer than default 0.32s grace
+    const normalGraceHold = stepGatePassiveDecay(
+      {
+        operator: 'ADD',
+        initialValue: -3,
+        value: 4,
+        hitAccumulator: 4,
+        damagePerIncrement: 10,
+        isLocked: false,
+        timeSinceLastHit: 0.25,
+        decayAccumulator: 0,
+      },
+      0.35,
+      0.85
+    );
+    expect(normalGraceHold.value).toBe(4);
+    expect(normalGraceHold.deltaDecrements).toBe(0);
+    expect(normalGraceHold.timeSinceLastHit).toBeCloseTo(0.60, 4);
   });
 });
