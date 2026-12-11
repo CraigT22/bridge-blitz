@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import type { GateOperator, SkinThemeId, WeaponTierId } from '../core/types';
 import { formatGateLabel, isNegativeGateState } from '../math/gateMath';
-import { formatObstacleHp } from '../math/progressionMath';
+import { formatCoinAmount, formatObstacleHp } from '../math/progressionMath';
 import { getWeaponDisplaySpec } from '../math/weaponMath';
 
 function traceChamferRect(
@@ -65,7 +65,8 @@ export class EditableGateTexture {
     ringProgress: number,
     flashIntensity: number,
     panelWidthMeters = 4.76,
-    decayFlashIntensity = 0
+    decayFlashIntensity = 0,
+    accentStyle: 'DEFAULT' | 'JACKPOT' = 'DEFAULT'
   ): void {
     if (!this.ctx || !this.canvas) {
       return;
@@ -77,7 +78,8 @@ export class EditableGateTexture {
     const flashFlag = flashIntensity > 0.15 ? 1 : 0;
     const decayFlag = decayFlashIntensity > 0.15 ? 1 : 0;
     const widthBucket = Math.round(panelWidthMeters * 10);
-    const sig = `${operator}:${valKey}:${isLocked ? 1 : 0}:${progressBucket}:${flashFlag}:${decayFlag}:${widthBucket}`;
+    const isJackpotFlag = accentStyle === 'JACKPOT' ? 1 : 0;
+    const sig = `${operator}:${valKey}:${isLocked ? 1 : 0}:${progressBucket}:${flashFlag}:${decayFlag}:${widthBucket}:${isJackpotFlag}`;
     if (sig === this.lastSignature) {
       return;
     }
@@ -91,6 +93,7 @@ export class EditableGateTexture {
     // Orthographic world-proportioned virtual width so dynamic 20%..80% split panels never stretch text!
     const virtW = Math.max(190, h * (panelWidthMeters / 2.48));
     const isNeg = isNegativeGateState(operator, value, isLocked);
+    const isJackpot = !isNeg && accentStyle === 'JACKPOT';
     const nearFlip =
       isShootable &&
       isNeg &&
@@ -101,7 +104,7 @@ export class EditableGateTexture {
     ctx.scale(w / virtW, 1);
 
     // Hex-Grid Tactical Holo-Shield Field:
-    // Emerald-Teal (#18f2c8) positive polarity vs Crimson-Magenta (#ff245c) breach hazard polarity
+    // Emerald-Teal (#18f2c8) positive polarity vs Gold-Amber Jackpot (#ffd244) vs Crimson-Magenta (#ff245c) breach hazard polarity
     const grad = ctx.createLinearGradient(0, 6, 0, h - 6);
     if (isNeg) {
       grad.addColorStop(0.0, 'rgba(255, 36, 92, 0.22)');
@@ -109,6 +112,12 @@ export class EditableGateTexture {
       grad.addColorStop(0.65, 'rgba(184, 16, 62, 0.50)');
       grad.addColorStop(0.92, 'rgba(142, 10, 48, 0.68)');
       grad.addColorStop(1.0, 'rgba(255, 72, 118, 0.88)');
+    } else if (isJackpot) {
+      grad.addColorStop(0.0, 'rgba(255, 236, 120, 0.28)');
+      grad.addColorStop(0.24, 'rgba(255, 198, 56, 0.42)');
+      grad.addColorStop(0.66, 'rgba(230, 138, 22, 0.56)');
+      grad.addColorStop(0.92, 'rgba(192, 96, 12, 0.72)');
+      grad.addColorStop(1.0, 'rgba(255, 240, 140, 0.94)');
     } else {
       grad.addColorStop(0.0, 'rgba(24, 242, 200, 0.22)');
       grad.addColorStop(0.22, 'rgba(18, 208, 212, 0.34)');
@@ -120,7 +129,11 @@ export class EditableGateTexture {
     ctx.fillRect(3, 8, virtW - 6, h - 14);
 
     // Subtle tactical diagonal holo-grid scanlines
-    ctx.strokeStyle = isNeg ? 'rgba(255, 130, 160, 0.16)' : 'rgba(130, 255, 236, 0.16)';
+    ctx.strokeStyle = isNeg
+      ? 'rgba(255, 130, 160, 0.16)'
+      : isJackpot
+        ? 'rgba(255, 242, 168, 0.24)'
+        : 'rgba(130, 255, 236, 0.16)';
     ctx.lineWidth = 2;
     for (let gx = -h; gx < virtW + h; gx += 44) {
       ctx.beginPath();
@@ -129,7 +142,7 @@ export class EditableGateTexture {
       ctx.stroke();
     }
 
-    // Crisp top laser emitter bar (+ urgent golden top/bottom shimmer trim when 1 step from flipping red->green!)
+    // Crisp top laser emitter bar (+ urgent golden top/bottom shimmer trim when 1 step from flipping red->green or JACKPOT)
     if (nearFlip) {
       const topGold = ctx.createLinearGradient(0, 6, 0, 34);
       topGold.addColorStop(0.0, 'rgba(255, 228, 94, 0.92)');
@@ -150,13 +163,19 @@ export class EditableGateTexture {
       ctx.strokeStyle = 'rgba(255, 228, 94, 0.88)';
       ctx.lineWidth = 4;
       ctx.strokeRect(5, 8, virtW - 10, h - 14);
+    } else if (isJackpot) {
+      ctx.fillStyle = '#ffe86b';
+      ctx.fillRect(3, 6, virtW - 6, 5);
+      ctx.strokeStyle = 'rgba(255, 232, 110, 0.82)';
+      ctx.lineWidth = 3;
+      ctx.strokeRect(5, 8, virtW - 10, h - 14);
     } else {
       ctx.fillStyle = isNeg ? 'rgba(255, 128, 158, 0.92)' : 'rgba(138, 255, 236, 0.92)';
       ctx.fillRect(3, 6, virtW - 6, 4);
     }
 
     // Chamfered corner telemetry ticks
-    const tickCol = nearFlip ? '#ffe86b' : isNeg ? '#ff8ca8' : '#8cffeb';
+    const tickCol = nearFlip || isJackpot ? '#ffe86b' : isNeg ? '#ff8ca8' : '#8cffeb';
     ctx.fillStyle = tickCol;
     ctx.fillRect(6, 14, 18, 3);
     ctx.fillRect(virtW - 24, 14, 18, 3);
@@ -270,7 +289,11 @@ export class EditableGateTexture {
       ctx.lineWidth = 2;
       ctx.strokeRect(barX, barY, barW, barH);
     } else {
-      ctx.fillStyle = isNeg ? 'rgba(255, 128, 158, 0.92)' : 'rgba(138, 255, 236, 0.92)';
+      ctx.fillStyle = isNeg
+        ? 'rgba(255, 128, 158, 0.92)'
+        : isJackpot
+          ? 'rgba(255, 232, 107, 0.94)'
+          : 'rgba(138, 255, 236, 0.92)';
       ctx.fillRect(3, h - 11, virtW - 6, 6);
     }
 
@@ -286,13 +309,13 @@ export class EditableGateTexture {
       fontPx = Math.max(72, Math.floor(fontPx * (maxTextW / measuredW)));
       ctx.font = `900 ${fontPx}px "Segoe UI", Roboto, system-ui, sans-serif`;
     }
-    const textY = h * (isShootable ? 0.48 : 0.54);
+    const textY = h * (isShootable ? 0.48 : 0.50);
     ctx.lineJoin = 'miter';
     ctx.miterLimit = 3;
     ctx.lineWidth = Math.max(14, Math.round(fontPx * 0.145));
-    ctx.strokeStyle = '#070d16';
+    ctx.strokeStyle = isJackpot ? '#1a0d04' : '#070d16';
     ctx.strokeText(label, virtW / 2, textY);
-    ctx.fillStyle = '#f4fcff';
+    ctx.fillStyle = isJackpot ? '#fffce8' : '#f4fcff';
     ctx.fillText(label, virtW / 2, textY);
 
     ctx.restore();
@@ -439,3 +462,78 @@ export function createStaticWeaponBadgeTexture(
   _badgeTexCache.set(cacheKey, tex);
   return tex;
 }
+
+const _coinBadgeTexCache = new Map<string, THREE.CanvasTexture>();
+
+export function createStaticCoinBadgeTexture(
+  coins: number,
+  skinTheme: SkinThemeId = 'TACTICAL'
+): THREE.CanvasTexture {
+  const safeCoins = Math.max(1, Math.round(coins));
+  const cacheKey = `${skinTheme}:${safeCoins}`;
+  const cached = _coinBadgeTexCache.get(cacheKey);
+  if (cached) {
+    return cached;
+  }
+  if (typeof document === 'undefined') {
+    const tex = createHeadlessTexture();
+    _coinBadgeTexCache.set(cacheKey, tex);
+    return tex;
+  }
+
+  const canvas = document.createElement('canvas');
+  canvas.width = 336;
+  canvas.height = 96;
+  const ctx = canvas.getContext('2d');
+  if (!ctx) {
+    throw new Error('2D canvas context unavailable');
+  }
+
+  traceChamferRect(ctx, 8, 10, 320, 76, 16);
+  ctx.fillStyle = 'rgba(32, 20, 6, 0.95)';
+  ctx.fill();
+  ctx.lineWidth = 5;
+  ctx.strokeStyle = '#ffd84a';
+  ctx.stroke();
+
+  // Crisp golden octagonal bullion icon on left
+  const cx = 56;
+  const cy = 48;
+  const r = 21;
+  ctx.beginPath();
+  for (let i = 0; i < 8; i++) {
+    const ang = ((i * 2 + 1) * Math.PI) / 8;
+    const px = cx + Math.cos(ang) * r;
+    const py = cy + Math.sin(ang) * r;
+    if (i === 0) ctx.moveTo(px, py);
+    else ctx.lineTo(px, py);
+  }
+  ctx.closePath();
+  ctx.fillStyle = '#ffd238';
+  ctx.fill();
+  ctx.lineWidth = 3.5;
+  ctx.strokeStyle = '#180d02';
+  ctx.stroke();
+
+  ctx.beginPath();
+  ctx.arc(cx, cy, 8.5, 0, Math.PI * 2);
+  ctx.fillStyle = skinTheme === 'UNICORN' ? '#ff72cf' : '#28f8dc';
+  ctx.fill();
+
+  const label = `+${formatCoinAmount(safeCoins)}`;
+  const fontSize = label.length >= 6 ? 34 : 40;
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  ctx.font = `900 ${fontSize}px "Segoe UI", Roboto, system-ui, sans-serif`;
+  ctx.lineWidth = 7;
+  ctx.strokeStyle = '#160a02';
+  ctx.strokeText(label, 198, 50);
+  ctx.fillStyle = '#ffe97d';
+  ctx.fillText(label, 198, 50);
+
+  const tex = new THREE.CanvasTexture(canvas);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  _coinBadgeTexCache.set(cacheKey, tex);
+  return tex;
+}
+

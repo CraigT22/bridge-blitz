@@ -227,3 +227,17 @@ export function clampBulletSpawnX(
   }
   return rawMuzzleX;
 }
+
+export const SPLIT_QUEUE_VISIBLE_SLOTS = 9;
+export const SPLIT_QUEUE_FRONT_OFFSET_Z = 8.8;
+
+/**
+ * Progressive conveyor bay depth (meters ahead of sectorBaseZ) for continuous slot index `effSlot`.
+ * Starts at 8.8m (unchanged front target) with gently growing gaps (11.1m -> 15.3m) so every
+ * upcoming bay through slot 8 (114.4m) separates cleanly in perspective without label overlap.
+ */
+export function evalSplitQueueOffsetZ(effSlot: number): number {
+  const u = Math.max(0, effSlot);
+  return SPLIT_QUEUE_FRONT_OFFSET_Z + u * 10.8 + u * u * 0.30;
+}
+

@@ -6,9 +6,11 @@ import {
   clampSquadCenterX,
   computeSquadOuterRadius,
   EARLY_RANK_SPACING_X,
+  evalSplitQueueOffsetZ,
   getEliteFormationOffset,
   SOLDIER_VISUAL_OVERHANG_LIMIT_X,
   SPLIT_DIVIDER_X,
+  SPLIT_QUEUE_VISIBLE_SLOTS,
   SQUAD_CENTER_BOUNDARY_X,
 } from '../src/math/formationMath';
 
@@ -91,5 +93,21 @@ describe('formationMath', () => {
     const leftPowerUpWidth = BRIDGE_PLAYABLE_HALF_WIDTH + SPLIT_DIVIDER_X;
     const rightEnemyWidth = BRIDGE_PLAYABLE_HALF_WIDTH - SPLIT_DIVIDER_X;
     expect(leftPowerUpWidth / rightEnemyWidth).toBeCloseTo(0.75, 2);
+  });
+
+  it('spaces 9 Split Causeway conveyor bays with strictly expanding gaps spanning the full 108m corridor', () => {
+    expect(SPLIT_QUEUE_VISIBLE_SLOTS).toBe(9);
+    expect(evalSplitQueueOffsetZ(0)).toBeCloseTo(8.8, 5);
+
+    let prevGap = 0;
+    for (let i = 0; i < SPLIT_QUEUE_VISIBLE_SLOTS - 1; i++) {
+      const gap = evalSplitQueueOffsetZ(i + 1) - evalSplitQueueOffsetZ(i);
+      expect(gap).toBeGreaterThan(prevGap);
+      prevGap = gap;
+    }
+
+    const tailOffset = evalSplitQueueOffsetZ(SPLIT_QUEUE_VISIBLE_SLOTS - 1);
+    expect(tailOffset).toBeGreaterThanOrEqual(110);
+    expect(tailOffset).toBeLessThanOrEqual(118);
   });
 });
