@@ -60,7 +60,7 @@ describe('progressionMath', () => {
     expect(normal.enableWaveHeavies).toBe(false);
     expect(normal.enableWaveChargers).toBe(false);
     expect(normal.enableBruteAmbush).toBe(false);
-    expect(normal.midBruteCount).toBe(1);
+    expect(normal.midBruteCount).toBe(2);
 
     expect(hard.enableWaveShooters).toBe(true);
     expect(hard.enableWaveHeavies).toBe(true);
@@ -133,7 +133,7 @@ describe('progressionMath', () => {
     );
   });
 
-  it('maintains strictly monotonic Siege Goliath HP, Boss HP, v8.5 Normal swarm transforms, and Hard/Nightmare escalation across all 10 Campaign sectors', async () => {
+  it('maintains strictly monotonic Siege Goliath HP, Boss HP, v8.7 Normal arcade transforms, and Hard/Nightmare escalation across all 10 Campaign sectors', async () => {
     const { applyDifficultyToStage, CAMPAIGN_STAGES } = await import('../src/core/StageData');
     expect(CAMPAIGN_STAGES).toHaveLength(10);
     expect(CAMPAIGN_STAGES[0].boss.maxHp).toBe(18000);
@@ -150,44 +150,56 @@ describe('progressionMath', () => {
       expect(curr.midBrute!.maxHp).toBeGreaterThan(prev.midBrute!.maxHp);
     }
 
-    // applyDifficultyToStage produces Normal swarm mode, Hard tactical tier, and Nightmare gauntlet without mutating base stages
+    // applyDifficultyToStage produces Normal v8.7 arcade mode, Hard tactical tier, and Nightmare gauntlet without mutating base stages
     const baseS1 = CAMPAIGN_STAGES[0];
     const normS1 = applyDifficultyToStage(baseS1, 'NORMAL');
     const hardS1 = applyDifficultyToStage(baseS1, 'HARD');
     const nmS1 = applyDifficultyToStage(baseS1, 'NIGHTMARE');
     expect(baseS1.boss.maxHp).toBe(18000);
 
-    // Normal: softer Boss/Brute/enemies, 1 mid-bridge Brute, 0 shooters/heavies/chargers, 3-act 12-wave climax & Risk/Reward gates
+    // Normal v8.7: zero gate decay, Twin Giant Brutes side-by-side at ~48%, 3-lane gate rows, opening -8 surge gate, X0.10 rescue gate, 0 shooters/heavies/chargers
     const normal = getDifficultyProfile('NORMAL');
     const hard = getDifficultyProfile('HARD');
     const nightmare = getDifficultyProfile('NIGHTMARE');
-    expect(normal.gateDecayGraceSec).toBeCloseTo(0.85, 2);
+    expect(normal.gateDecayGraceSec).toBe(Infinity);
     expect(normal.lethalBarricadeCrash).toBe(false);
     expect(hard.lethalBarricadeCrash).toBe(true);
     expect(nightmare.lethalBarricadeCrash).toBe(true);
     expect(normS1.boss.maxHp).toBe(Math.round(18000 * 0.80));
-    expect(normS1.trackLength).toBeLessThan(baseS1.trackLength);
-    expect(normS1.trackLength).toBeGreaterThanOrEqual(1160);
-    expect(normS1.enemyWaves).toHaveLength(12);
-    expect(normS1.midBrutes).toHaveLength(1);
+    expect(normS1.trackLength).toBe(540);
+    expect(normS1.enemyWaves).toHaveLength(6);
+    expect(normS1.midBrutes).toHaveLength(2);
+    expect(normS1.midBrutes![0].initialX).toBeLessThan(0);
+    expect(normS1.midBrutes![1].initialX).toBeGreaterThan(0);
+    expect(normS1.midBrutes![0].z).toBe(normS1.midBrutes![1].z);
     const bruteRatio = Math.abs(normS1.midBrutes![0].z) / normS1.trackLength;
     expect(bruteRatio).toBeGreaterThan(0.45);
-    expect(bruteRatio).toBeLessThan(0.60);
-    expect(normS1.gatePairs).toHaveLength(9);
+    expect(bruteRatio).toBeLessThan(0.55);
+    expect(normS1.gatePairs).toHaveLength(5);
+    expect(normS1.gatePairs[0].full?.operator).toBe('ADD');
+    expect(normS1.gatePairs[0].full?.initialValue).toBe(-8);
+    expect(normS1.gatePairs.some((gp) => Boolean(gp.center))).toBe(true);
+    expect(
+      normS1.gatePairs.some(
+        (gp) => gp.full?.operator === 'MUL' && Math.abs(gp.full.initialValue - 0.1) < 0.01
+      )
+    ).toBe(true);
     expect(
       normS1.gatePairs.every(
         (gp) =>
           (gp.left?.operator !== 'DIV') &&
+          (gp.center?.operator !== 'DIV') &&
           (gp.right?.operator !== 'DIV') &&
           !(gp.left?.isLocked && gp.left.initialValue < 0) &&
+          !(gp.center?.isLocked && gp.center.initialValue < 0) &&
           !(gp.right?.isLocked && gp.right.initialValue < 0)
       )
     ).toBe(true);
     expect(normS1.enemyWaves.every((w) => (w.shooterCount ?? 0) === 0)).toBe(true);
     expect(normS1.enemyWaves.every((w) => (w.heavyCount ?? 0) === 0)).toBe(true);
     expect(normS1.enemyWaves.every((w) => (w.chargerCount ?? 0) === 0)).toBe(true);
-    expect(normS1.enemyWaves[0].count).toBeLessThanOrEqual(28); // sparse opener
-    expect(normS1.enemyWaves[normS1.enemyWaves.length - 1].count).toBeGreaterThanOrEqual(215);
+    expect(normS1.enemyWaves[0].count).toBeLessThanOrEqual(24); // sparse opener
+    expect(normS1.enemyWaves[normS1.enemyWaves.length - 1].count).toBeGreaterThanOrEqual(216);
     expect(normS1.enemyWaves[normS1.enemyWaves.length - 1].count).toBeLessThanOrEqual(224);
     expect(normS1.enemyWaves.some((w) => (w.explosiveBarrels ?? 0) >= 1)).toBe(true);
     expect(normS1.enemyWaves.some((w) => (w.goldenRunners ?? 0) >= 1)).toBe(true);

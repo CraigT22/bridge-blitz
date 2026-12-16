@@ -1043,7 +1043,7 @@ export class HudController {
 
     this.screenFeedbackVignetteEl.classList.toggle('is-fever', effectiveFever);
 
-    if (cleanStreak < 5) {
+    if (cleanStreak < 10) {
       this.comboBadgeEl.classList.add('is-hidden');
       this.comboBadgeEl.classList.remove('is-fever', 'is-pop');
       return;

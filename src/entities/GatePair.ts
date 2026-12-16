@@ -75,6 +75,7 @@ export class GatePairSlot {
   public active = false;
   public triggered = false;
   public isFullSpan = false;
+  public isTripleSpan = false;
   public currentSplitX = 0;
   public targetSplitX = 0;
   public lastStepDecayTicks = 0;
@@ -84,10 +85,15 @@ export class GatePairSlot {
 
   private appliedSplitX = Number.NaN;
   private readonly centerPostGroup = new THREE.Group();
+  private readonly innerLeftPostGroup = new THREE.Group();
+  private readonly innerRightPostGroup = new THREE.Group();
   private readonly leftPylonMat: THREE.MeshStandardMaterial;
   private readonly centerPylonMat: THREE.MeshStandardMaterial;
+  private readonly innerLeftPylonMat: THREE.MeshStandardMaterial;
+  private readonly innerRightPylonMat: THREE.MeshStandardMaterial;
   private readonly rightPylonMat: THREE.MeshStandardMaterial;
   private readonly leftSlot: SingleGateSlot;
+  private readonly centerSlot: SingleGateSlot;
   private readonly rightSlot: SingleGateSlot;
   private readonly fullSlot: SingleGateSlot;
 
@@ -101,6 +107,8 @@ export class GatePairSlot {
       });
     this.leftPylonMat = makePylonMat();
     this.centerPylonMat = makePylonMat();
+    this.innerLeftPylonMat = makePylonMat();
+    this.innerRightPylonMat = makePylonMat();
     this.rightPylonMat = makePylonMat();
 
     const outlineMat = new THREE.MeshBasicMaterial({
@@ -122,36 +130,40 @@ export class GatePairSlot {
     gantryShadow.position.set(0, 0.018, 0.06);
     this.root.add(gantryShadow);
 
-    // Faceted 6-sided Hexagonal Holo-Pylons & Octahedron Emitter Finials!
-    const pylonDefs: ReadonlyArray<readonly [number, THREE.MeshStandardMaterial]> = [
-      [-6.08, this.leftPylonMat],
-      [0, this.centerPylonMat],
-      [6.08, this.rightPylonMat],
-    ];
-    for (const [px, pMat] of pylonDefs) {
-      const holder = px === 0 ? this.centerPostGroup : this.root;
-      const localX = px === 0 ? 0 : px;
-      const post = new THREE.Mesh(
-        new THREE.CylinderGeometry(0.15, 0.20, 3.12, 6),
-        pMat
-      );
+    const postGeo = new THREE.CylinderGeometry(0.15, 0.20, 3.12, 6);
+    const postOutlineGeo = new THREE.CylinderGeometry(0.20, 0.25, 3.18, 6);
+    const capGeo = new THREE.OctahedronGeometry(0.22, 0);
+    const capOutlineGeo = new THREE.OctahedronGeometry(0.27, 0);
+
+    const addPylon = (holder: THREE.Group, localX: number, pMat: THREE.MeshStandardMaterial) => {
+      const post = new THREE.Mesh(postGeo, pMat);
       post.position.set(localX, 1.56, 0);
-      const postOutline = new THREE.Mesh(
-        new THREE.CylinderGeometry(0.20, 0.25, 3.18, 6),
-        outlineMat
-      );
+      const postOutline = new THREE.Mesh(postOutlineGeo, outlineMat);
       postOutline.position.set(localX, 1.56, 0);
-      const cap = new THREE.Mesh(new THREE.OctahedronGeometry(0.22, 0), pMat);
+      const cap = new THREE.Mesh(capGeo, pMat);
       cap.position.set(localX, 3.18, 0);
-      const capOutline = new THREE.Mesh(new THREE.OctahedronGeometry(0.27, 0), outlineMat);
+      const capOutline = new THREE.Mesh(capOutlineGeo, outlineMat);
       capOutline.position.set(localX, 3.18, 0);
       holder.add(post, postOutline, cap, capOutline);
-    }
-    this.root.add(this.centerPostGroup);
+    };
 
-    this.leftSlot = this.createGateSlot(pairIndex * 3 + 100, 'LEFT', -2.47, SPLIT_WIDTH, SPLIT_SPAN_MIN_X, -CENTER_POST_GAP, false);
-    this.rightSlot = this.createGateSlot(pairIndex * 3 + 101, 'RIGHT', 2.47, SPLIT_WIDTH, CENTER_POST_GAP, SPLIT_SPAN_MAX_X, false);
-    this.fullSlot = this.createGateSlot(pairIndex * 3 + 102, 'LEFT', 0, FULL_WIDTH, SPLIT_SPAN_MIN_X, SPLIT_SPAN_MAX_X, true);
+    // Faceted 6-sided Hexagonal Holo-Pylons & Octahedron Emitter Finials!
+    addPylon(this.root, -6.08, this.leftPylonMat);
+    addPylon(this.centerPostGroup, 0, this.centerPylonMat);
+    addPylon(this.innerLeftPostGroup, 0, this.innerLeftPylonMat);
+    addPylon(this.innerRightPostGroup, 0, this.innerRightPylonMat);
+    addPylon(this.root, 6.08, this.rightPylonMat);
+
+    this.innerLeftPostGroup.position.x = -2.01;
+    this.innerRightPostGroup.position.x = 2.01;
+    this.innerLeftPostGroup.visible = false;
+    this.innerRightPostGroup.visible = false;
+    this.root.add(this.centerPostGroup, this.innerLeftPostGroup, this.innerRightPostGroup);
+
+    this.leftSlot = this.createGateSlot(pairIndex * 4 + 100, 'LEFT', -2.47, SPLIT_WIDTH, SPLIT_SPAN_MIN_X, -CENTER_POST_GAP, false);
+    this.centerSlot = this.createGateSlot(pairIndex * 4 + 101, 'CENTER', 0, 3.94, -1.97, 1.97, false);
+    this.rightSlot = this.createGateSlot(pairIndex * 4 + 102, 'RIGHT', 2.47, SPLIT_WIDTH, CENTER_POST_GAP, SPLIT_SPAN_MAX_X, false);
+    this.fullSlot = this.createGateSlot(pairIndex * 4 + 103, 'LEFT', 0, FULL_WIDTH, SPLIT_SPAN_MIN_X, SPLIT_SPAN_MAX_X, true);
 
     this.root.visible = false;
   }
@@ -230,7 +242,7 @@ export class GatePairSlot {
   }
 
   private recomputeTargetSplitX(): void {
-    if (this.isFullSpan || !this.leftSlot.active || !this.rightSlot.active) {
+    if (this.isFullSpan || this.isTripleSpan || !this.leftSlot.active || !this.rightSlot.active) {
       this.targetSplitX = 0;
       return;
     }
@@ -280,6 +292,20 @@ export class GatePairSlot {
     const rightNeg = this.rightSlot.active
       ? isNegativeGateState(this.rightSlot.operator, this.rightSlot.value, this.rightSlot.isLocked)
       : false;
+    if (this.isTripleSpan) {
+      const centerNeg = this.centerSlot.active
+        ? isNegativeGateState(
+            this.centerSlot.operator,
+            this.centerSlot.value,
+            this.centerSlot.isLocked
+          )
+        : false;
+      this.applyPylonPolarity(this.leftPylonMat, leftNeg);
+      this.applyPylonPolarity(this.innerLeftPylonMat, leftNeg && centerNeg ? true : !leftNeg ? false : centerNeg);
+      this.applyPylonPolarity(this.innerRightPylonMat, centerNeg && rightNeg ? true : !rightNeg ? false : centerNeg);
+      this.applyPylonPolarity(this.rightPylonMat, rightNeg);
+      return;
+    }
     this.applyPylonPolarity(this.leftPylonMat, leftNeg);
     this.applyPylonPolarity(this.rightPylonMat, rightNeg);
     this.applyPylonPolarity(this.centerPylonMat, leftNeg && rightNeg ? true : rightNeg);
@@ -294,19 +320,44 @@ export class GatePairSlot {
 
     if (def.full) {
       this.isFullSpan = true;
+      this.isTripleSpan = false;
       this.centerPostGroup.visible = false;
+      this.innerLeftPostGroup.visible = false;
+      this.innerRightPostGroup.visible = false;
       this.currentSplitX = 0;
       this.targetSplitX = 0;
       this.appliedSplitX = 0;
       this.applySlotGeometry(this.fullSlot, -FULL_WIDTH * 0.5, FULL_WIDTH * 0.5);
       this.configureSlot(this.leftSlot, null);
+      this.configureSlot(this.centerSlot, null);
       this.configureSlot(this.rightSlot, null);
       this.configureSlot(this.fullSlot, def.full);
       this.syncPylonColors();
+    } else if (def.center) {
+      this.isFullSpan = false;
+      this.isTripleSpan = true;
+      this.centerPostGroup.visible = false;
+      this.innerLeftPostGroup.visible = true;
+      this.innerRightPostGroup.visible = true;
+      this.currentSplitX = 0;
+      this.targetSplitX = 0;
+      this.appliedSplitX = 0;
+      this.applySlotGeometry(this.leftSlot, SPLIT_SPAN_MIN_X, -2.01 - CENTER_POST_GAP);
+      this.applySlotGeometry(this.centerSlot, -2.01 + CENTER_POST_GAP, 2.01 - CENTER_POST_GAP);
+      this.applySlotGeometry(this.rightSlot, 2.01 + CENTER_POST_GAP, SPLIT_SPAN_MAX_X);
+      this.configureSlot(this.fullSlot, null);
+      this.configureSlot(this.leftSlot, def.left);
+      this.configureSlot(this.centerSlot, def.center);
+      this.configureSlot(this.rightSlot, def.right);
+      this.syncPylonColors();
     } else {
       this.isFullSpan = false;
+      this.isTripleSpan = false;
       this.centerPostGroup.visible = true;
+      this.innerLeftPostGroup.visible = false;
+      this.innerRightPostGroup.visible = false;
       this.configureSlot(this.fullSlot, null);
+      this.configureSlot(this.centerSlot, null);
       this.configureSlot(this.leftSlot, def.left);
       this.configureSlot(this.rightSlot, def.right);
       this.syncPylonColors();
@@ -380,6 +431,7 @@ export class GatePairSlot {
   public getDebugValues(): {
     z: number;
     left: number | null;
+    center: number | null;
     right: number | null;
     full: number | null;
     leftInit: number | null;
@@ -387,10 +439,12 @@ export class GatePairSlot {
     fullInit: number | null;
     leftLocked: boolean;
     rightLocked: boolean;
+    isTripleSpan: boolean;
   } {
     return {
       z: this.z,
       left: this.leftSlot.active ? this.leftSlot.value : null,
+      center: this.centerSlot.active ? this.centerSlot.value : null,
       right: this.rightSlot.active ? this.rightSlot.value : null,
       full: this.fullSlot.active ? this.fullSlot.value : null,
       leftInit: this.leftSlot.active ? this.leftSlot.initialValue : null,
@@ -398,6 +452,7 @@ export class GatePairSlot {
       fullInit: this.fullSlot.active ? this.fullSlot.initialValue : null,
       leftLocked: this.leftSlot.active && this.leftSlot.isLocked,
       rightLocked: this.rightSlot.active && this.rightSlot.isLocked,
+      isTripleSpan: this.isTripleSpan,
     };
   }
 
@@ -420,7 +475,7 @@ export class GatePairSlot {
         return;
       }
     }
-    if (!this.isFullSpan) {
+    if (!this.isFullSpan && !this.isTripleSpan) {
       const blend = 1 - Math.exp(-18 * dt);
       this.currentSplitX += (this.targetSplitX - this.currentSplitX) * blend;
       if (Math.abs(this.targetSplitX - this.currentSplitX) < 0.002) {
@@ -431,6 +486,7 @@ export class GatePairSlot {
       }
     }
     this.tickSide(this.leftSlot, dt, decayGraceSeconds);
+    this.tickSide(this.centerSlot, dt, decayGraceSeconds);
     this.tickSide(this.rightSlot, dt, decayGraceSeconds);
     this.tickSide(this.fullSlot, dt, decayGraceSeconds);
   }
@@ -538,6 +594,18 @@ export class GatePairSlot {
       if (bx >= this.fullSlot.minX && bx <= this.fullSlot.maxX) {
         targetSlot = this.fullSlot;
       }
+    } else if (this.isTripleSpan) {
+      if (bx >= this.leftSlot.minX && bx <= this.leftSlot.maxX && this.leftSlot.active) {
+        targetSlot = this.leftSlot;
+      } else if (
+        bx >= this.centerSlot.minX &&
+        bx <= this.centerSlot.maxX &&
+        this.centerSlot.active
+      ) {
+        targetSlot = this.centerSlot;
+      } else if (bx >= this.rightSlot.minX && bx <= this.rightSlot.maxX && this.rightSlot.active) {
+        targetSlot = this.rightSlot;
+      }
     } else if (bx >= this.leftSlot.minX && bx <= this.leftSlot.maxX && this.leftSlot.active) {
       targetSlot = this.leftSlot;
     } else if (bx >= this.rightSlot.minX && bx <= this.rightSlot.maxX && this.rightSlot.active) {
@@ -576,7 +644,7 @@ export class GatePairSlot {
       targetSlot.flashCooldown = 0.14;
     }
     this.syncPylonColors();
-    if (!this.isFullSpan && res.deltaIncrements > 0) {
+    if (!this.isFullSpan && !this.isTripleSpan && res.deltaIncrements > 0) {
       this.recomputeTargetSplitX();
     }
     targetSlot.labelTex.redrawIfDirty(
@@ -618,6 +686,16 @@ export class GatePairSlot {
     let chosen: SingleGateSlot | null = null;
     if (this.isFullSpan && this.fullSlot.active) {
       chosen = this.fullSlot;
+    } else if (this.isTripleSpan) {
+      if (squadX < -2.01 && this.leftSlot.active) {
+        chosen = this.leftSlot;
+      } else if (squadX > 2.01 && this.rightSlot.active) {
+        chosen = this.rightSlot;
+      } else if (this.centerSlot.active) {
+        chosen = this.centerSlot;
+      } else {
+        chosen = this.leftSlot.active ? this.leftSlot : this.rightSlot;
+      }
     } else {
       const chooseLeft =
         (squadX < this.currentSplitX && this.leftSlot.active) || !this.rightSlot.active;

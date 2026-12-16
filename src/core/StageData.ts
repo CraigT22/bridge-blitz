@@ -846,12 +846,363 @@ export function applyDifficultyToStage(
     ),
   });
 
-  // 3-Act Standard Bridge pacing on Normal (~1,181m, ~2 min, 12 waves, 1 Brute centered at ~52.4%)
-  const actSpan = isStandardMarathon
-    ? Math.max(380, Math.round((stage.trackLength - 38) / 4))
-    : Math.max(380, stage.trackLength);
-  const effectiveTrackLength = isStandardMarathon ? actSpan * 3 + 38 : stage.trackLength;
-  const actCutoffZ = isStandardMarathon ? -(actSpan * 3 - 2) : -Infinity;
+  if (isStandardMarathon) {
+    const sNum = stage.stageNumber;
+    const trackLen = 540 + (sNum - 1) * 16;
+    const zScale = trackLen / 540;
+    const zAt = (meters: number): number => -Math.round(meters * zScale);
+    const stageMul = Math.max(1, 1 + (sNum - 1) * 0.14);
+    const gateScale = Math.max(1, 1 + (sNum - 1) * 0.12);
+    const baseEnemyHp = Math.max(5, Math.round((stage.enemyWaves[0]?.hpPerEnemy ?? 11) * prof.enemyHpMult));
+    const baseEnemySpeed = Number(((stage.enemyWaves[0]?.speed ?? 3.1) * prof.enemySpeedMult).toFixed(2));
+    const baseCoin = stage.enemyWaves[0]?.coinPerKill ?? 3;
+    const baseBrute =
+      stage.midBrute ??
+      stage.midBrutes?.[Math.floor((stage.midBrutes.length || 1) / 2)] ??
+      stage.midBrutes?.[0];
+    const bruteHpEach = baseBrute
+      ? Math.max(500, Math.round(baseBrute.maxHp * 0.44))
+      : Math.round(4900 * stageMul);
+    const bruteSpeed = baseBrute
+      ? Number((baseBrute.speed * prof.enemySpeedMult).toFixed(2))
+      : 2.3;
+    const bruteClubDmg = baseBrute
+      ? Math.max(6, Math.min(18, Math.round(baseBrute.clubDamage * 0.78)))
+      : 8;
+    const bruteCoinsEach = baseBrute ? Math.round(baseBrute.coinReward * 0.65) : 180;
+    const bruteZ = zAt(262); // ~48.5% checkpoint — Twin Giant Brutes side-by-side!
+    const twinBrutes: MidBridgeBruteDefinition[] = [
+      {
+        z: bruteZ,
+        name: baseBrute?.name ?? 'Siege Goliath',
+        maxHp: bruteHpEach,
+        speed: bruteSpeed,
+        clubDamage: bruteClubDmg,
+        coinReward: bruteCoinsEach,
+        initialX: -2.25,
+        startAttackDelay: 0.35,
+      },
+      {
+        z: bruteZ,
+        name: baseBrute?.name ?? 'Siege Goliath',
+        maxHp: bruteHpEach,
+        speed: bruteSpeed,
+        clubDamage: bruteClubDmg,
+        coinReward: bruteCoinsEach,
+        initialX: 2.25,
+        startAttackDelay: 1.15,
+      },
+    ];
+
+    const lateWallWeapon: WeaponTierId = sNum >= 3 ? 5 : 4;
+    const normalGates: GatePairDefinition[] = [
+      // Beat 1 (~00:00-00:05): Unobstructed opening full-span -8 surge gate (zero decay -> rockets to +12..+22!)
+      {
+        z: zAt(38),
+        left: null,
+        right: null,
+        full: {
+          operator: 'ADD',
+          initialValue: -8,
+          damagePerIncrement: Math.max(1.2, Number((1.25 * gateScale).toFixed(2))),
+          isLocked: false,
+        },
+      },
+      // Beat 4 (~00:17): 3-Lane Arcade Gate Row (+1 | -18 | -12)
+      {
+        z: zAt(188),
+        left: {
+          operator: 'ADD',
+          initialValue: 1,
+          damagePerIncrement: Math.max(6.5, Number((8.5 * gateScale).toFixed(2))),
+          isLocked: false,
+        },
+        center: {
+          operator: 'ADD',
+          initialValue: -18,
+          damagePerIncrement: Math.max(5.0, Number((6.2 * gateScale).toFixed(2))),
+          isLocked: false,
+        },
+        right: {
+          operator: 'ADD',
+          initialValue: -12,
+          damagePerIncrement: Math.max(5.0, Number((6.2 * gateScale).toFixed(2))),
+          isLocked: false,
+        },
+      },
+      // Beat 7 (~00:48): Full-span dramatic red X0.10 rescue multiplier gate waiting right behind Twin Brutes!
+      {
+        z: zAt(302),
+        left: null,
+        right: null,
+        full: {
+          operator: 'MUL',
+          initialValue: 0.1,
+          damagePerIncrement: Math.max(16.0, Number((20.0 * gateScale).toFixed(2))),
+          isLocked: false,
+        },
+      },
+      // Beat 9 (~01:02): Risk/Reward Blue vs Shootable Multiplier Split Gate
+      {
+        z: zAt(396),
+        left: {
+          operator: 'ADD',
+          initialValue: 5,
+          damagePerIncrement: 10,
+          isLocked: true,
+        },
+        right: {
+          operator: 'MUL',
+          initialValue: 0.55,
+          damagePerIncrement: Math.max(14.0, Number((18.0 * gateScale).toFixed(2))),
+          isLocked: false,
+        },
+      },
+      // Beat 10 (~01:09): Final 3-Lane Gate Row (+3 locked | -14 | +2)
+      {
+        z: zAt(462),
+        left: {
+          operator: 'ADD',
+          initialValue: 3,
+          damagePerIncrement: 10,
+          isLocked: true,
+        },
+        center: {
+          operator: 'ADD',
+          initialValue: -14,
+          damagePerIncrement: Math.max(7.5, Number((9.0 * gateScale).toFixed(2))),
+          isLocked: false,
+        },
+        right: {
+          operator: 'ADD',
+          initialValue: 2,
+          damagePerIncrement: Math.max(9.0, Number((11.0 * gateScale).toFixed(2))),
+          isLocked: false,
+        },
+      },
+    ];
+
+    const normalTires: TireStackDefinition[] = [
+      // Beat 3: 3-lane barricade wall with center golden Weapon Tier 2 pickup
+      ...tireWall3(
+        zAt(102),
+        Math.round(92 * stageMul),
+        Math.round(58 * stageMul),
+        Math.round(92 * stageMul),
+        'CENTER',
+        2,
+        Math.round(90 * stageMul)
+      ),
+      // Beat 9: Late 3-lane barricade wall with center Weapon Tier 4/5 pickup
+      ...tireWall3(
+        zAt(416),
+        Math.round(230 * stageMul),
+        Math.round(165 * stageMul),
+        Math.round(230 * stageMul),
+        'CENTER',
+        lateWallWeapon,
+        Math.round(150 * stageMul)
+      ),
+    ];
+
+    const normalDrums: SupplyDrumDefinition[] = [
+      // Beat 2: Soft center recruit barrel right behind opening scout horde
+      {
+        z: zAt(76),
+        lane: 'CENTER',
+        hp: Math.max(12, Math.round(18 * stageMul)),
+        rewardType: 'RECRUIT',
+        rewardValue: 2,
+        rollSpeed: 2.35,
+        isHazard: false,
+      },
+      // Beat 4: 3-lane weapon-topped rolling barrels ahead of Wave 2
+      ...drumV3(
+        zAt(132),
+        Math.round(62 * stageMul),
+        Math.round(46 * stageMul),
+        Math.round(68 * stageMul),
+        { type: 'COINS', val: Math.round(65 * stageMul) },
+        { type: 'RECRUIT', val: 2 },
+        { type: 'WEAPON', val: 3 },
+        3.15
+      ),
+      // Beat 5: 2-lane barrels ahead of Twin Brutes
+      ...rollingShieldPair(
+        zAt(232),
+        'LEFT',
+        'RIGHT',
+        Math.round(96 * stageMul),
+        Math.round(86 * stageMul),
+        { type: 'COINS', val: Math.round(40 * stageMul), isHazard: true },
+        { type: 'COINS', val: Math.round(95 * stageMul) },
+        3.45
+      ),
+      // Beat 8: 3 Giant Rolling Barrels plowing straight through colossal Wave 4 horde!
+      ...drumV3(
+        zAt(354),
+        Math.round(118 * stageMul),
+        Math.round(96 * stageMul),
+        Math.round(126 * stageMul),
+        { type: 'COINS', val: Math.round(115 * stageMul) },
+        { type: 'WEAPON', val: 4 },
+        { type: 'COINS', val: Math.round(50 * stageMul), isHazard: true },
+        4.0
+      ),
+      // Beat 10a: Pre-climax 3-lane barrels with Tier 5 Plasma weapon
+      ...drumV3(
+        zAt(472),
+        Math.round(135 * stageMul),
+        Math.round(115 * stageMul),
+        Math.round(145 * stageMul),
+        { type: 'COINS', val: Math.round(130 * stageMul) },
+        { type: 'WEAPON', val: 5 },
+        { type: 'COINS', val: Math.round(55 * stageMul), isHazard: true },
+        3.65
+      ),
+      // Beat 10b: 3 Finale Giant Rolling Barrels plowing straight through Climax Wave 6!
+      ...drumV3(
+        zAt(506),
+        Math.round(148 * stageMul),
+        Math.round(128 * stageMul),
+        Math.round(148 * stageMul),
+        { type: 'COINS', val: Math.round(145 * stageMul) },
+        { type: 'RECRUIT', val: 3 },
+        { type: 'COINS', val: Math.round(60 * stageMul), isHazard: true },
+        4.2
+      ),
+    ];
+
+    const climaxCount = Math.min(224, 218 + Math.min(6, sNum - 1));
+    const normalWaves: EnemyWaveDefinition[] = [
+      // Wave 1: Crisp opening scout pack right after the -8 surge gate
+      {
+        z: zAt(62),
+        lane: 'CENTER',
+        formation: 'WEDGE_BLITZ',
+        count: 18,
+        hpPerEnemy: Math.max(5, Math.round(baseEnemyHp * 0.85)),
+        heavyCount: 0,
+        vanguardRatio: 0.45,
+        speed: Number((baseEnemySpeed * 0.96).toFixed(2)),
+        coinPerKill: baseCoin,
+        shooterCount: 0,
+        chargerCount: 0,
+        maxDepthMeters: 16,
+        explosiveBarrels: 0,
+        goldenRunners: 0,
+      },
+      // Wave 2: Brisk vanguard push ahead of the 3-lane gate row
+      {
+        z: zAt(156),
+        lane: 'CENTER',
+        formation: 'WEDGE_BLITZ',
+        count: 48,
+        hpPerEnemy: Math.max(6, Math.round(baseEnemyHp * 1.05)),
+        heavyCount: 0,
+        vanguardRatio: 0.42,
+        speed: baseEnemySpeed,
+        coinPerKill: baseCoin,
+        shooterCount: 0,
+        chargerCount: 0,
+        maxDepthMeters: 22,
+        explosiveBarrels: 1,
+        goldenRunners: 1,
+      },
+      // Wave 3: Phalanx vanguard right before Twin Giant Brute Duel
+      {
+        z: zAt(218),
+        lane: 'CENTER',
+        formation: 'SHIELD_PHALANX',
+        count: 68,
+        hpPerEnemy: Math.max(7, Math.round(baseEnemyHp * 1.18)),
+        heavyCount: 0,
+        vanguardRatio: 0.36,
+        speed: Number((baseEnemySpeed * 1.03).toFixed(2)),
+        coinPerKill: baseCoin + 1,
+        shooterCount: 0,
+        chargerCount: 0,
+        maxDepthMeters: 24,
+        explosiveBarrels: 1,
+        goldenRunners: 1,
+      },
+      // Wave 4: Colossal post-X0.10 tidal horde with 3 rolling barrels plowing straight through!
+      {
+        z: zAt(336),
+        lane: 'CENTER',
+        formation: 'HORDE_TIDAL_WAVE',
+        count: 144,
+        hpPerEnemy: Math.max(8, Math.round(baseEnemyHp * 1.32)),
+        heavyCount: 0,
+        vanguardRatio: 0.32,
+        speed: Number((baseEnemySpeed * 1.06).toFixed(2)),
+        coinPerKill: baseCoin + 1,
+        shooterCount: 0,
+        chargerCount: 0,
+        maxDepthMeters: 30,
+        explosiveBarrels: 2,
+        goldenRunners: 1,
+      },
+      // Wave 5: Pincer flank wave behind Barricade Wall #2
+      {
+        z: zAt(436),
+        lane: 'CENTER',
+        formation: 'PINCER_FLANK',
+        count: 96,
+        hpPerEnemy: Math.max(9, Math.round(baseEnemyHp * 1.44)),
+        heavyCount: 0,
+        vanguardRatio: 0.38,
+        speed: Number((baseEnemySpeed * 1.08).toFixed(2)),
+        coinPerKill: baseCoin + 2,
+        shooterCount: 0,
+        chargerCount: 0,
+        maxDepthMeters: 24,
+        explosiveBarrels: 1,
+        goldenRunners: 1,
+      },
+      // Wave 6: Climax Tidal Horde (218-224 grunts) with 3 finale rolling barrels plowing through!
+      {
+        z: zAt(490),
+        lane: 'CENTER',
+        formation: 'HORDE_TIDAL_WAVE',
+        count: climaxCount,
+        hpPerEnemy: Math.max(10, Math.round(baseEnemyHp * 1.56)),
+        heavyCount: 0,
+        vanguardRatio: 0.28,
+        speed: Number((baseEnemySpeed * 1.1).toFixed(2)),
+        coinPerKill: baseCoin + 2,
+        shooterCount: 0,
+        chargerCount: 0,
+        maxDepthMeters: 34,
+        explosiveBarrels: 2,
+        goldenRunners: 2,
+      },
+    ];
+
+    return {
+      ...stage,
+      trackLength: trackLen,
+      supplyDrums: normalDrums,
+      gatePairs: normalGates,
+      tireStacks: normalTires,
+      enemyWaves: normalWaves,
+      midBrute: twinBrutes[0],
+      midBrutes: twinBrutes,
+      boss: {
+        ...stage.boss,
+        maxHp: Math.max(1000, Math.round(stage.boss.maxHp * prof.bossHpMult)),
+        advanceSpeed: Number(
+          (stage.boss.advanceSpeed * Math.min(1.24, prof.enemySpeedMult)).toFixed(2)
+        ),
+        salvoInterval: Number(
+          Math.max(0.74, stage.boss.salvoInterval / prof.bossTempoMult).toFixed(2)
+        ),
+        salvoDamage: stage.boss.salvoDamage,
+      },
+    };
+  }
+
+  const effectiveTrackLength = stage.trackLength;
 
   const scaledPrimaryBrute = stage.midBrute ? scaleBrute(stage.midBrute) : undefined;
   let scaledMidBrutes: MidBridgeBruteDefinition[] | undefined;
@@ -862,6 +1213,16 @@ export function applyDifficultyToStage(
         stage.midBrutes[Math.floor(stage.midBrutes.length / 2)] ??
         stage.midBrutes[0];
       scaledMidBrutes = [scaleBrute(centerBrute)];
+    } else if (prof.midBruteCount === 2 && stage.midBrutes.length >= 2) {
+      const centerBrute =
+        stage.midBrute ??
+        stage.midBrutes[Math.floor(stage.midBrutes.length / 2)] ??
+        stage.midBrutes[0];
+      const halfHp = Math.max(500, Math.round(centerBrute.maxHp * 0.44));
+      scaledMidBrutes = [
+        scaleBrute({ ...centerBrute, maxHp: halfHp, initialX: -2.25, startAttackDelay: 0.35 }),
+        scaleBrute({ ...centerBrute, maxHp: halfHp, initialX: 2.25, startAttackDelay: 1.15 }),
+      ];
     } else {
       scaledMidBrutes = stage.midBrutes.map(scaleBrute);
     }
@@ -963,7 +1324,7 @@ export function applyDifficultyToStage(
       })),
       rightEchelons: scaledEchelons,
       goliathSpawns:
-        prof.midBruteCount === 1 && sc.goliathSpawns.length > 0
+        (isNormal || prof.midBruteCount === 1) && sc.goliathSpawns.length > 0
           ? [
               scaleBrute({
                 ...(sc.goliathSpawns[Math.floor(sc.goliathSpawns.length / 2)] ??
@@ -975,18 +1336,10 @@ export function applyDifficultyToStage(
     };
   }
 
-  const baseDrums = isStandardMarathon
-    ? stage.supplyDrums.filter((dr) => dr.z >= actCutoffZ)
-    : stage.supplyDrums;
-  const baseGates = isStandardMarathon
-    ? stage.gatePairs.filter((gp) => gp.z >= actCutoffZ)
-    : stage.gatePairs;
-  const baseTires = isStandardMarathon
-    ? stage.tireStacks.filter((ts) => ts.z >= actCutoffZ)
-    : stage.tireStacks;
-  const baseWaves = isStandardMarathon
-    ? stage.enemyWaves.filter((wv) => wv.z >= actCutoffZ)
-    : stage.enemyWaves;
+  const baseDrums = stage.supplyDrums;
+  const baseGates = stage.gatePairs;
+  const baseTires = stage.tireStacks;
+  const baseWaves = stage.enemyWaves;
 
   return {
     ...stage,
@@ -1004,12 +1357,14 @@ export function applyDifficultyToStage(
         return {
           ...gp,
           left: transformNormalGateSide(gp.left, actIdx) ?? null,
+          center: gp.center ? transformNormalGateSide(gp.center, actIdx) ?? null : gp.center,
           right: transformNormalGateSide(gp.right, actIdx) ?? null,
         };
       }
       return {
         ...gp,
         left: scaleGate(gp.left) ?? null,
+        center: gp.center ? scaleGate(gp.center) ?? null : gp.center,
         right: scaleGate(gp.right) ?? null,
         full: gp.full
           ? isNormal
@@ -1024,10 +1379,7 @@ export function applyDifficultyToStage(
     })),
     enemyWaves: baseWaves.map((wv, wvIdx) => {
       const rawScaled = Math.round(wv.count * prof.waveCountMult);
-      const isClimax = isStandardMarathon && wvIdx === baseWaves.length - 1;
-      const scaledCount = isClimax
-        ? Math.min(waveUnitCap, Math.max(216, Math.round(rawScaled * 1.14)))
-        : Math.min(waveUnitCap, rawScaled);
+      const scaledCount = Math.min(waveUnitCap, rawScaled);
       const scaledHeavy = prof.enableWaveHeavies
         ? Math.min(
             Math.floor(scaledCount * 0.34),

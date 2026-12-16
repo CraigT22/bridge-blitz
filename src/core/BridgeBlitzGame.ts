@@ -139,6 +139,7 @@ export class BridgeBlitzGame {
   private elapsedTime = 0;
   private coinFountainTimer = 0;
   private celebrateHopTimer = 0;
+  private squadGoldGlowTimer = 0;
   private bulletSparkTick = 0;
   private simulatedSteerDelta = 0;
 
@@ -404,16 +405,24 @@ export class BridgeBlitzGame {
     return false;
   }
 
-  private isAnyBruteHaltingMarch(squadZ: number): boolean {
+  private getHaltingBruteZ(squadZ: number): number | null {
     if (this.activeBoardLayout === 'SPLIT_CAUSEWAY') {
-      return false;
+      return null;
     }
+    let closestZ: number | null = null;
     for (let i = 0; i < MAX_MID_BRUTES; i++) {
-      if (this.midBrutes[i].isHaltingMarch(squadZ)) {
-        return true;
+      const b = this.midBrutes[i];
+      if (b.isHaltingMarch(squadZ)) {
+        if (closestZ === null || b.z > closestZ) {
+          closestZ = b.z;
+        }
       }
     }
-    return false;
+    return closestZ;
+  }
+
+  private isAnyBruteHaltingMarch(squadZ: number): boolean {
+    return this.getHaltingBruteZ(squadZ) !== null;
   }
 
   private getPrimaryBruteTelemetry(): { hp: number; maxHp: number } {
@@ -576,8 +585,8 @@ export class BridgeBlitzGame {
   }
 
   private spawnEnemyDeathRagdoll(x: number, z: number, power = 1.0): void {
-    if (this.ragdollPool.activeCount < 28) {
-      this.ragdollPool.spawnKnockback(x, z, true, power);
+    if (this.ragdollPool.activeCount < 36) {
+      this.ragdollPool.spawnKnockback(x, z, true, power * 1.12);
     }
   }
 
@@ -769,6 +778,8 @@ export class BridgeBlitzGame {
     this.pendingPrevBestProgress = 0;
     this.coinFountainTimer = 0;
     this.celebrateHopTimer = 0;
+    this.squadGoldGlowTimer = 0;
+    this.batchRenderer.setSquadGoldGlow(0);
     this.commandoFacingYaw = 0;
 
     this.bulletPool.clear();
@@ -941,9 +952,13 @@ export class BridgeBlitzGame {
     const trackLen = Math.max(1, stage.trackLength);
     const milestoneRatios: number[] = [];
     for (let i = 0; i < bruteDefs.length; i++) {
-      milestoneRatios.push(
-        Math.min(0.95, Math.max(0.08, Math.abs(bruteDefs[i].z) / trackLen))
-      );
+      const ratio = Math.min(0.95, Math.max(0.08, Math.abs(bruteDefs[i].z) / trackLen));
+      if (
+        milestoneRatios.length === 0 ||
+        Math.abs(ratio - milestoneRatios[milestoneRatios.length - 1]) >= 0.02
+      ) {
+        milestoneRatios.push(ratio);
+      }
     }
     this.hud.setTrackMilestones(milestoneRatios);
 
@@ -1610,6 +1625,12 @@ export class BridgeBlitzGame {
     if (this.celebrateHopTimer > 0) {
       this.celebrateHopTimer = Math.max(0, this.celebrateHopTimer - dt);
     }
+    if (this.squadGoldGlowTimer > 0) {
+      this.squadGoldGlowTimer = Math.max(0, this.squadGoldGlowTimer - dt);
+      this.batchRenderer.setSquadGoldGlow(Math.min(1, this.squadGoldGlowTimer / 0.45));
+    } else {
+      this.batchRenderer.setSquadGoldGlow(0);
+    }
     if (
       (state === 'RUNNING' || state === 'BOSS_FIGHT') &&
       this.killStreakTimer > 0
@@ -1655,8 +1676,9 @@ export class BridgeBlitzGame {
     this.commandoFacingYaw = 0;
     this.enemyProjectiles.beginTelegraphs();
 
-    const haltedByBrute =
-      state === 'RUNNING' && this.isAnyBruteHaltingMarch(this.squad.z);
+    const haltingBruteZ =
+      state === 'RUNNING' && !isSplit ? this.getHaltingBruteZ(this.squad.z) : null;
+    const haltedByBrute = haltingBruteZ !== null;
 
     if (state === 'PRE_RUN') {
       this.squad.updateMovement(dt, 0, false, false, splitDividerActive);
@@ -1843,7 +1865,10 @@ export class BridgeBlitzGame {
             }
           }
         }
-        drum.update(dt, this.squad.z, barrelBlockingGateZ, state === 'RUNNING', barrelBlockingWallZ);
+        const drumCanRoll =
+          state === 'RUNNING' &&
+          (!haltedByBrute || drum.z >= haltingBruteZ - 2.0);
+        drum.update(dt, this.squad.z, barrelBlockingGateZ, drumCanRoll, barrelBlockingWallZ);
         if (state === 'RUNNING' && this.squad.logicalCount > 0) {
           const barrelHit = drum.resolveSquadCollision(
             this.squad.x,
@@ -1921,6 +1946,7 @@ export class BridgeBlitzGame {
           if (collect) {
             if (collect.deltaSquad < 0) {
               this.onSquadDamaged();
+              this.vfx.spawnSmokePuffCloud(this.squad.x, 0.95, this.squad.z, 9, 2.2);
               const ragCount = Math.min(6, Math.abs(collect.deltaSquad));
               for (let r = 0; r < ragCount; r++) {
                 this.ragdollPool.spawnKnockback(this.squad.x, this.squad.z, false, 0.95);
@@ -2040,6 +2066,9 @@ export class BridgeBlitzGame {
     if ((state === 'RUNNING' && !isSplit) || state === 'BOSS_FIGHT') {
       for (let i = 0; i < MAX_ENEMY_WAVES; i++) {
         const wave = this.enemyWaves[i];
+        if (haltedByBrute && wave.z < haltingBruteZ - 2.0) {
+          continue;
+        }
         const blockingGateZ = isSplit ? null : this.findBlockingGateZ(wave.z);
         const blockingWallZ = isSplit ? null : this.findBlockingIntactWallZ(wave.z);
         wave.update(
@@ -2169,6 +2198,14 @@ export class BridgeBlitzGame {
         ) {
           brute.z += brute.speed * 1.15 * dt;
         }
+        const otherBrute = this.midBrutes[1 - bIdx];
+        const siblingX =
+          otherBrute &&
+          otherBrute.active &&
+          !otherBrute.defeated &&
+          Math.abs(otherBrute.z - brute.z) < 8.0
+            ? otherBrute.x
+            : null;
         const bruteBlockingGateZ = isSplit ? null : this.findBlockingGateZ(brute.z);
         const bruteSmash = brute.update(
           dt,
@@ -2177,7 +2214,8 @@ export class BridgeBlitzGame {
           this.squad.logicalCount,
           dividerZ,
           bruteBlockingGateZ,
-          diffProfile.bossTempoMult
+          diffProfile.bossTempoMult,
+          siblingX
         );
         if (
           brute.lastStepSummonReinforcements &&
@@ -3075,10 +3113,14 @@ export class BridgeBlitzGame {
 
     if (pickup.upgraded) {
       this.squad.weaponTier = pickup.equippedTier;
+      this.squadGoldGlowTimer = 0.95;
+      this.batchRenderer.setSquadGoldGlow(1.0);
       this.sceneManager.addFovKick(3.4);
       this.hud.flashScreenFeedback('powerup');
+      this.vfx.spawnShockwave(this.squad.x, this.squad.z, 4.5, 0.46, 0xffdf42);
       const colorHex = getWeaponDisplaySpec(pickup.equippedTier, skinTheme).colorHex;
-      this.particlePool.spawnBurst(this.squad.x, 1.2, this.squad.z, 20, 6.0, colorHex, 0.18, 0.55);
+      this.particlePool.spawnBurst(this.squad.x, 1.2, this.squad.z, 22, 6.2, 0xffe454, 0.18, 0.56);
+      this.particlePool.spawnBurst(this.squad.x, 1.1, this.squad.z, 14, 5.4, colorHex, 0.16, 0.48);
       this.combatText.spawn(
         worldX,
         2.15,
@@ -3285,6 +3327,8 @@ export class BridgeBlitzGame {
     this.activeWildcard = 'NONE';
     this.wildcardTimer = 0;
     this.overdriveWasActive = false;
+    this.squadGoldGlowTimer = 0;
+    this.batchRenderer.setSquadGoldGlow(0);
     this.syncWildcardHud();
     this.syncComboHud(0, false);
     this.stateMachine.transitionTo('VICTORY');
@@ -3307,6 +3351,8 @@ export class BridgeBlitzGame {
     this.activeWildcard = 'NONE';
     this.wildcardTimer = 0;
     this.overdriveWasActive = false;
+    this.squadGoldGlowTimer = 0;
+    this.batchRenderer.setSquadGoldGlow(0);
     this.syncWildcardHud();
     this.syncComboHud(0, false);
     this.squad.setLogicalCount(0);
@@ -3754,6 +3800,9 @@ export class BridgeBlitzGame {
     activeMagnetCoins: number;
     activeTireDebris: number;
     activeFireballs: number;
+    haltedByBrute: boolean;
+    activeBrutes: Array<{ x: number; z: number; hp: number; maxHp: number }>;
+    squadGoldGlowTimer: number;
   } {
     const vis = Math.min(this.squad.logicalCount, MAX_VISUAL_SOLDIERS);
     let minSoldierX = this.squad.x;
@@ -3915,6 +3964,11 @@ export class BridgeBlitzGame {
       activeMagnetCoins: this.vfx.activeMagnetCoinCount,
       activeTireDebris: this.vfx.activeTireDebrisCount,
       activeFireballs: this.vfx.activeFireballCount,
+      haltedByBrute: this.isAnyBruteHaltingMarch(this.squad.z),
+      activeBrutes: this.midBrutes
+        .filter((b) => b.active && !b.defeated)
+        .map((b) => ({ x: Number(b.x.toFixed(2)), z: Number(b.z.toFixed(2)), hp: b.hp, maxHp: b.maxHp })),
+      squadGoldGlowTimer: Number(this.squadGoldGlowTimer.toFixed(3)),
     };
   }
 }

@@ -23,9 +23,9 @@ export interface DifficultyProfile {
   readonly enableWaveChargers: boolean;
   /** Whether Mid-Bridge Brutes summon a 50% HP flank ambush wave. */
   readonly enableBruteAmbush: boolean;
-  /** Number of Mid-Bridge Brutes / Causeway Goliaths spawned per sector (1 = mid-bridge checkpoint, 3 = all). */
-  readonly midBruteCount: 1 | 3;
-  /** Seconds before shootable +/x gates start passively decaying after last bullet hit. */
+  /** Number of Mid-Bridge Brutes / Causeway Goliaths spawned per sector (1 = single, 2 = twin duel, 3 = all). */
+  readonly midBruteCount: 1 | 2 | 3;
+  /** Seconds before shootable +/x gates start passively decaying after last bullet hit (Infinity = zero decay). */
   readonly gateDecayGraceSec: number;
   /** Whether colliding into a barricade deals full-sweep lethality or proportional attrition. */
   readonly lethalBarricadeCrash: boolean;
@@ -57,8 +57,8 @@ export const DIFFICULTY_PROFILES: Readonly<Record<DifficultyTier, DifficultyProf
     enableWaveHeavies: false,
     enableWaveChargers: false,
     enableBruteAmbush: false,
-    midBruteCount: 1,
-    gateDecayGraceSec: 0.85,
+    midBruteCount: 2,
+    gateDecayGraceSec: Infinity,
     lethalBarricadeCrash: false,
   },
   HARD: {
@@ -81,7 +81,7 @@ export const DIFFICULTY_PROFILES: Readonly<Record<DifficultyTier, DifficultyProf
     enableWaveChargers: true,
     enableBruteAmbush: true,
     midBruteCount: 3,
-    gateDecayGraceSec: 0.38,
+    gateDecayGraceSec: 0.65,
     lethalBarricadeCrash: true,
   },
   NIGHTMARE: {
@@ -104,7 +104,7 @@ export const DIFFICULTY_PROFILES: Readonly<Record<DifficultyTier, DifficultyProf
     enableWaveChargers: true,
     enableBruteAmbush: true,
     midBruteCount: 3,
-    gateDecayGraceSec: 0.32,
+    gateDecayGraceSec: 0.42,
     lethalBarricadeCrash: true,
   },
 };

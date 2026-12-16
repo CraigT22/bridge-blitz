@@ -280,5 +280,25 @@ describe('gateMath', () => {
     expect(normalGraceHold.value).toBe(4);
     expect(normalGraceHold.deltaDecrements).toBe(0);
     expect(normalGraceHold.timeSinceLastHit).toBeCloseTo(0.60, 4);
+
+    // 5. v8.7.0 Normal-tier zero decay (graceSeconds = Infinity) never decays even after 10s idle
+    const zeroDecayHold = stepGatePassiveDecay(
+      {
+        operator: 'ADD',
+        initialValue: -8,
+        value: 19,
+        hitAccumulator: 0.7,
+        damagePerIncrement: 1.25,
+        isLocked: false,
+        timeSinceLastHit: 0,
+        decayAccumulator: 0,
+      },
+      10.0,
+      Infinity
+    );
+    expect(zeroDecayHold.value).toBe(19);
+    expect(zeroDecayHold.deltaDecrements).toBe(0);
+    expect(zeroDecayHold.flippedBackToNegative).toBe(false);
+    expect(zeroDecayHold.hitAccumulator).toBeCloseTo(0.7, 5);
   });
 });

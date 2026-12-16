@@ -79,6 +79,7 @@ interface CommandoUniforms {
   uRecoilKick: { value: number };
   uLegStrafeYaw?: { value: number };
   uUnicornSkin?: { value: number };
+  uGoldGlow?: { value: number };
 }
 
 function buildCommandoStrideSnippet(
@@ -194,6 +195,7 @@ function applyCommandoShader(
             nAngle = uRecoilKick * 0.09;
     `;
   const hasSkinUniform = Boolean(uniforms.uUnicornSkin);
+  const hasGoldGlowUniform = Boolean(uniforms.uGoldGlow);
 
   mat.customProgramCacheKey = () => cacheKey;
   mat.onBeforeCompile = (shader) => {
@@ -205,6 +207,9 @@ function applyCommandoShader(
     }
     if (uniforms.uUnicornSkin) {
       shader.uniforms.uUnicornSkin = uniforms.uUnicornSkin;
+    }
+    if (uniforms.uGoldGlow) {
+      shader.uniforms.uGoldGlow = uniforms.uGoldGlow;
     }
     shader.vertexShader = shader.vertexShader
       .replace(
@@ -275,6 +280,7 @@ function applyCommandoShader(
         ${enableHitFlash ? 'varying float vHitFlash;' : ''}
         ${enablePaletteTint ? 'varying float vPaletteId;\nvarying float vLocalY;' : ''}
         ${hasSkinUniform ? 'uniform float uUnicornSkin;' : ''}
+        ${hasGoldGlowUniform ? 'uniform float uGoldGlow;' : ''}
         varying vec3 vToonWorldNormal;
         `
       )
@@ -340,6 +346,16 @@ function applyCommandoShader(
           gl_FragColor.rgb += vec3(0.04, 0.09, 0.12) * skyRim;
           `
           }
+        }
+        ${
+          hasGoldGlowUniform
+            ? `
+        if (uGoldGlow > 0.01) {
+          vec3 goldBurst = vec3(1.55, 1.32, 0.28);
+          gl_FragColor.rgb = mix(gl_FragColor.rgb, goldBurst, clamp(uGoldGlow * 0.84, 0.0, 0.88));
+        }
+        `
+            : ''
         }
         ${
           enableHitFlash
@@ -666,6 +682,7 @@ export class InstancedBatchRenderer {
     uStrideAmp: { value: 0 },
     uRecoilKick: { value: 0 },
     uLegStrafeYaw: { value: 0 },
+    uGoldGlow: { value: 0 },
   };
   private readonly enemyUniforms: CommandoUniforms = {
     uStrideTime: { value: 0 },
@@ -680,6 +697,12 @@ export class InstancedBatchRenderer {
 
   private readonly shadowDiscMesh: THREE.InstancedMesh;
   private shadowDiscCursor = 0;
+
+  public setSquadGoldGlow(intensity: number): void {
+    if (this.playerUniforms.uGoldGlow) {
+      this.playerUniforms.uGoldGlow.value = Math.max(0, Math.min(1, intensity));
+    }
+  }
 
   constructor(
     scene: THREE.Scene,
@@ -700,7 +723,7 @@ export class InstancedBatchRenderer {
     applyCommandoShader(
       playerMat,
       this.playerUniforms,
-      'commando-player-v80',
+      'commando-player-v87',
       false,
       false,
       false,

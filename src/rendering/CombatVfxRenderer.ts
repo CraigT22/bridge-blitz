@@ -500,7 +500,8 @@ export class CombatVfxRenderer {
     y: number,
     z: number,
     scale: number,
-    colorHex: number
+    colorHex: number,
+    durationSec = 0.165
   ): void {
     if (this.activeSplashes >= MAX_IMPACT_SPLASHES) {
       return;
@@ -510,13 +511,35 @@ export class CombatVfxRenderer {
     this.splashY[idx] = y;
     this.splashZ[idx] = z;
     this.splashAge[idx] = 0;
-    this.splashMaxAge[idx] = 0.165;
+    this.splashMaxAge[idx] = durationSec;
     this.splashScale[idx] = scale;
 
     _color.setHex(colorHex);
     this.splashR[idx] = 0.14 + _color.r * 0.88;
     this.splashG[idx] = 0.14 + _color.g * 0.88;
     this.splashB[idx] = 0.14 + _color.b * 0.88;
+  }
+
+  /**
+   * Billowing cartoon smoke-poof cloud (used when squad loses troops crossing a red penalty gate).
+   */
+  public spawnSmokePuffCloud(
+    x: number,
+    y: number,
+    z: number,
+    count = 9,
+    spread = 2.2
+  ): void {
+    const safeCount = Math.max(1, Math.min(16, count));
+    for (let i = 0; i < safeCount; i++) {
+      const ang = (i / safeCount) * Math.PI * 2 + (i % 3) * 0.25;
+      const rad = spread * (0.32 + (i % 3) * 0.30);
+      const px = x + Math.cos(ang) * rad;
+      const py = y + 0.15 + (i % 4) * 0.24;
+      const pz = z + Math.sin(ang) * rad * 0.55;
+      const tint = i % 2 === 0 ? 0x48505e : 0x7e8898;
+      this.spawnImpactSplash(px, py, pz, 1.38 + (i % 3) * 0.28, tint, 0.42);
+    }
   }
 
   public spawnCartoonFireball(x: number, y: number, z: number, scale = 1.65): void {

@@ -298,13 +298,26 @@ export function stepGatePassiveDecay(
     };
   }
 
-  const grace = Math.max(0, graceSeconds);
-  const nextTime = state.timeSinceLastHit + dt;
   const thresholdNow = computeGateStepThreshold(
     state.damagePerIncrement,
     state.value,
     state.operator
   );
+
+  if (!Number.isFinite(graceSeconds)) {
+    return {
+      value: state.value,
+      hitAccumulator: state.hitAccumulator,
+      timeSinceLastHit: state.timeSinceLastHit,
+      decayAccumulator: 0,
+      deltaDecrements: 0,
+      flippedBackToNegative: false,
+      ringProgress: Math.min(0.999, Math.max(0, state.hitAccumulator / Math.max(1e-6, thresholdNow))),
+    };
+  }
+
+  const grace = Math.max(0, graceSeconds);
+  const nextTime = state.timeSinceLastHit + dt;
 
   // Grace pause holds current charge before passive decay starts ticking down
   if (nextTime <= grace) {

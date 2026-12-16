@@ -71,7 +71,7 @@ export interface WeaponSpec {
 
 export type GateOperator = 'ADD' | 'MUL' | 'DIV';
 
-export type LaneSide = 'LEFT' | 'RIGHT';
+export type LaneSide = 'LEFT' | 'CENTER' | 'RIGHT';
 
 export type ObstacleLane = 'LEFT' | 'CENTER' | 'RIGHT' | 'LEFT_MID' | 'RIGHT_MID';
 
@@ -87,6 +87,7 @@ export interface GateDefinition {
 export interface GatePairDefinition {
   readonly z: number;
   readonly left: GateDefinition | null;
+  readonly center?: GateDefinition | null;
   readonly right: GateDefinition | null;
   /** Optional full-bridge shootable gate (e.g. X1.0 -> X1.7 fractional multiplier across roadway) */
   readonly full?: GateDefinition | null;
@@ -170,6 +171,10 @@ export interface MidBridgeBruteDefinition {
   readonly speed: number;
   readonly clubDamage: number;
   readonly coinReward: number;
+  /** Optional starting lateral lane X (e.g. ±2.25 for Twin Giant Brute duels) */
+  readonly initialX?: number;
+  /** Optional staggered initial attack delay in seconds so Twin Brutes alternate club swings */
+  readonly startAttackDelay?: number;
 }
 
 export interface StageDefinition {
