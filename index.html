@@ -12,8 +12,8 @@
       type="image/svg+xml"
       href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='%232ee884'%3E%3Cpath d='M12 2L4 6v6c0 5.2 3.4 9.9 8 11 4.6-1.1 8-5.8 8-11V6l-8-4z'/%3E%3C/svg%3E"
     />
-    <script type="module" crossorigin src="./assets/index-BkLxKEIl.js"></script>
-    <link rel="stylesheet" crossorigin href="./assets/index-BG6PfegX.css">
+    <script type="module" crossorigin src="./assets/index-B2X4wrl0.js"></script>
+    <link rel="stylesheet" crossorigin href="./assets/index-BsZyp8Kg.css">
   </head>
   <body>
     <div id="game-viewport" class="game-viewport" data-skin="UNICORN">
@@ -134,13 +134,14 @@
 
         <!-- Top-Right: Octagonal Tech Bullion Counter + Skin Toggle (PRE_RUN) / Live Gain Ticker (Combat) -->
         <div class="top-hud__right">
-          <div class="coin-pill" title="War Chest Credits">
+          <div id="coin-pill" class="coin-pill" title="War Chest Credits">
             <svg viewBox="0 0 24 24" width="19" height="19">
               <polygon points="8,2 16,2 22,8 22,16 16,22 8,22 2,16 2,8" fill="#ffc928" stroke="#08121e" stroke-width="2" />
               <polygon class="coin-pill__core" points="9.5,6 14.5,6 18,9.5 18,14.5 14.5,18 9.5,18 6,14.5 6,9.5" fill="#28f8dc" />
             </svg>
             <span id="coin-count" class="coin-pill__value">0</span>
           </div>
+          <div id="coin-spend-pop" class="coin-spend-pop is-hidden" aria-hidden="true">-0</div>
           <button id="btn-hub-skin-toggle" class="hub-skin-toggle" type="button" aria-pressed="false" title="Toggle Girls vs. Boys Unicorn Magic Skin">
             <span id="hub-skin-toggle-icon" class="hub-skin-toggle__icon" aria-hidden="true">🦄</span>
             <span id="hub-skin-toggle-label" class="hub-skin-toggle__label">MAGIC</span>
@@ -274,10 +275,16 @@
                   </svg>
                 </div>
                 <span class="tactical-upg-card__stat" data-stat="bulletPower">+0%</span>
+                <div id="damage-evolve-meter" class="evolve-meter">
+                  <span id="damage-evolve-label" class="evolve-meter__label">0/4 → Lv2</span>
+                  <div class="evolve-meter__track">
+                    <div id="damage-evolve-fill" class="evolve-meter__fill" style="width: 0%"></div>
+                  </div>
+                </div>
                 <div class="mini-pips" data-pips="bulletPower"></div>
               </div>
               <div class="tactical-upg-card__cta">
-                <span class="tactical-upg-card__cta-label">UPGRADE</span>
+                <span class="tactical-upg-card__cta-label" data-cta-label="bulletPower">UPGRADE</span>
                 <span class="tactical-upg-card__cta-cost">
                   <i class="coin-dot"></i><b data-cost="bulletPower">35</b>
                 </span>
@@ -490,16 +497,25 @@
           </div>
 
           <div class="summary-actions">
-            <button id="btn-summary-retry" class="summary-continue-btn summary-continue-btn--retry is-hidden" type="button">
-              PLAY AGAIN
-            </button>
             <button id="btn-summary-continue" class="summary-continue-btn summary-continue-btn--next" type="button">
               <span id="summary-continue-label">NEXT SECTOR</span>
               <span id="summary-upgrades-badge" class="summary-upg-badge is-hidden">1 READY!</span>
             </button>
+            <button id="btn-summary-retry" class="summary-continue-btn summary-continue-btn--retry is-hidden" type="button">
+              INSTANT RETRY
+            </button>
           </div>
         </div>
       </div>
+
+      <!-- Weapon Evolution Milestone Celebration Banner (paired with 3D foreground weapon sweep) -->
+      <div id="weapon-evolve-banner" class="weapon-evolve-banner is-hidden" aria-live="polite">
+        <span id="weapon-evolve-kicker" class="weapon-evolve-banner__kicker">★ STARTER WEAPON EVOLVED! ★</span>
+        <strong id="weapon-evolve-title" class="weapon-evolve-banner__title">Lv2 TACTICAL SMG</strong>
+      </div>
+
+      <!-- Snappy 280ms Circular Iris-Wipe Retry Transition -->
+      <div id="iris-wipe-overlay" class="iris-wipe-overlay is-hidden" aria-hidden="true"></div>
     </div>
 
   </body>
