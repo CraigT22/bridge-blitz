@@ -47,6 +47,8 @@ export interface SplitCausewayDefinition {
   readonly dividerStartZ: number;
   readonly dividerLength: number;
   readonly leftQueue: ReadonlyArray<SplitBarrelNodeDefinition>;
+  /** v8.8.0 High-stakes Right-Lane Mega-Jackpot vault tire-stack queue (+15 / x2.0 / +50 / Lv4-5 Weapons) */
+  readonly rightQueue?: ReadonlyArray<SplitBarrelNodeDefinition>;
   readonly rightEchelons: ReadonlyArray<SplitHordeEchelonDefinition>;
   readonly goliathSpawns: ReadonlyArray<MidBridgeBruteDefinition>;
 }

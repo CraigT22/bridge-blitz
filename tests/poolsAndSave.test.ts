@@ -476,54 +476,90 @@ describe('ObjectPool & Core State Integrity', () => {
     expect(summonedEscorts).toBe(true);
   });
 
-  it('keeps Split Causeway Left-Column power-up barrel HP damage persistent with zero passive decay', async () => {
+  it('keeps Split Causeway Left Armory & Right Mega-Vault tire-stack HP damage persistent with zero passive decay', async () => {
     const {
       LEFT_LANE_CENTER_X,
+      RIGHT_VAULT_CENTER_X,
       SplitCausewayController,
     } = await import('../src/entities/SplitCausewayController');
 
     const splitStage = generateSplitCausewayStage(1);
+    expect(splitStage.splitCauseway!.rightQueue).toBeDefined();
+    expect(splitStage.splitCauseway!.rightQueue!.length).toBe(12);
+    expect(splitStage.splitCauseway!.rightQueue![0].reward).toEqual({
+      kind: 'GATE',
+      operator: 'ADD',
+      value: 15,
+    });
+
     const ctrl = new SplitCausewayController();
     ctrl.configure(splitStage.splitCauseway!, 0);
 
     const startHp = ctrl.getFrontLeftBarrelHp();
     expect(startHp).toBeGreaterThan(20);
+    const startRightHp = ctrl.getFrontRightBarrelHp();
+    expect(startRightHp).toBeGreaterThanOrEqual(450);
 
     const hit = ctrl.tryLeftQueueBulletHit(LEFT_LANE_CENTER_X, -10.4, -8.0, 14, -1);
     expect(hit.type).toBe('BARREL_HIT');
     const damagedHp = ctrl.getFrontLeftBarrelHp();
     expect(damagedHp).toBeCloseTo(startHp - 14, 3);
 
-    // Shift squad right for 3 full seconds while fighting Right-Column enemies: Left barrel HP NEVER regenerates!
+    const rightHit = ctrl.tryRightQueueBulletHit(RIGHT_VAULT_CENTER_X, -10.4, -8.0, 45, -1);
+    expect(rightHit.type).toBe('BARREL_HIT');
+    const damagedRightHp = ctrl.getFrontRightBarrelHp();
+    expect(damagedRightHp).toBeCloseTo(startRightHp - 45, 3);
+
+    // Shift squad center for 3 full seconds while fighting Center-Channel enemies: neither side stack regenerates!
     for (let i = 0; i < 60; i++) {
-      ctrl.update(0.05, 2.8, 0, true);
+      ctrl.update(0.05, 0, 0, true);
     }
     expect(ctrl.getFrontLeftBarrelHp()).toBeCloseTo(damagedHp, 4);
+    expect(ctrl.getFrontRightBarrelHp()).toBeCloseTo(damagedRightHp, 4);
+
+    // Finish the Right Mega-Jackpot tire stack and verify it awards the +15 vault reward!
+    const clearRight = ctrl.tryRightQueueBulletHit(
+      RIGHT_VAULT_CENTER_X,
+      -10.4,
+      -8.0,
+      damagedRightHp + 10,
+      -1
+    );
+    expect(clearRight.type).toBe('NODE_CLEARED');
+    if (clearRight.type === 'NODE_CLEARED') {
+      expect(clearRight.isRightMegaVault).toBe(true);
+      expect(clearRight.reward).toEqual({ kind: 'GATE', operator: 'ADD', value: 15 });
+    }
   });
 
-  it('steers Split Causeway Right-Column enemies across the open foreground arena toward squadX after clearing dividerTipZ', async () => {
+  it('spawns Split Causeway enemies inside the walled Center Channel and steers them toward squadX after clearing dividerTipZ', async () => {
     const {
       LEFT_LANE_CENTER_X,
       SplitCausewayController,
     } = await import('../src/entities/SplitCausewayController');
+    const { SPLIT_LEFT_DIVIDER_X, SPLIT_RIGHT_DIVIDER_X } = await import(
+      '../src/math/formationMath'
+    );
 
     const splitStage = generateSplitCausewayStage(1);
     const ctrl = new SplitCausewayController();
     ctrl.configure(splitStage.splitCauseway!, 0);
 
-    // Record initial X of front-row right-column enemies (all start right of SPLIT_DIVIDER_X = -0.88)
-    const initialFrontX = ctrl.unitX[0];
-    expect(initialFrontX).toBeGreaterThan(-0.88);
+    // All troopers start inside the Center Walled Enemy River [-2.04, +2.04]
+    for (let i = 0; i < Math.min(30, ctrl.totalTroopers); i++) {
+      expect(ctrl.unitX[i]).toBeGreaterThan(SPLIT_LEFT_DIVIDER_X);
+      expect(ctrl.unitX[i]).toBeLessThan(SPLIT_RIGHT_DIVIDER_X);
+    }
 
-    // Hold squad in Left Power-Up Column (-3.50) until front echelon marches past dividerTipZ (-7.4)
+    // Hold squad in Left Armory Lane (-4.08) until front echelon marches past dividerTipZ (-7.4)
     for (let i = 0; i < 75; i++) {
       ctrl.update(0.05, LEFT_LANE_CENTER_X, 0, true);
     }
 
-    // Front-row chasers must have crossed past dividerTipZ and peeled left toward squadX (-3.50)!
+    // Front-row chasers must have crossed past dividerTipZ and peeled left toward squadX (-4.08)!
     let crossedAndSteeredLeft = 0;
     for (let i = 0; i < Math.min(20, ctrl.totalTroopers); i++) {
-      if (ctrl.unitAlive[i] && ctrl.unitZ[i] > ctrl.dividerTipZ && ctrl.unitX[i] < -0.5) {
+      if (ctrl.unitAlive[i] && ctrl.unitZ[i] > ctrl.dividerTipZ && ctrl.unitX[i] < -1.8) {
         crossedAndSteeredLeft++;
       }
     }

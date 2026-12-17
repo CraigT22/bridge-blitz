@@ -14,7 +14,11 @@ import {
   computeBarricadeCrashAttrition,
   TireWeaponStackSlot,
 } from '../entities/TireWeaponStack';
-import { SPLIT_DIVIDER_X } from '../math/formationMath';
+import {
+  SPLIT_DIVIDER_X,
+  SPLIT_LEFT_DIVIDER_X,
+  SPLIT_RIGHT_DIVIDER_X,
+} from '../math/formationMath';
 import { formatGateLabel, resolveGateSquadCount } from '../math/gateMath';
 import {
   attemptPurchaseUpgrade,
@@ -2535,14 +2539,23 @@ export class BridgeBlitzGame {
       let consumedHit = false;
 
       if (isSplit && !this.splitCauseway.retractedForBoss) {
-        // 1A. Split Causeway Left-Lane [Barrel + Gate/Weapon] Conveyor Queue
-        const qRes = this.splitCauseway.tryLeftQueueBulletHit(
+        // 1A. Split Causeway Left Quick-Build Armory & Right Mega-Jackpot Vault Tire-Stack Queues
+        let qRes = this.splitCauseway.tryLeftQueueBulletHit(
           bx,
           bz,
           prevZ,
           dmg,
           lastHit
         );
+        if (qRes.type === 'NONE') {
+          qRes = this.splitCauseway.tryRightQueueBulletHit(
+            bx,
+            bz,
+            prevZ,
+            dmg,
+            lastHit
+          );
+        }
         if (qRes.type === 'BARREL_HIT') {
           pool.lastHitEntityId[i] = qRes.entityId;
           consumedHit = true;
@@ -2560,13 +2573,19 @@ export class BridgeBlitzGame {
         } else if (qRes.type === 'NODE_CLEARED') {
           pool.lastHitEntityId[i] = qRes.entityId;
           consumedHit = true;
-          this.handleSplitNodeCleared(qRes.worldX, qRes.worldZ, qRes.reward);
+          this.handleSplitNodeCleared(
+            qRes.worldX,
+            qRes.worldZ,
+            qRes.reward,
+            Boolean(qRes.isRightMegaVault)
+          );
         }
 
-        // 1B. Split Causeway Right-Corridor Riot Goliaths
+        // 1B. Split Causeway Center-Channel Siege Goliaths
         if (!consumedHit) {
           const blockedByDivider =
-            bz <= this.splitCauseway.dividerTipZ && bx < SPLIT_DIVIDER_X + 0.22;
+            bz <= this.splitCauseway.dividerTipZ &&
+            (bx < SPLIT_LEFT_DIVIDER_X + 0.14 || bx > SPLIT_RIGHT_DIVIDER_X - 0.14);
           if (!blockedByDivider) {
             for (let bIdx = 0; bIdx < MAX_MID_BRUTES; bIdx++) {
               const brute = this.midBrutes[bIdx];
@@ -3003,22 +3022,40 @@ export class BridgeBlitzGame {
   private handleSplitNodeCleared(
     worldX: number,
     worldZ: number,
-    reward: SplitNodeReward
+    reward: SplitNodeReward,
+    isRightMegaVault = false
   ): void {
     this.drumsBrokenThisRun++;
     this.addKillStreak(1, worldX, 1.2, worldZ);
     this.celebrateHopTimer = 0.38;
     this.splitCauseway.triggerSquadCelebration(this.squad.x, this.squad.z);
 
-    this.sceneManager.addShake(0.24);
+    this.sceneManager.addShake(isRightMegaVault ? 0.42 : 0.24);
     this.hud.flashScreenFeedback('powerup');
-    this.vfx.spawnShockwave(worldX, worldZ, 2.8, 0.36, 0x28f8dc);
-    this.vfx.spawnImpactSplash(worldX, 1.25, worldZ + 0.5, 1.65, 0x70ffe8);
-    this.particlePool.spawnBurst(worldX, 1.0, worldZ, 20, 6.2, 0x6c86a4, 0.18, 0.5);
+    const burstHex = isRightMegaVault ? 0xffd244 : 0x28f8dc;
+    this.vfx.spawnTireDebris(worldX, worldZ, isRightMegaVault ? 6 : 4);
+    this.vfx.spawnShockwave(worldX, worldZ, isRightMegaVault ? 4.2 : 2.8, 0.40, burstHex);
+    this.vfx.spawnImpactSplash(
+      worldX,
+      1.25,
+      worldZ + 0.5,
+      isRightMegaVault ? 2.15 : 1.65,
+      isRightMegaVault ? 0xffe46b : 0x70ffe8
+    );
+    this.particlePool.spawnBurst(
+      worldX,
+      1.0,
+      worldZ,
+      isRightMegaVault ? 28 : 20,
+      isRightMegaVault ? 7.4 : 6.2,
+      isRightMegaVault ? 0xffd244 : 0x6c86a4,
+      0.18,
+      0.52
+    );
 
     if (reward.kind === 'GATE') {
       this.gatesFlippedThisRun++;
-      this.sceneManager.addFovKick(2.6);
+      this.sceneManager.addFovKick(isRightMegaVault ? 3.8 : 2.6);
       const prevSquad = this.squad.logicalCount;
       const nextSquad = resolveGateSquadCount(
         prevSquad,
@@ -3030,14 +3067,25 @@ export class BridgeBlitzGame {
 
       this.applySquadCountWithOverflow(nextSquad, this.squad.x, this.squad.z);
       this.sound.playGateCollect(true);
-      this.vfx.spawnShockwave(worldX, worldZ - 1.6, 3.1, 0.36, 0x18f2c8);
+      this.vfx.spawnShockwave(
+        worldX,
+        worldZ - 1.6,
+        isRightMegaVault ? 4.4 : 3.1,
+        0.40,
+        isRightMegaVault ? 0xffd244 : 0x18f2c8
+      );
+      if (isRightMegaVault) {
+        this.squadGoldGlowTimer = 0.95;
+        this.batchRenderer.setSquadGoldGlow(1.0);
+        this.spawnGoldConfettiShower(this.squad.x, 1.5, this.squad.z, 22);
+      }
       this.particlePool.spawnBurst(
         this.squad.x,
         1.15,
         this.squad.z,
-        18,
-        5.8,
-        0x28f8dc,
+        isRightMegaVault ? 26 : 18,
+        isRightMegaVault ? 6.8 : 5.8,
+        burstHex,
         0.16,
         0.48
       );
@@ -3046,17 +3094,17 @@ export class BridgeBlitzGame {
         this.squad.x,
         2.05,
         this.squad.z,
-        `${label}!${deltaLabel}`,
-        'positive',
-        1.02
+        isRightMegaVault ? `VAULT ${label}!${deltaLabel}` : `${label}!${deltaLabel}`,
+        isRightMegaVault ? 'gold' : 'positive',
+        isRightMegaVault ? 1.18 : 1.02
       );
     } else if (reward.kind === 'WEAPON') {
       this.sound.playTireBreak(false);
       this.flyingWeapons.launch(reward.weaponTier, worldX, 2.35, worldZ - 1.5);
     } else {
       this.sound.playTireBreak(false);
-      this.spawnGoldConfettiShower(worldX, 1.45, worldZ, 12);
-      this.awardLiveCoins(reward.coins, worldX, worldZ, true, 5);
+      this.spawnGoldConfettiShower(worldX, 1.45, worldZ, isRightMegaVault ? 24 : 12);
+      this.awardLiveCoins(reward.coins, worldX, worldZ, true, isRightMegaVault ? 8 : 5);
     }
   }
 
@@ -3789,6 +3837,8 @@ export class BridgeBlitzGame {
     viewportHeight: number;
     splitDividerX: number;
     splitFrontLeftBarrelHp: number;
+    splitFrontRightBarrelHp: number;
+    splitRightQueueRemaining: number;
     splitPostDividerChasers: number;
     nextUncollectedGateZ: number | null;
     minBehindGateWaveDist: number | null;
@@ -3953,6 +4003,8 @@ export class BridgeBlitzGame {
       viewportHeight: window.innerHeight,
       splitDividerX: SPLIT_DIVIDER_X,
       splitFrontLeftBarrelHp: this.splitCauseway.getFrontLeftBarrelHp(),
+      splitFrontRightBarrelHp: this.splitCauseway.getFrontRightBarrelHp(),
+      splitRightQueueRemaining: this.splitCauseway.getRightQueueRemaining(),
       splitPostDividerChasers: this.splitCauseway.getPostDividerChaserCount(),
       nextUncollectedGateZ,
       minBehindGateWaveDist,

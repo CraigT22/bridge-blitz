@@ -264,6 +264,26 @@ function buildSplitCausewayDefinition(
     });
   }
 
+  // v8.8.0 High-Stakes Right-Lane Mega-Jackpot Vault Queue (+15 / x2.0 / +30 / +50 / Lv4-5 Weapons / Mega Coins)
+  const rightJackpotPattern: ReadonlyArray<{ hp: number; reward: SplitNodeReward }> = [
+    { hp: 820, reward: { kind: 'GATE', operator: 'ADD', value: 15 } },
+    { hp: 1950, reward: { kind: 'GATE', operator: 'MUL', value: 2 } },
+    { hp: 3400, reward: { kind: 'WEAPON', weaponTier: 4 } },
+    { hp: 5600, reward: { kind: 'GATE', operator: 'ADD', value: 30 } },
+    { hp: 8500, reward: { kind: 'COINS', coins: Math.round(480 * hpScale) } },
+    { hp: 12200, reward: { kind: 'WEAPON', weaponTier: 5 } },
+    { hp: 16800, reward: { kind: 'GATE', operator: 'ADD', value: 50 } },
+    { hp: 23500, reward: { kind: 'GATE', operator: 'MUL', value: 2.5 } },
+    { hp: 33000, reward: { kind: 'COINS', coins: Math.round(980 * hpScale) } },
+    { hp: 46000, reward: { kind: 'GATE', operator: 'ADD', value: 50 } },
+    { hp: 64000, reward: { kind: 'GATE', operator: 'MUL', value: 3 } },
+    { hp: 88000, reward: { kind: 'COINS', coins: Math.round(1850 * hpScale) } },
+  ];
+  const rightQueue: SplitBarrelNodeDefinition[] = rightJackpotPattern.map((entry) => ({
+    barrelHp: Math.max(450, Math.round(entry.hp * Math.pow(hpScale, 0.85))),
+    reward: entry.reward,
+  }));
+
   // 32 Escalating Right-Lane Echelons: sparse opening scouts -> rhythmic variance -> long streaming siege columns!
   const rightEchelons: SplitHordeEchelonDefinition[] = [];
   let cursorZ = 22.0;
@@ -369,6 +389,7 @@ function buildSplitCausewayDefinition(
     dividerStartZ: 7.4,
     dividerLength: 108,
     leftQueue,
+    rightQueue,
     rightEchelons,
     goliathSpawns,
   };
@@ -1272,7 +1293,7 @@ export function applyDifficultyToStage(
           rows: nextRows,
           rowSpacingZ,
           hpPerUnit: Math.max(6, Math.round(normalizedHp * prof.enemyHpMult)),
-          speed: Number((ech.speed * prof.enemySpeedMult).toFixed(2)),
+          speed: Number((ech.speed * (isNormal ? 0.64 : prof.enemySpeedMult)).toFixed(2)),
           coinPerKill: wasHeavy
             ? Math.max(3, Math.round(ech.coinPerKill / 2.4))
             : ech.coinPerKill,
@@ -1311,16 +1332,26 @@ export function applyDifficultyToStage(
     const normalOpenerBarrelHps = [26, 62, 118] as const;
     const stageMul = Math.max(1, 1 + (stage.stageNumber - 1) * 0.08);
 
+    const normalSplitSpeed = Math.min(
+      5.15,
+      Number((sc.marchSpeed * 0.64 + (stage.stageNumber - 1) * 0.08).toFixed(2))
+    );
     scaledSplitCauseway = {
       ...sc,
       siegeColumnSpan: nextSiegeSpan,
-      marchSpeed: Number((sc.marchSpeed * prof.enemySpeedMult).toFixed(2)),
+      marchSpeed: isNormal
+        ? normalSplitSpeed
+        : Number((sc.marchSpeed * prof.enemySpeedMult).toFixed(2)),
       leftQueue: sc.leftQueue.map((node, i) => ({
         ...node,
         barrelHp:
           isNormal && i < 3
             ? Math.round(normalOpenerBarrelHps[i] * stageMul)
             : Math.max(32, Math.round(node.barrelHp * prof.drumHpMult)),
+      })),
+      rightQueue: sc.rightQueue?.map((node) => ({
+        ...node,
+        barrelHp: Math.max(320, Math.round(node.barrelHp * prof.drumHpMult)),
       })),
       rightEchelons: scaledEchelons,
       goliathSpawns:

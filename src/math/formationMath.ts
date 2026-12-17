@@ -31,11 +31,14 @@ export const BULLET_PLAYABLE_RAIL_X = 5.10;
  */
 export const SOLDIER_VISUAL_OVERHANG_LIMIT_X = 7.45;
 /**
- * Split Causeway Divider X (-0.88) divides [-6.12, +6.12] into:
- * - Left Power-Up Column [-6.12, -0.88] = 5.24m wide (0.75x of Right!)
- * - Right Enemy Column   [-0.88, +6.12] = 7.00m wide
+ * v8.8.0 3-Lane Center-Horde Split Causeway Dividers divide [-6.12, +6.12] (12.24m) into three crisp 4.08m lanes:
+ * - Left Quick-Build Armory Lane:  [-6.12, -2.04] (center -4.08)
+ * - Center Walled Enemy River:     [-2.04, +2.04] (center  0.00)
+ * - Right Mega-Jackpot Vault Lane: [+2.04, +6.12] (center +4.08)
  */
-export const SPLIT_DIVIDER_X = -0.88;
+export const SPLIT_LEFT_DIVIDER_X = -2.04;
+export const SPLIT_RIGHT_DIVIDER_X = 2.04;
+export const SPLIT_DIVIDER_X = SPLIT_LEFT_DIVIDER_X;
 
 /**
  * Deterministic compact circular/oval concentric honeycomb crowd slots for 1..40 soldiers:

@@ -1022,11 +1022,12 @@ export class MidBridgeBrute {
       }
     }
 
-    const insideRightCorridor = dividerTipZ !== undefined && this.z <= dividerTipZ + 0.55;
-    const minAllowedX = insideRightCorridor ? 0.45 : -4.25;
-    const maxAllowedX = insideRightCorridor ? 4.75 : 4.25;
+    const insideCenterChannel = dividerTipZ !== undefined && this.z <= dividerTipZ + 0.55;
+    const minAllowedX = insideCenterChannel ? -1.08 : -4.25;
+    const maxAllowedX = insideCenterChannel ? 1.08 : 4.25;
     const effectiveDuelDist = dividerTipZ !== undefined ? 6.5 : DUEL_HALT_DIST_Z;
-    const lateralPursueSpeed = (dividerTipZ !== undefined && !insideRightCorridor ? 4.1 : 2.65) * Math.sqrt(safeTempo);
+    const lateralPursueSpeed =
+      (dividerTipZ !== undefined && !insideCenterChannel ? 4.1 : 2.65) * Math.sqrt(safeTempo);
 
     const blockedByGate =
       dividerTipZ === undefined &&

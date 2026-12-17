@@ -109,15 +109,16 @@ jobs:
       - name: Publish APK to GitHub Releases
         uses: softprops/action-gh-release@v2
         with:
-          tag_name: v8.7.0
-          name: Bridge Blitz v8.7.0 — Twin Brute Duels, 3-Lane Zero-Decay Gates & 70s Arcade Pacing APK
+          tag_name: v8.8.0
+          name: Bridge Blitz v8.8.0 — 3-Lane Center-Horde Split Causeway Siege APK
           body: |
-            ### Bridge Blitz v8.7.0 — Twin Brute Paused Duels, Zero-Decay 3-Lane Gates & Punchy Arcade Pacing (`versionCode 28`)
-            - **Direct Chrome Download (installs cleanly over previous versions while keeping saved progress!)**: [BridgeBlitz-Pixel10XL.apk](https://raw.githubusercontent.com/CraigT22/bridge-blitz/gh-pages/download/BridgeBlitz-Pixel10XL.apk?v=28)
-            - **What's New in v8.7.0**:
-              - **Paused Mid-Bridge Twin Giant Brute Duels**: At `~48%` of Normal Standard Bridge sectors, your march halts for a side-by-side Twin Giant Brute showdown (`initialX: ±2.25`, staggered slam timings, `2.75m` lateral separation) while everything behind them (`X0.10` rescue gate, tidal hordes, rolling barrels) waits patiently until both Brutes fall.
-              - **Fast-Climbing Zero-Decay Gates & 3-Lane Gate Rows**: Normal difficulty gates now have **zero passive decay**, opening with a snappy full-span `-8` surge gate that rockets positive in seconds, two tactical **3-Lane Gate Rows** (`left | center | right`), and a high-stakes full-width **`X0.10`** rescue multiplier gate directly behind the Twin Brute duel.
-              - **Punchy `~70s` Arcade Pacing & Barrels Plowing Through Hordes**: Tighter `540m` Standard Bridge Normal choreography hitting a fresh beat every 3–5 seconds — 3-lane weapon barricades, weapon-topped barrels, and 3 giant rolling barrels tumbling straight through colossal late hordes.
-              - **Snappy Combat Juice & Cleaner HUD**: Radiant full-squad golden burst glow on weapon upgrades (`uGoldGlow`), cartoon smoke-poof clouds on red-gate squad losses, higher `36`-body enemy ragdoll knockback cap, sleeker top weapon pill, and cleaner combo badge (`10×+`).
-              - **Unicorn (Girls vs. Boys), Tactical & Split Causeway 9-Bay Conveyor** all preserved intact.
+            ### Bridge Blitz v8.8.0 — 3-Lane Center-Horde Split Causeway Siege (`versionCode 29`)
+            - **Direct Chrome Download (installs cleanly over previous versions while keeping saved progress!)**: [BridgeBlitz-Pixel10XL.apk](https://raw.githubusercontent.com/CraigT22/bridge-blitz/gh-pages/download/BridgeBlitz-Pixel10XL.apk?v=29)
+            - **What's New in v8.8.0**:
+              - **3-Lane Center-Horde Split Causeway Siege**: Upgraded Split Causeway into a dramatic 3-lane bridge framed by **dual sleek low ballistic divider walls** (`±2.04m`, `1.56m` tall — zero sightline occlusion):
+                - **Left Quick-Build Armory Lane (`-4.08m`)**: Affordable layer-shrinking rubber tire stacks (`26 -> 62 -> 118 -> ...`) guarding `+2` / `×1.4` gates, 3D Weapons (`Lv2–Lv5`), and Coin Vaults on a 9-bay motorized conveyor.
+                - **Center Walled Enemy River (`0.0m`)**: Endless multi-archetype enemy waves, Golden Piñata Runners, volatile explosive barrels, and Center Siege Goliaths funneling straight down the middle before fanning out past the breach line (paced at a crisp `~4.65 m/s` on Normal for smooth 3-lane weaving).
+                - **Right High-Stakes Mega-Jackpot Vault (`+4.08m`)**: Towering 4–5 tire stacks with royal-gold rims guarding massive **Gold Jackpot Gates** (`+15`, `×2.0`, `+30`, `+50`, `×2.5`, `×3.0`), high-tier Weapons (`Lv4`/`Lv5`), and Mega Coin Vaults — with **100% persistent zero-decay HP** so you can chip away between center waves and unleash a golden squad explosion when it shatters!
+              - **Layer-Shrinking Tire Stacks & Vault Burst VFX**: Rubber tire stacks visibly shrink tier-by-tier as HP drops, erupting into flying tire debris, golden shockwaves, full-squad golden burst glow (`VAULT +15!`), and gold confetti on break.
+              - **Full Unicorn (Girls vs. Boys) & Tactical Theme Parity** preserved across Standard Bridge, Split Causeway, and Endless.
           files: BridgeBlitz-Pixel10XL.apk

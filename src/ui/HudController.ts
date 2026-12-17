@@ -927,7 +927,7 @@ export class HudController {
       <div class="sector-node__num">⇄</div>
       <div class="sector-node__info">
         <span class="sector-node__title">SPLIT CAUSEWAY SIEGE</span>
-        <span class="sector-node__sub">Left Ordnance Pod Queue vs Right Battalions • Stage ${save.splitCausewayStage} (Best: S${save.bestSplitStage})</span>
+        <span class="sector-node__sub">Left Armory • Center Horde • Right Mega-Vault • Stage ${save.splitCausewayStage} (Best: S${save.bestSplitStage})</span>
       </div>
       <span class="sector-node__status">${splitSelected ? 'ACTIVE' : 'DEPLOY'}</span>
     `;

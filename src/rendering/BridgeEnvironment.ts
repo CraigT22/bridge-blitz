@@ -1,6 +1,9 @@
 import * as THREE from 'three';
 import type { BoardLayout, SkinThemeId } from '../core/types';
-import { SPLIT_DIVIDER_X } from '../math/formationMath';
+import {
+  SPLIT_LEFT_DIVIDER_X,
+  SPLIT_RIGHT_DIVIDER_X,
+} from '../math/formationMath';
 import {
   createProceduralSurfaceTextures,
   getBiomeIndex,
@@ -669,109 +672,108 @@ export class BridgeEnvironment {
       color: 0x090d14,
       side: THREE.BackSide,
     });
+    const goldVaultConduitMat = new THREE.MeshBasicMaterial({
+      color: 0xffcf48,
+    });
 
-    // Grounded contact shadow along center seam
-    const shadow = new THREE.Mesh(
-      new THREE.PlaneGeometry(0.96, len + 0.6),
-      new THREE.MeshBasicMaterial({
-        color: 0x05080d,
-        transparent: true,
-        opacity: 0.46,
-        depthWrite: false,
-      })
-    );
-    shadow.rotation.x = -Math.PI / 2;
-    shadow.position.set(0, 0.022, -len / 2);
-    group.add(shadow);
+    const shadowGeo = new THREE.PlaneGeometry(0.76, len + 0.6);
+    const shadowMat = new THREE.MeshBasicMaterial({
+      color: 0x05080d,
+      transparent: true,
+      opacity: 0.44,
+      depthWrite: false,
+    });
+    const baseFootGeo = new THREE.BoxGeometry(0.36, 0.28, len);
+    const hazardEdgeGeo = new THREE.BoxGeometry(0.06, 0.12, len);
+    const wallPanelGeo = new THREE.BoxGeometry(0.20, 1.48, len);
+    const wallOutlineGeo = new THREE.BoxGeometry(0.25, 1.54, len + 0.08);
+    const conduitGeo = new THREE.BoxGeometry(0.025, 0.09, len - 0.6);
+    const topCapGeo = new THREE.BoxGeometry(0.26, 0.10, len + 0.1);
+    const ribGeo = new THREE.BoxGeometry(0.28, 1.42, 0.14);
+    const noseProwGeo = new THREE.CylinderGeometry(0.16, 0.23, 1.56, 6);
+    const noseOutlineGeo = new THREE.CylinderGeometry(0.20, 0.27, 1.62, 6);
+    const noseHazardGeo = new THREE.BoxGeometry(0.32, 0.46, 0.10);
+    const prowBeaconGeo = new THREE.OctahedronGeometry(0.14, 0);
 
-    // Flared concrete K-rail base + hazard trim
-    const baseFoot = new THREE.Mesh(
-      new THREE.BoxGeometry(0.50, 0.42, len),
-      concreteBarrierMat
-    );
-    baseFoot.position.set(0, 0.21, -len / 2);
-    group.add(baseFoot);
+    const wallSpecs = [
+      {
+        x: SPLIT_LEFT_DIVIDER_X,
+        outerConduitMat: this.leftConduitMat,
+        innerConduitMat: this.rightConduitMat,
+      },
+      {
+        x: SPLIT_RIGHT_DIVIDER_X,
+        outerConduitMat: goldVaultConduitMat,
+        innerConduitMat: this.rightConduitMat,
+      },
+    ] as const;
 
-    for (const sign of [-1, 1]) {
-      const hazardEdge = new THREE.Mesh(
-        new THREE.BoxGeometry(0.08, 0.16, len),
-        curbMat
+    for (const spec of wallSpecs) {
+      const wallGroup = new THREE.Group();
+      wallGroup.position.set(spec.x, 0, 0);
+
+      const shadow = new THREE.Mesh(shadowGeo, shadowMat);
+      shadow.rotation.x = -Math.PI / 2;
+      shadow.position.set(0, 0.022, -len / 2);
+      wallGroup.add(shadow);
+
+      const baseFoot = new THREE.Mesh(baseFootGeo, concreteBarrierMat);
+      baseFoot.position.set(0, 0.14, -len / 2);
+      wallGroup.add(baseFoot);
+
+      for (const sign of [-1, 1] as const) {
+        const hazardEdge = new THREE.Mesh(hazardEdgeGeo, curbMat);
+        hazardEdge.position.set(sign * 0.20, 0.07, -len / 2);
+        wallGroup.add(hazardEdge);
+      }
+
+      // Sleek 1.56m dark ballistic steel channel wall: channels center horde cleanly without hiding either side vault!
+      const wallPanel = new THREE.Mesh(wallPanelGeo, armorWallMat);
+      wallPanel.position.set(0, 0.80, -len / 2);
+      wallGroup.add(wallPanel);
+
+      const wallOutline = new THREE.Mesh(wallOutlineGeo, outlineMat);
+      wallOutline.position.set(0, 0.80, -len / 2);
+      wallGroup.add(wallOutline);
+
+      const isLeftWall = spec.x < 0;
+      const outerConduit = new THREE.Mesh(conduitGeo, spec.outerConduitMat);
+      outerConduit.position.set(isLeftWall ? -0.115 : 0.115, 1.18, -len / 2);
+      const innerConduit = new THREE.Mesh(conduitGeo, spec.innerConduitMat);
+      innerConduit.position.set(isLeftWall ? 0.115 : -0.115, 1.18, -len / 2);
+      wallGroup.add(outerConduit, innerConduit);
+
+      const topCap = new THREE.Mesh(topCapGeo, gunmetalMat);
+      topCap.position.set(0, 1.56, -len / 2);
+      wallGroup.add(topCap);
+
+      for (let zOff = -1.4; zOff >= -len + 2; zOff -= 8.0) {
+        const rib = new THREE.Mesh(ribGeo, gunmetalMat);
+        rib.position.set(0, 0.80, zOff);
+        wallGroup.add(rib);
+      }
+
+      const noseProw = new THREE.Mesh(noseProwGeo, gunmetalMat);
+      noseProw.position.set(0, 0.78, 0.05);
+      wallGroup.add(noseProw);
+
+      const noseOutline = new THREE.Mesh(noseOutlineGeo, outlineMat);
+      noseOutline.position.set(0, 0.78, 0.05);
+      wallGroup.add(noseOutline);
+
+      const noseHazard = new THREE.Mesh(noseHazardGeo, curbMat);
+      noseHazard.position.set(0, 0.62, 0.20);
+      wallGroup.add(noseHazard);
+
+      const prowBeacon = new THREE.Mesh(
+        prowBeaconGeo,
+        isLeftWall ? beaconGlowMat : goldVaultConduitMat
       );
-      hazardEdge.position.set(sign * 0.27, 0.09, -len / 2);
-      group.add(hazardEdge);
+      prowBeacon.position.set(0, 1.72, 0.05);
+      wallGroup.add(prowBeacon);
+
+      group.add(wallGroup);
     }
-
-    // Tall dark ballistic steel armor divider wall (~3.65m tall, towering over barrels & gates!) + watertight BackSide cel-outline
-    const wallPanel = new THREE.Mesh(
-      new THREE.BoxGeometry(0.26, 3.46, len),
-      armorWallMat
-    );
-    wallPanel.position.set(0, 1.82, -len / 2);
-    group.add(wallPanel);
-
-    const wallOutline = new THREE.Mesh(
-      new THREE.BoxGeometry(0.32, 3.54, len + 0.08),
-      outlineMat
-    );
-    wallOutline.position.set(0, 1.82, -len / 2);
-    group.add(wallOutline);
-
-    // Glowing Asymmetric Telemetry Conduits (themed dynamically per skin & biome)
-    const leftConduit = new THREE.Mesh(
-      new THREE.BoxGeometry(0.025, 0.11, len - 0.6),
-      this.leftConduitMat
-    );
-    leftConduit.position.set(-0.145, 2.42, -len / 2);
-    const rightConduit = new THREE.Mesh(
-      new THREE.BoxGeometry(0.025, 0.11, len - 0.6),
-      this.rightConduitMat
-    );
-    rightConduit.position.set(0.145, 2.42, -len / 2);
-    group.add(leftConduit, rightConduit);
-
-    // Top gunmetal coping rail + repeating vertical steel H-beam ribs
-    const topCap = new THREE.Mesh(
-      new THREE.BoxGeometry(0.34, 0.14, len + 0.1),
-      gunmetalMat
-    );
-    topCap.position.set(0, 3.60, -len / 2);
-    group.add(topCap);
-
-    const ribGeo = new THREE.BoxGeometry(0.38, 3.38, 0.18);
-    for (let zOff = -1.2; zOff >= -len + 2; zOff -= 6.5) {
-      const rib = new THREE.Mesh(ribGeo, gunmetalMat);
-      rib.position.set(0, 1.82, zOff);
-      group.add(rib);
-    }
-
-    // Front Faceted Hexagonal Breach-Line Nose Prow + Warning Beacon at localZ = 0
-    const noseProw = new THREE.Mesh(
-      new THREE.CylinderGeometry(0.22, 0.32, 3.62, 6),
-      gunmetalMat
-    );
-    noseProw.position.set(0, 1.81, 0.05);
-    group.add(noseProw);
-
-    const noseOutline = new THREE.Mesh(
-      new THREE.CylinderGeometry(0.27, 0.37, 3.68, 6),
-      outlineMat
-    );
-    noseOutline.position.set(0, 1.81, 0.05);
-    group.add(noseOutline);
-
-    const noseHazard = new THREE.Mesh(
-      new THREE.BoxGeometry(0.44, 0.72, 0.12),
-      curbMat
-    );
-    noseHazard.position.set(0, 1.15, 0.25);
-    group.add(noseHazard);
-
-    const prowBeacon = new THREE.Mesh(
-      new THREE.OctahedronGeometry(0.19, 0),
-      beaconGlowMat
-    );
-    prowBeacon.position.set(0, 3.78, 0.05);
-    group.add(prowBeacon);
 
     return group;
   }
@@ -839,7 +841,7 @@ export class BridgeEnvironment {
     this.splitDividerGroup.visible = isSplit;
     this.dividerRetracted = false;
     this.dividerCurrentY = 0;
-    this.splitDividerGroup.position.set(SPLIT_DIVIDER_X, 0, dividerTipWorldZ);
+    this.splitDividerGroup.position.set(0, 0, dividerTipWorldZ);
   }
 
   public setDividerRetracted(retracted: boolean): void {

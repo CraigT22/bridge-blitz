@@ -11,7 +11,8 @@ import {
   computeSquadOuterRadius,
   evalSplitQueueOffsetZ,
   SOLDIER_SAFE_LIMIT_X,
-  SPLIT_DIVIDER_X,
+  SPLIT_LEFT_DIVIDER_X,
+  SPLIT_RIGHT_DIVIDER_X,
   SPLIT_QUEUE_VISIBLE_SLOTS,
 } from '../math/formationMath';
 import { getWeaponDisplaySpec } from '../math/weaponMath';
@@ -32,24 +33,23 @@ import {
   type EnemyProjectileSystem,
 } from './EnemyProjectileSystem';
 import type { EliminatedEnemyEvent } from './EnemyWave';
-import {
-  SHARED_BARREL_GEOS,
-  SHARED_DRUM_TEX,
-  SHARED_GLOW_TEX,
-  SHARED_HOOP_GEO,
-} from './SupplyDrum';
+import { SHARED_GLOW_TEX } from './SupplyDrum';
 
-// Asymmetric Split Causeway Columns around SPLIT_DIVIDER_X (-0.88):
-// - Left Power-Up Column [-6.12, -0.88] = 5.24m wide (0.75x = 25% smaller than Right!) -> center -3.50
-// - Right Enemy Column   [-0.88, +6.12] = 7.00m wide -> center +2.62
-export const LEFT_LANE_CENTER_X = -3.50;
-export const RIGHT_LANE_CENTER_X = 2.62;
-const VISIBLE_QUEUE_SLOTS = SPLIT_QUEUE_VISIBLE_SLOTS;
-const LEFT_BARREL_SCALE_X = 1.46;
-const LEFT_BARREL_SCALE_YZ = 1.14;
-const BARREL_HIT_HALF_WIDTH_X = 2.42;
-const LEFT_GATE_PANEL_WIDTH = 4.44;
-const LEFT_GATE_PANEL_HEIGHT = 1.78;
+// v8.8.0 3-Lane Center-Horde Split Causeway Layout around SPLIT_LEFT_DIVIDER_X (-2.04) & SPLIT_RIGHT_DIVIDER_X (+2.04):
+// - Left Quick-Build Armory Lane:  [-6.12, -2.04] (4.08m wide) -> center -4.08
+// - Center Walled Enemy River:     [-2.04, +2.04] (4.08m wide) -> center  0.00
+// - Right Mega-Jackpot Vault Lane: [+2.04, +6.12] (4.08m wide) -> center +4.08
+export const LEFT_LANE_CENTER_X = -4.08;
+export const CENTER_HORDE_X = 0.0;
+export const RIGHT_LANE_CENTER_X = CENTER_HORDE_X;
+export const RIGHT_VAULT_CENTER_X = 4.08;
+
+const VISIBLE_LEFT_SLOTS = SPLIT_QUEUE_VISIBLE_SLOTS;
+const VISIBLE_RIGHT_SLOTS = 7;
+const MAX_TIRE_LAYERS = 5;
+const BARREL_HIT_HALF_WIDTH_X = 1.92;
+const SIDE_GATE_PANEL_WIDTH = 3.24;
+const SIDE_GATE_PANEL_HEIGHT = 1.72;
 const MAX_CAUSEWAY_TROOPERS = 1600;
 const MAX_SPLIT_BARRELS = 8;
 const CELEBRATION_SPARK_COUNT = 14;
@@ -70,14 +70,15 @@ export type SplitBarrelHitResult =
       readonly worldX: number;
       readonly worldZ: number;
       readonly reward: SplitNodeReward;
+      readonly isRightMegaVault?: boolean;
     };
 
 const _missResult: SplitBarrelHitResult = { type: 'NONE' };
 
 const GATE_OPACITY_CURVE = [1.0, 0.98, 0.94, 0.90, 0.84, 0.76, 0.64, 0.46, 0.24] as const;
-const HP_OPACITY_CURVE = [1.0, 0.85, 0.58, 0.36, 0.22, 0.12, 0.06, 0.02, 0.0] as const;
+const HP_OPACITY_CURVE = [1.0, 0.88, 0.64, 0.42, 0.26, 0.14, 0.06, 0.02, 0.0] as const;
 const BADGE_OPACITY_CURVE = [1.0, 0.98, 0.95, 0.92, 0.86, 0.78, 0.66, 0.48, 0.22] as const;
-const BADGE_SCALE_CURVE = [1.0, 1.06, 1.12, 1.16, 1.16, 1.14, 1.08, 0.98, 0.86] as const;
+const BADGE_SCALE_CURVE = [1.0, 1.05, 1.10, 1.14, 1.14, 1.12, 1.06, 0.96, 0.86] as const;
 const PEDESTAL_SCALE_CURVE = [1.0, 1.0, 1.02, 1.02, 1.0, 0.96, 0.90, 0.82, 0.74] as const;
 const HALO_OPACITY_CURVE = [0.88, 0.78, 0.68, 0.58, 0.48, 0.38, 0.28, 0.18, 0.08] as const;
 const BRIGHTNESS_CURVE = [1.0, 0.96, 0.92, 0.88, 0.84, 0.78, 0.72, 0.64, 0.56] as const;
@@ -99,6 +100,43 @@ function createHeadlessTextureFallback(): THREE.Texture {
   return tex;
 }
 
+let _tireTreadTex: THREE.Texture | null = null;
+function getTireTreadTexture(): THREE.Texture {
+  if (_tireTreadTex) return _tireTreadTex;
+  if (typeof document === 'undefined') {
+    _tireTreadTex = createHeadlessTextureFallback();
+    return _tireTreadTex;
+  }
+  const canvas = document.createElement('canvas');
+  canvas.width = 256;
+  canvas.height = 128;
+  const ctx = canvas.getContext('2d')!;
+  ctx.fillStyle = '#202630';
+  ctx.fillRect(0, 0, 256, 128);
+
+  // Chunky off-road rubber tire tread blocks for crisp cel readability
+  for (let x = 0; x < 256; x += 32) {
+    ctx.fillStyle = '#313a48';
+    ctx.fillRect(x + 3, 10, 22, 42);
+    ctx.fillRect(x + 11, 74, 22, 42);
+    ctx.fillStyle = 'rgba(255,255,255,0.12)';
+    ctx.fillRect(x + 3, 10, 22, 4);
+    ctx.fillRect(x + 11, 74, 22, 4);
+    ctx.fillStyle = '#0e1218';
+    ctx.fillRect(x + 25, 0, 5, 128);
+  }
+  ctx.fillStyle = '#121720';
+  ctx.fillRect(0, 56, 256, 14);
+
+  const tex = new THREE.CanvasTexture(canvas);
+  tex.wrapS = THREE.RepeatWrapping;
+  tex.wrapT = THREE.RepeatWrapping;
+  tex.repeat.set(4, 1);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  _tireTreadTex = tex;
+  return tex;
+}
+
 let _conveyorBeltTex: THREE.Texture | null = null;
 function getConveyorBeltTexture(): THREE.Texture {
   if (_conveyorBeltTex) return _conveyorBeltTex;
@@ -114,7 +152,6 @@ function getConveyorBeltTexture(): THREE.Texture {
   ctx.fillStyle = '#141c2c';
   ctx.fillRect(0, 0, 256, 256);
 
-  // Recessed armored conveyor slats
   for (let y = 0; y < 256; y += 64) {
     ctx.fillStyle = '#1a2539';
     ctx.fillRect(16, y + 4, 224, 52);
@@ -124,14 +161,12 @@ function getConveyorBeltTexture(): THREE.Texture {
     ctx.fillRect(16, y + 54, 224, 4);
   }
 
-  // Side guide ticks
   ctx.fillStyle = 'rgba(255, 255, 255, 0.28)';
   for (let y = 12; y < 256; y += 32) {
     ctx.fillRect(6, y, 8, 14);
     ctx.fillRect(242, y, 8, 14);
   }
 
-  // Crisp glowing forward (+Z toward squad) chevrons tinted by material color
   ctx.strokeStyle = 'rgba(255, 255, 255, 0.44)';
   ctx.lineWidth = 7;
   ctx.lineCap = 'round';
@@ -175,42 +210,37 @@ function getBayPadTexture(): THREE.Texture {
   ctx.fillStyle = 'rgba(255, 255, 255, 0.08)';
   ctx.fillRect(14, 14, 228, 228);
 
-  // Bright chamfered corner dock brackets + center forward chevron
   ctx.strokeStyle = 'rgba(255, 255, 255, 0.92)';
   ctx.lineWidth = 10;
   ctx.lineCap = 'square';
   const c = 48;
-  // Top-left
   ctx.beginPath();
   ctx.moveTo(14, 14 + c);
   ctx.lineTo(14, 14);
   ctx.lineTo(14 + c, 14);
   ctx.stroke();
-  // Top-right
   ctx.beginPath();
   ctx.moveTo(242 - c, 14);
   ctx.lineTo(242, 14);
   ctx.lineTo(242, 14 + c);
   ctx.stroke();
-  // Bottom-left
   ctx.beginPath();
   ctx.moveTo(14, 242 - c);
   ctx.lineTo(14, 242);
   ctx.lineTo(14 + c, 242);
   ctx.stroke();
-  // Bottom-right
   ctx.beginPath();
   ctx.moveTo(242 - c, 242);
   ctx.lineTo(242, 242);
   ctx.lineTo(242, 242 - c);
   ctx.stroke();
 
-  ctx.lineWidth = 8;
-  ctx.lineJoin = 'round';
+  ctx.strokeStyle = 'rgba(255, 255, 255, 0.45)';
+  ctx.lineWidth = 6;
   ctx.beginPath();
-  ctx.moveTo(86, 178);
-  ctx.lineTo(128, 206);
-  ctx.lineTo(170, 178);
+  ctx.moveTo(96, 108);
+  ctx.lineTo(128, 136);
+  ctx.lineTo(160, 108);
   ctx.stroke();
 
   const tex = new THREE.CanvasTexture(canvas);
@@ -245,14 +275,17 @@ function getMilestoneBeamTexture(): THREE.Texture {
   return tex;
 }
 
-interface LeftQueueVisualSlot {
+interface SideQueueVisualSlot {
   readonly entityId: number;
+  readonly isRightMegaVault: boolean;
   readonly group: THREE.Group;
-  readonly barrelPivot: THREE.Group;
-  readonly barrelMat: THREE.MeshStandardMaterial;
-  readonly hoopMat: THREE.MeshStandardMaterial;
+  readonly tireStackPivot: THREE.Group;
+  readonly tireLayers: THREE.Group[];
+  readonly tireRubberMat: THREE.MeshStandardMaterial;
+  readonly tireRimMat: THREE.MeshStandardMaterial;
   readonly hpTex: EditableArcadeHpTexture;
   readonly hpMat: THREE.MeshBasicMaterial;
+  readonly hpMesh: THREE.Mesh;
   readonly gateArchGroup: THREE.Group;
   readonly gatePanel: THREE.Mesh;
   readonly gateMat: THREE.MeshBasicMaterial;
@@ -274,8 +307,29 @@ interface LeftQueueVisualSlot {
     Record<WeaponTierId, THREE.MeshBasicMaterial>
   >;
   boundNodeIndex: number;
+  baseTireCount: number;
   flashTimer: number;
   flashCooldown: number;
+}
+
+interface SharedQueueMeshes {
+  readonly tireTreadTex: THREE.Texture;
+  readonly tireGeo: THREE.TorusGeometry;
+  readonly tireOutlineGeo: THREE.TorusGeometry;
+  readonly hubGeo: THREE.CylinderGeometry;
+  readonly outlineMat: THREE.MeshBasicMaterial;
+  readonly postGeo: THREE.CylinderGeometry;
+  readonly postOutlineGeo: THREE.CylinderGeometry;
+  readonly capGeo: THREE.OctahedronGeometry;
+  readonly capOutlineGeo: THREE.OctahedronGeometry;
+  readonly shadowGeo: THREE.CircleGeometry;
+  readonly shadowMat: THREE.MeshBasicMaterial;
+  readonly bayPadTex: THREE.Texture;
+  readonly bayPadGeo: THREE.PlaneGeometry;
+  readonly beamTex: THREE.Texture;
+  readonly beamGeo: THREE.CylinderGeometry;
+  readonly badgeGeo: THREE.PlaneGeometry;
+  readonly coinBadgeGeo: THREE.PlaneGeometry;
 }
 
 export class SplitCausewayController {
@@ -291,12 +345,19 @@ export class SplitCausewayController {
   public lastStepFiredBolt = false;
   public lastStepStartedCharge = false;
 
+  // Left Quick-Build Armory Queue state
   public queueCursor = 0;
   public queueTotal = 0;
   public frontBarrelMaxHp = 15;
   public frontBarrelHp = 15;
 
-  // Right-Lane Multi-Echelon Battalion SoA (zero per-frame allocations)
+  // Right Mega-Jackpot Vault Queue state
+  public rightQueueCursor = 0;
+  public rightQueueTotal = 0;
+  public frontRightBarrelMaxHp = 800;
+  public frontRightBarrelHp = 800;
+
+  // Center-Lane Walled Enemy River Battalion SoA (zero per-frame allocations)
   public readonly unitCountCap = MAX_CAUSEWAY_TROOPERS;
   public totalTroopers = 0;
   public rightAliveCount = 0;
@@ -319,7 +380,7 @@ export class SplitCausewayController {
   public readonly unitHitFlash = new Float32Array(MAX_CAUSEWAY_TROOPERS);
   public readonly unitCoins = new Float32Array(MAX_CAUSEWAY_TROOPERS);
 
-  // Periodic explosive barrels inside Right-Corridor enemy echelons
+  // Periodic explosive barrels inside Center-Corridor enemy echelons
   public barrelCount = 0;
   public readonly barrelAlive = new Uint8Array(MAX_SPLIT_BARRELS);
   public readonly barrelX = new Float32Array(MAX_SPLIT_BARRELS);
@@ -349,21 +410,31 @@ export class SplitCausewayController {
   };
 
   private skinTheme: SkinThemeId = 'TACTICAL';
-  private readonly pylonMat: THREE.MeshStandardMaterial;
-  private readonly conveyorGroup = new THREE.Group();
+  private readonly leftPylonMat: THREE.MeshStandardMaterial;
+  private readonly rightGoldPylonMat: THREE.MeshStandardMaterial;
+  private readonly leftConveyorGroup = new THREE.Group();
+  private readonly rightConveyorGroup = new THREE.Group();
   private readonly conveyorBeltTex: THREE.Texture;
-  private readonly conveyorBeltMat: THREE.MeshBasicMaterial;
-  private readonly conveyorTrimMat: THREE.MeshBasicMaterial;
+  private readonly leftConveyorBeltMat: THREE.MeshBasicMaterial;
+  private readonly leftConveyorTrimMat: THREE.MeshBasicMaterial;
+  private readonly rightConveyorBeltMat: THREE.MeshBasicMaterial;
+  private readonly rightConveyorTrimMat: THREE.MeshBasicMaterial;
+
   private queueDefs: ReadonlyArray<SplitBarrelNodeDefinition> = [];
-  private readonly visualSlots: LeftQueueVisualSlot[] = [];
+  private rightQueueDefs: ReadonlyArray<SplitBarrelNodeDefinition> = [];
+  private readonly visualSlots: SideQueueVisualSlot[] = [];
+  private readonly rightVisualSlots: SideQueueVisualSlot[] = [];
+
   private slideProgress = 0;
   private advanceLockTimer = 0;
+  private rightSlideProgress = 0;
+  private rightAdvanceLockTimer = 0;
   private spinClock = 0;
   private queueSinkY = 0;
   private shooterCooldown = 1.1;
   private chargerCooldown = 1.9;
 
-  // Golden Squad Celebration Ring + Rising Starburst (triggered on barrel+gate break!)
+  // Golden Squad Celebration Ring + Rising Starburst (triggered on tire stack + gate break!)
   private readonly celebrationGroup = new THREE.Group();
   private readonly celebrationOuterRingMat: THREE.MeshBasicMaterial;
   private readonly celebrationInnerRingMat: THREE.MeshBasicMaterial;
@@ -373,323 +444,116 @@ export class SplitCausewayController {
   private celebrationTimer = 0;
 
   constructor() {
-    this.pylonMat = new THREE.MeshStandardMaterial({
+    this.leftPylonMat = new THREE.MeshStandardMaterial({
       color: 0x18f2c8,
       emissive: 0x065448,
       roughness: 0.28,
       metalness: 0.34,
     });
+    this.rightGoldPylonMat = new THREE.MeshStandardMaterial({
+      color: 0xffd244,
+      emissive: 0x6b4808,
+      roughness: 0.24,
+      metalness: 0.52,
+    });
 
-    // Motorized Left-Lane Armory Conveyor spanning the full 108m split divider length
+    // Dual Motorized Side Conveyors (Left Quick-Build Armory | Right Mega-Jackpot Gold Vault)
     this.conveyorBeltTex = getConveyorBeltTexture();
-    this.conveyorBeltMat = new THREE.MeshBasicMaterial({
+    this.leftConveyorBeltMat = new THREE.MeshBasicMaterial({
       map: this.conveyorBeltTex,
       color: 0x22e4cc,
       transparent: true,
       opacity: 0.72,
       depthWrite: false,
     });
-    this.conveyorTrimMat = new THREE.MeshBasicMaterial({
+    this.leftConveyorTrimMat = new THREE.MeshBasicMaterial({
       color: 0x20f4d8,
     });
-    const conveyorBeltMesh = new THREE.Mesh(
-      new THREE.PlaneGeometry(4.06, 108),
-      this.conveyorBeltMat
-    );
-    conveyorBeltMesh.rotation.x = -Math.PI / 2;
-    conveyorBeltMesh.position.set(0, 0.018, 0);
-    this.conveyorGroup.add(conveyorBeltMesh);
+    this.rightConveyorBeltMat = new THREE.MeshBasicMaterial({
+      map: this.conveyorBeltTex,
+      color: 0xffb830,
+      transparent: true,
+      opacity: 0.74,
+      depthWrite: false,
+    });
+    this.rightConveyorTrimMat = new THREE.MeshBasicMaterial({
+      color: 0xffd44d,
+    });
 
     const railBodyMat = new THREE.MeshStandardMaterial({
       color: 0x1d2a3d,
       roughness: 0.42,
       metalness: 0.52,
     });
-    const sideRailGeo = new THREE.BoxGeometry(0.14, 0.10, 108);
-    const trimRailGeo = new THREE.BoxGeometry(0.055, 0.04, 108);
-    for (const sign of [-1, 1] as const) {
-      const rail = new THREE.Mesh(sideRailGeo, railBodyMat);
-      rail.position.set(sign * 2.06, 0.05, 0);
-      const trim = new THREE.Mesh(trimRailGeo, this.conveyorTrimMat);
-      trim.position.set(sign * 1.96, 0.11, 0);
-      this.conveyorGroup.add(rail, trim);
-    }
-    this.conveyorGroup.visible = false;
-    this.root.add(this.conveyorGroup);
+    const conveyorBeltGeo = new THREE.PlaneGeometry(3.46, 108);
+    const sideRailGeo = new THREE.BoxGeometry(0.12, 0.09, 108);
+    const trimRailGeo = new THREE.BoxGeometry(0.05, 0.038, 108);
 
-    const outlineMat = new THREE.MeshBasicMaterial({
-      color: 0x070c14,
-      side: THREE.BackSide,
-    });
-    const barrelOutlineMat = new THREE.MeshBasicMaterial({
-      color: 0x070c14,
-      side: THREE.BackSide,
-    });
+    const buildConveyorTrack = (
+      targetGroup: THREE.Group,
+      beltMat: THREE.MeshBasicMaterial,
+      trimMat: THREE.MeshBasicMaterial
+    ): void => {
+      const beltMesh = new THREE.Mesh(conveyorBeltGeo, beltMat);
+      beltMesh.rotation.x = -Math.PI / 2;
+      beltMesh.position.set(0, 0.018, 0);
+      targetGroup.add(beltMesh);
 
-    const postGeo = new THREE.CylinderGeometry(0.135, 0.18, 3.22, 6);
-    const postOutlineGeo = new THREE.CylinderGeometry(0.185, 0.23, 3.28, 6);
-    const capGeo = new THREE.OctahedronGeometry(0.19, 0);
-    const capOutlineGeo = new THREE.OctahedronGeometry(0.24, 0);
-    const shadowGeo = new THREE.CircleGeometry(1.92, 10);
-    const shadowMat = new THREE.MeshBasicMaterial({
-      color: 0x05080d,
-      transparent: true,
-      opacity: 0.48,
-      depthWrite: false,
-    });
-    const bayPadTex = getBayPadTexture();
-    const bayPadGeo = new THREE.PlaneGeometry(3.96, 4.10);
-    const beamTex = getMilestoneBeamTexture();
-    const beamGeo = new THREE.CylinderGeometry(0.84, 1.32, 3.85, 12, 1, true);
-    const badgeGeo = new THREE.PlaneGeometry(2.58, 0.74);
-    const coinBadgeGeo = new THREE.PlaneGeometry(2.38, 0.68);
-
-    for (let s = 0; s < VISIBLE_QUEUE_SLOTS; s++) {
-      const group = new THREE.Group();
-      group.position.set(LEFT_LANE_CENTER_X, 0, -evalSplitQueueOffsetZ(s));
-
-      const shadow = new THREE.Mesh(shadowGeo, shadowMat);
-      shadow.rotation.x = -Math.PI / 2;
-      shadow.position.set(0, 0.022, 0.06);
-      group.add(shadow);
-
-      // Glowing per-bay dock pad
-      const bayPadMat = new THREE.MeshBasicMaterial({
-        map: bayPadTex,
-        color: 0x24f0d4,
-        transparent: true,
-        opacity: 0.72,
-        depthWrite: false,
-      });
-      const bayPadMesh = new THREE.Mesh(bayPadGeo, bayPadMat);
-      bayPadMesh.rotation.x = -Math.PI / 2;
-      bayPadMesh.position.set(0, 0.025, -0.35);
-      group.add(bayPadMesh);
-
-      // Vertical milestone spotlight cone for Weapons, Jackpots & Coin Vaults
-      const milestoneBeamMat = new THREE.MeshBasicMaterial({
-        map: beamTex,
-        color: 0xffcf48,
-        transparent: true,
-        opacity: 0.20,
-        blending: THREE.AdditiveBlending,
-        side: THREE.DoubleSide,
-        depthWrite: false,
-      });
-      const milestoneBeamMesh = new THREE.Mesh(beamGeo, milestoneBeamMat);
-      milestoneBeamMesh.position.set(0, 1.94, -1.65);
-      milestoneBeamMesh.visible = false;
-      group.add(milestoneBeamMesh);
-
-      // Chunky Armored Ordnance Barrel filling ~68% of the Left Power-Up Column width (comp silhouette!)
-      const barrelPivot = new THREE.Group();
-      barrelPivot.scale.set(LEFT_BARREL_SCALE_X, LEFT_BARREL_SCALE_YZ, LEFT_BARREL_SCALE_YZ);
-
-      const barrelMat = new THREE.MeshStandardMaterial({
-        color: 0x7ceef2,
-        map: SHARED_DRUM_TEX,
-        roughness: 0.38,
-        metalness: 0.36,
-        emissive: 0x000000,
-      });
-      const hoopMat = new THREE.MeshStandardMaterial({
-        color: 0x8cc8ff,
-        roughness: 0.28,
-        metalness: 0.48,
-        emissive: 0x000000,
-      });
-
-      const barrelMesh = new THREE.Mesh(SHARED_BARREL_GEOS.bodyGeo, barrelMat);
-      barrelMesh.position.y = 1.02;
-      barrelPivot.add(barrelMesh);
-
-      for (const hx of [-0.68, 0.68]) {
-        const hoop = new THREE.Mesh(SHARED_HOOP_GEO, hoopMat);
-        hoop.position.set(hx, 1.02, 0);
-        barrelPivot.add(hoop);
+      for (const sign of [-1, 1] as const) {
+        const rail = new THREE.Mesh(sideRailGeo, railBodyMat);
+        rail.position.set(sign * 1.76, 0.045, 0);
+        const trim = new THREE.Mesh(trimRailGeo, trimMat);
+        trim.position.set(sign * 1.67, 0.10, 0);
+        targetGroup.add(rail, trim);
       }
+      targetGroup.visible = false;
+      this.root.add(targetGroup);
+    };
 
-      const barrelOutline = new THREE.Mesh(SHARED_BARREL_GEOS.outlineGeo, barrelOutlineMat);
-      barrelOutline.position.y = 1.02;
-      barrelPivot.add(barrelOutline);
-      group.add(barrelPivot);
+    buildConveyorTrack(this.leftConveyorGroup, this.leftConveyorBeltMat, this.leftConveyorTrimMat);
+    buildConveyorTrack(
+      this.rightConveyorGroup,
+      this.rightConveyorBeltMat,
+      this.rightConveyorTrimMat
+    );
 
-      // Compact Dark-Glass Tactical HUD HP Plaque mounted low on barrel face (cleanly below raised gates!)
-      const hpTex = new EditableArcadeHpTexture();
-      const hpMat = new THREE.MeshBasicMaterial({
-        map: hpTex.texture,
+    const shared: SharedQueueMeshes = {
+      tireTreadTex: getTireTreadTexture(),
+      tireGeo: new THREE.TorusGeometry(0.88, 0.24, 10, 18),
+      tireOutlineGeo: new THREE.TorusGeometry(0.88, 0.285, 10, 18),
+      hubGeo: new THREE.CylinderGeometry(0.56, 0.56, 0.32, 12),
+      outlineMat: new THREE.MeshBasicMaterial({
+        color: 0x070c14,
+        side: THREE.BackSide,
+      }),
+      postGeo: new THREE.CylinderGeometry(0.115, 0.155, 3.05, 6),
+      postOutlineGeo: new THREE.CylinderGeometry(0.16, 0.20, 3.11, 6),
+      capGeo: new THREE.OctahedronGeometry(0.16, 0),
+      capOutlineGeo: new THREE.OctahedronGeometry(0.205, 0),
+      shadowGeo: new THREE.CircleGeometry(1.48, 12),
+      shadowMat: new THREE.MeshBasicMaterial({
+        color: 0x05080d,
         transparent: true,
+        opacity: 0.48,
         depthWrite: false,
-      });
-      const hpMesh = new THREE.Mesh(new THREE.PlaneGeometry(2.38, 1.18), hpMat);
-      hpMesh.position.set(0, 0.94, 1.32);
-      hpMesh.renderOrder = (VISIBLE_QUEUE_SLOTS - s) * 2 + 1;
-      group.add(hpMesh);
+      }),
+      bayPadTex: getBayPadTexture(),
+      bayPadGeo: new THREE.PlaneGeometry(3.36, 3.80),
+      beamTex: getMilestoneBeamTexture(),
+      beamGeo: new THREE.CylinderGeometry(0.74, 1.18, 3.85, 12, 1, true),
+      badgeGeo: new THREE.PlaneGeometry(2.38, 0.70),
+      coinBadgeGeo: new THREE.PlaneGeometry(2.22, 0.64),
+    };
 
-      // Sleek Half-Bridge Hex-Grid Holo-Gate Arch tucked tightly behind pod (`z = -1.70`)
-      const gateArchGroup = new THREE.Group();
-      gateArchGroup.position.set(0, 0, -1.70);
-
-      for (const px of [-LEFT_GATE_PANEL_WIDTH * 0.5 - 0.04, LEFT_GATE_PANEL_WIDTH * 0.5 + 0.04]) {
-        const post = new THREE.Mesh(postGeo, this.pylonMat);
-        post.position.set(px, 1.61, 0);
-        const postOutline = new THREE.Mesh(postOutlineGeo, outlineMat);
-        postOutline.position.set(px, 1.61, 0);
-        const cap = new THREE.Mesh(capGeo, this.pylonMat);
-        cap.position.set(px, 3.28, 0);
-        const capOutline = new THREE.Mesh(capOutlineGeo, outlineMat);
-        capOutline.position.set(px, 3.28, 0);
-        gateArchGroup.add(post, postOutline, cap, capOutline);
-      }
-
-      const gateTex = new EditableGateTexture(false);
-      const gateMat = new THREE.MeshBasicMaterial({
-        map: gateTex.texture,
-        transparent: true,
-        side: THREE.DoubleSide,
-        depthWrite: false,
-      });
-      const gatePanel = new THREE.Mesh(
-        new THREE.PlaneGeometry(LEFT_GATE_PANEL_WIDTH, LEFT_GATE_PANEL_HEIGHT),
-        gateMat
+    for (let s = 0; s < VISIBLE_LEFT_SLOTS; s++) {
+      this.visualSlots.push(
+        this.createQueueVisualSlot(s, LEFT_LANE_CENTER_X, 620 + s, false, shared)
       );
-      gatePanel.position.set(0, 2.28, 0);
-      gatePanel.renderOrder = (VISIBLE_QUEUE_SLOTS - s) * 2;
-      gateArchGroup.add(gatePanel);
-      group.add(gateArchGroup);
-
-      // Paired 3D Weapon / Coin Pedestal behind barrel (`z = -1.55`)
-      const rewardPedestalGroup = new THREE.Group();
-      rewardPedestalGroup.position.set(0, 2.66, -1.55);
-
-      const glowHaloMat = new THREE.MeshBasicMaterial({
-        map: SHARED_GLOW_TEX,
-        color: 0xffdf66,
-        transparent: true,
-        blending: THREE.AdditiveBlending,
-        depthWrite: false,
-        toneMapped: false,
-      });
-      const glowHaloMesh = new THREE.Mesh(new THREE.PlaneGeometry(2.35, 2.35), glowHaloMat);
-      glowHaloMesh.position.set(0, 0.06, -0.16);
-      rewardPedestalGroup.add(glowHaloMesh);
-
-      const coinGroup = createGoldCoinPickupGroup();
-      coinGroup.scale.setScalar(1.22);
-      rewardPedestalGroup.add(coinGroup);
-
-      const coinBadgeMat = new THREE.MeshBasicMaterial({
-        map: createStaticCoinBadgeTexture(80, this.skinTheme),
-        transparent: true,
-        depthWrite: false,
-      });
-      const coinBadgeMesh = new THREE.Mesh(coinBadgeGeo, coinBadgeMat);
-      coinBadgeMesh.position.set(0, 0.96, 0.12);
-      coinBadgeMesh.renderOrder = (VISIBLE_QUEUE_SLOTS - s) * 2;
-      coinBadgeMesh.visible = false;
-      rewardPedestalGroup.add(coinBadgeMesh);
-
-      const buildBadgeMatSet = (
-        theme: SkinThemeId
-      ): Record<WeaponTierId, THREE.MeshBasicMaterial> => ({
-        1: new THREE.MeshBasicMaterial({
-          map: createStaticWeaponBadgeTexture(1, theme),
-          transparent: true,
-          depthWrite: false,
-        }),
-        2: new THREE.MeshBasicMaterial({
-          map: createStaticWeaponBadgeTexture(2, theme),
-          transparent: true,
-          depthWrite: false,
-        }),
-        3: new THREE.MeshBasicMaterial({
-          map: createStaticWeaponBadgeTexture(3, theme),
-          transparent: true,
-          depthWrite: false,
-        }),
-        4: new THREE.MeshBasicMaterial({
-          map: createStaticWeaponBadgeTexture(4, theme),
-          transparent: true,
-          depthWrite: false,
-        }),
-        5: new THREE.MeshBasicMaterial({
-          map: createStaticWeaponBadgeTexture(5, theme),
-          transparent: true,
-          depthWrite: false,
-        }),
-      });
-      const buildBadgeMeshSet = (
-        mats: Record<WeaponTierId, THREE.MeshBasicMaterial>
-      ): Record<WeaponTierId, THREE.Mesh> => ({
-        1: new THREE.Mesh(badgeGeo, mats[1]),
-        2: new THREE.Mesh(badgeGeo, mats[2]),
-        3: new THREE.Mesh(badgeGeo, mats[3]),
-        4: new THREE.Mesh(badgeGeo, mats[4]),
-        5: new THREE.Mesh(badgeGeo, mats[5]),
-      });
-
-      const weaponRigsByTheme: Record<
-        SkinThemeId,
-        Partial<Record<WeaponTierId, ShowcaseWeaponRig>>
-      > = {
-        TACTICAL: {},
-        UNICORN: {},
-      };
-      const weaponBadgeMatsByTheme: Record<
-        SkinThemeId,
-        Record<WeaponTierId, THREE.MeshBasicMaterial>
-      > = {
-        TACTICAL: buildBadgeMatSet('TACTICAL'),
-        UNICORN: buildBadgeMatSet('UNICORN'),
-      };
-      const weaponBadgesByTheme: Record<SkinThemeId, Record<WeaponTierId, THREE.Mesh>> = {
-        TACTICAL: buildBadgeMeshSet(weaponBadgeMatsByTheme.TACTICAL),
-        UNICORN: buildBadgeMeshSet(weaponBadgeMatsByTheme.UNICORN),
-      };
-
-      for (const theme of ['TACTICAL', 'UNICORN'] as const) {
-        for (const t of [1, 2, 3, 4, 5] as const) {
-          const badge = weaponBadgesByTheme[theme][t];
-          badge.position.set(0, 1.02, 0.12);
-          badge.renderOrder = (VISIBLE_QUEUE_SLOTS - s) * 2;
-          badge.visible = false;
-          rewardPedestalGroup.add(badge);
-        }
-      }
-
-      group.add(rewardPedestalGroup);
-      group.visible = false;
-      this.root.add(group);
-
-      this.visualSlots.push({
-        entityId: 620 + s,
-        group,
-        barrelPivot,
-        barrelMat,
-        hoopMat,
-        hpTex,
-        hpMat,
-        gateArchGroup,
-        gatePanel,
-        gateMat,
-        gateTex,
-        bayPadMat,
-        bayPadMesh,
-        milestoneBeamMat,
-        milestoneBeamMesh,
-        rewardPedestalGroup,
-        glowHaloMat,
-        glowHaloMesh,
-        coinGroup,
-        coinBadgeMat,
-        coinBadgeMesh,
-        weaponRigsByTheme,
-        weaponBadgesByTheme,
-        weaponBadgeMatsByTheme,
-        boundNodeIndex: -1,
-        flashTimer: 0,
-        flashCooldown: 0,
-      });
+    }
+    for (let s = 0; s < VISIBLE_RIGHT_SLOTS; s++) {
+      this.rightVisualSlots.push(
+        this.createQueueVisualSlot(s, RIGHT_VAULT_CENTER_X, 660 + s, true, shared)
+      );
     }
 
     // --- GOLDEN SQUAD CELEBRATION RING + RISING STARBURST ---
@@ -700,7 +564,10 @@ export class SplitCausewayController {
       blending: THREE.AdditiveBlending,
       depthWrite: false,
     });
-    const glowDisc = new THREE.Mesh(new THREE.CircleGeometry(2.35, 32), this.celebrationGlowDiscMat);
+    const glowDisc = new THREE.Mesh(
+      new THREE.CircleGeometry(2.35, 32),
+      this.celebrationGlowDiscMat
+    );
     glowDisc.rotation.x = -Math.PI / 2;
     glowDisc.position.y = 0.045;
     this.celebrationGroup.add(glowDisc);
@@ -756,8 +623,271 @@ export class SplitCausewayController {
     this.root.visible = false;
   }
 
+  private createQueueVisualSlot(
+    s: number,
+    laneX: number,
+    entityId: number,
+    isRightMegaVault: boolean,
+    shared: SharedQueueMeshes
+  ): SideQueueVisualSlot {
+    const totalSlots = isRightMegaVault ? VISIBLE_RIGHT_SLOTS : VISIBLE_LEFT_SLOTS;
+    const group = new THREE.Group();
+    group.position.set(laneX, 0, -evalSplitQueueOffsetZ(s));
+
+    const shadow = new THREE.Mesh(shared.shadowGeo, shared.shadowMat);
+    shadow.rotation.x = -Math.PI / 2;
+    shadow.position.set(0, 0.022, 0.06);
+    group.add(shadow);
+
+    const bayPadMat = new THREE.MeshBasicMaterial({
+      map: shared.bayPadTex,
+      color: isRightMegaVault ? 0xffcf48 : 0x24f0d4,
+      transparent: true,
+      opacity: 0.72,
+      depthWrite: false,
+    });
+    const bayPadMesh = new THREE.Mesh(shared.bayPadGeo, bayPadMat);
+    bayPadMesh.rotation.x = -Math.PI / 2;
+    bayPadMesh.position.set(0, 0.025, -0.35);
+    group.add(bayPadMesh);
+
+    const milestoneBeamMat = new THREE.MeshBasicMaterial({
+      map: shared.beamTex,
+      color: 0xffcf48,
+      transparent: true,
+      opacity: 0.20,
+      blending: THREE.AdditiveBlending,
+      side: THREE.DoubleSide,
+      depthWrite: false,
+    });
+    const milestoneBeamMesh = new THREE.Mesh(shared.beamGeo, milestoneBeamMat);
+    milestoneBeamMesh.position.set(0, 1.94, -1.65);
+    milestoneBeamMesh.visible = false;
+    group.add(milestoneBeamMesh);
+
+    // 5-Layer Cel-Shaded Stacked Rubber Tire Pile (shrinks tier-by-tier as HP drops!)
+    const tireStackPivot = new THREE.Group();
+    const tireRubberMat = new THREE.MeshStandardMaterial({
+      color: 0x353f4d,
+      map: shared.tireTreadTex,
+      roughness: 0.56,
+      metalness: 0.16,
+      emissive: 0x000000,
+    });
+    const tireRimMat = new THREE.MeshStandardMaterial({
+      color: isRightMegaVault ? 0xffcb3e : 0x6ceef0,
+      roughness: 0.28,
+      metalness: 0.52,
+      emissive: 0x000000,
+    });
+
+    const tireLayers: THREE.Group[] = [];
+    for (let layer = 0; layer < MAX_TIRE_LAYERS; layer++) {
+      const layerGroup = new THREE.Group();
+      layerGroup.position.set(0, 0.25 + layer * 0.42, 0);
+      layerGroup.rotation.y = layer * 0.48;
+
+      const tireMesh = new THREE.Mesh(shared.tireGeo, tireRubberMat);
+      tireMesh.rotation.x = Math.PI / 2;
+      layerGroup.add(tireMesh);
+
+      const tireOutline = new THREE.Mesh(shared.tireOutlineGeo, shared.outlineMat);
+      tireOutline.rotation.x = Math.PI / 2;
+      layerGroup.add(tireOutline);
+
+      const hubMesh = new THREE.Mesh(shared.hubGeo, tireRimMat);
+      layerGroup.add(hubMesh);
+
+      tireStackPivot.add(layerGroup);
+      tireLayers.push(layerGroup);
+    }
+    group.add(tireStackPivot);
+
+    // Compact Dark-Glass Arcade HP Plaque on the tire stack front face
+    const hpTex = new EditableArcadeHpTexture();
+    const hpMat = new THREE.MeshBasicMaterial({
+      map: hpTex.texture,
+      transparent: true,
+      depthWrite: false,
+    });
+    const hpMesh = new THREE.Mesh(new THREE.PlaneGeometry(2.14, 1.06), hpMat);
+    hpMesh.position.set(0, 0.92, 1.24);
+    hpMesh.renderOrder = (totalSlots - s) * 2 + 1;
+    group.add(hpMesh);
+
+    // Sleek Side-Lane Holo-Gate Arch tucked tightly behind the tire stack (`z = -1.68`)
+    const gateArchGroup = new THREE.Group();
+    gateArchGroup.position.set(0, 0, -1.68);
+    const activePylonMat = isRightMegaVault ? this.rightGoldPylonMat : this.leftPylonMat;
+
+    for (const px of [-SIDE_GATE_PANEL_WIDTH * 0.5 - 0.04, SIDE_GATE_PANEL_WIDTH * 0.5 + 0.04]) {
+      const post = new THREE.Mesh(shared.postGeo, activePylonMat);
+      post.position.set(px, 1.52, 0);
+      const postOutline = new THREE.Mesh(shared.postOutlineGeo, shared.outlineMat);
+      postOutline.position.set(px, 1.52, 0);
+      const cap = new THREE.Mesh(shared.capGeo, activePylonMat);
+      cap.position.set(px, 3.10, 0);
+      const capOutline = new THREE.Mesh(shared.capOutlineGeo, shared.outlineMat);
+      capOutline.position.set(px, 3.10, 0);
+      gateArchGroup.add(post, postOutline, cap, capOutline);
+    }
+
+    const gateTex = new EditableGateTexture(false);
+    const gateMat = new THREE.MeshBasicMaterial({
+      map: gateTex.texture,
+      transparent: true,
+      side: THREE.DoubleSide,
+      depthWrite: false,
+    });
+    const gatePanel = new THREE.Mesh(
+      new THREE.PlaneGeometry(SIDE_GATE_PANEL_WIDTH, SIDE_GATE_PANEL_HEIGHT),
+      gateMat
+    );
+    gatePanel.position.set(0, 2.24, 0);
+    gatePanel.renderOrder = (totalSlots - s) * 2;
+    gateArchGroup.add(gatePanel);
+    group.add(gateArchGroup);
+
+    // Paired 3D Weapon / Coin Pedestal behind tire stack (`z = -1.55`)
+    const rewardPedestalGroup = new THREE.Group();
+    rewardPedestalGroup.position.set(0, 2.66, -1.55);
+
+    const glowHaloMat = new THREE.MeshBasicMaterial({
+      map: SHARED_GLOW_TEX,
+      color: 0xffdf66,
+      transparent: true,
+      blending: THREE.AdditiveBlending,
+      depthWrite: false,
+      toneMapped: false,
+    });
+    const glowHaloMesh = new THREE.Mesh(new THREE.PlaneGeometry(2.15, 2.15), glowHaloMat);
+    glowHaloMesh.position.set(0, 0.06, -0.16);
+    rewardPedestalGroup.add(glowHaloMesh);
+
+    const coinGroup = createGoldCoinPickupGroup();
+    coinGroup.scale.setScalar(1.18);
+    rewardPedestalGroup.add(coinGroup);
+
+    const coinBadgeMat = new THREE.MeshBasicMaterial({
+      map: createStaticCoinBadgeTexture(80, this.skinTheme),
+      transparent: true,
+      depthWrite: false,
+    });
+    const coinBadgeMesh = new THREE.Mesh(shared.coinBadgeGeo, coinBadgeMat);
+    coinBadgeMesh.position.set(0, 0.94, 0.12);
+    coinBadgeMesh.renderOrder = (totalSlots - s) * 2;
+    coinBadgeMesh.visible = false;
+    rewardPedestalGroup.add(coinBadgeMesh);
+
+    const buildBadgeMatSet = (
+      theme: SkinThemeId
+    ): Record<WeaponTierId, THREE.MeshBasicMaterial> => ({
+      1: new THREE.MeshBasicMaterial({
+        map: createStaticWeaponBadgeTexture(1, theme),
+        transparent: true,
+        depthWrite: false,
+      }),
+      2: new THREE.MeshBasicMaterial({
+        map: createStaticWeaponBadgeTexture(2, theme),
+        transparent: true,
+        depthWrite: false,
+      }),
+      3: new THREE.MeshBasicMaterial({
+        map: createStaticWeaponBadgeTexture(3, theme),
+        transparent: true,
+        depthWrite: false,
+      }),
+      4: new THREE.MeshBasicMaterial({
+        map: createStaticWeaponBadgeTexture(4, theme),
+        transparent: true,
+        depthWrite: false,
+      }),
+      5: new THREE.MeshBasicMaterial({
+        map: createStaticWeaponBadgeTexture(5, theme),
+        transparent: true,
+        depthWrite: false,
+      }),
+    });
+    const buildBadgeMeshSet = (
+      mats: Record<WeaponTierId, THREE.MeshBasicMaterial>
+    ): Record<WeaponTierId, THREE.Mesh> => ({
+      1: new THREE.Mesh(shared.badgeGeo, mats[1]),
+      2: new THREE.Mesh(shared.badgeGeo, mats[2]),
+      3: new THREE.Mesh(shared.badgeGeo, mats[3]),
+      4: new THREE.Mesh(shared.badgeGeo, mats[4]),
+      5: new THREE.Mesh(shared.badgeGeo, mats[5]),
+    });
+
+    const weaponRigsByTheme: Record<
+      SkinThemeId,
+      Partial<Record<WeaponTierId, ShowcaseWeaponRig>>
+    > = {
+      TACTICAL: {},
+      UNICORN: {},
+    };
+    const weaponBadgeMatsByTheme: Record<
+      SkinThemeId,
+      Record<WeaponTierId, THREE.MeshBasicMaterial>
+    > = {
+      TACTICAL: buildBadgeMatSet('TACTICAL'),
+      UNICORN: buildBadgeMatSet('UNICORN'),
+    };
+    const weaponBadgesByTheme: Record<SkinThemeId, Record<WeaponTierId, THREE.Mesh>> = {
+      TACTICAL: buildBadgeMeshSet(weaponBadgeMatsByTheme.TACTICAL),
+      UNICORN: buildBadgeMeshSet(weaponBadgeMatsByTheme.UNICORN),
+    };
+
+    for (const theme of ['TACTICAL', 'UNICORN'] as const) {
+      for (const t of [1, 2, 3, 4, 5] as const) {
+        const badge = weaponBadgesByTheme[theme][t];
+        badge.position.set(0, 0.98, 0.12);
+        badge.renderOrder = (totalSlots - s) * 2;
+        badge.visible = false;
+        rewardPedestalGroup.add(badge);
+      }
+    }
+
+    group.add(rewardPedestalGroup);
+    group.visible = false;
+    this.root.add(group);
+
+    return {
+      entityId,
+      isRightMegaVault,
+      group,
+      tireStackPivot,
+      tireLayers,
+      tireRubberMat,
+      tireRimMat,
+      hpTex,
+      hpMat,
+      hpMesh,
+      gateArchGroup,
+      gatePanel,
+      gateMat,
+      gateTex,
+      bayPadMat,
+      bayPadMesh,
+      milestoneBeamMat,
+      milestoneBeamMesh,
+      rewardPedestalGroup,
+      glowHaloMat,
+      glowHaloMesh,
+      coinGroup,
+      coinBadgeMat,
+      coinBadgeMesh,
+      weaponRigsByTheme,
+      weaponBadgesByTheme,
+      weaponBadgeMatsByTheme,
+      boundNodeIndex: -1,
+      baseTireCount: isRightMegaVault ? 5 : 3,
+      flashTimer: 0,
+      flashCooldown: 0,
+    };
+  }
+
   private ensureSlotWeaponRig(
-    slot: LeftQueueVisualSlot,
+    slot: SideQueueVisualSlot,
     theme: SkinThemeId,
     tier: WeaponTierId
   ): ShowcaseWeaponRig {
@@ -766,12 +896,22 @@ export class SplitCausewayController {
       return existing;
     }
     const rig = createShowcaseWeaponGroup(tier, theme);
-    rig.root.scale.setScalar(1.82);
+    rig.root.scale.setScalar(1.66);
     rig.root.rotation.z = 0.14;
     rig.root.visible = false;
     slot.rewardPedestalGroup.add(rig.root);
     slot.weaponRigsByTheme[theme][tier] = rig;
     return rig;
+  }
+
+  private updateTireLayerVisibility(slot: SideQueueVisualSlot, hp: number, maxHp: number): void {
+    const ratio = maxHp > 0 ? Math.max(0, Math.min(1, hp / maxHp)) : 0;
+    const visibleTires =
+      hp <= 0 ? 0 : Math.max(1, Math.min(slot.baseTireCount, Math.ceil(ratio * slot.baseTireCount)));
+    for (let i = 0; i < MAX_TIRE_LAYERS; i++) {
+      slot.tireLayers[i].visible = i < visibleTires;
+    }
+    slot.hpMesh.position.y = 0.56 + Math.max(0, visibleTires - 1) * 0.24;
   }
 
   public setSkinTheme(theme: SkinThemeId): void {
@@ -780,18 +920,19 @@ export class SplitCausewayController {
     }
     this.skinTheme = theme;
     if (theme === 'UNICORN') {
-      this.pylonMat.color.setHex(0xff66cc);
-      this.pylonMat.emissive.setHex(0x661248);
-      this.conveyorBeltMat.color.setHex(0xd85cff);
-      this.conveyorTrimMat.color.setHex(0xff70d4);
+      this.leftPylonMat.color.setHex(0xff66cc);
+      this.leftPylonMat.emissive.setHex(0x661248);
+      this.leftConveyorBeltMat.color.setHex(0xd85cff);
+      this.leftConveyorTrimMat.color.setHex(0xff70d4);
     } else {
-      this.pylonMat.color.setHex(0x18f2c8);
-      this.pylonMat.emissive.setHex(0x065448);
-      this.conveyorBeltMat.color.setHex(0x22e4cc);
-      this.conveyorTrimMat.color.setHex(0x20f4d8);
+      this.leftPylonMat.color.setHex(0x18f2c8);
+      this.leftPylonMat.emissive.setHex(0x065448);
+      this.leftConveyorBeltMat.color.setHex(0x22e4cc);
+      this.leftConveyorTrimMat.color.setHex(0x20f4d8);
     }
     if (this.active) {
       this.bindLeftQueueSlots(false);
+      this.bindRightQueueSlots(false);
     }
   }
 
@@ -806,16 +947,22 @@ export class SplitCausewayController {
     this.marchPhase = 0;
     this.slideProgress = 0;
     this.advanceLockTimer = 0;
+    this.rightSlideProgress = 0;
+    this.rightAdvanceLockTimer = 0;
     this.queueSinkY = 0;
     this.celebrationTimer = 0;
     this.celebrationGroup.visible = false;
-    this.conveyorGroup.position.set(
-      LEFT_LANE_CENTER_X,
-      0,
-      sectorBaseZ - def.dividerStartZ - def.dividerLength * 0.5
-    );
-    this.conveyorGroup.scale.set(1, 1, Math.max(0.25, def.dividerLength / 108));
-    this.conveyorGroup.visible = true;
+
+    const beltCenterZ = sectorBaseZ - def.dividerStartZ - def.dividerLength * 0.5;
+    const beltScaleZ = Math.max(0.25, def.dividerLength / 108);
+    this.leftConveyorGroup.position.set(LEFT_LANE_CENTER_X, 0, beltCenterZ);
+    this.leftConveyorGroup.scale.set(1, 1, beltScaleZ);
+    this.leftConveyorGroup.visible = true;
+
+    this.rightConveyorGroup.position.set(RIGHT_VAULT_CENTER_X, 0, beltCenterZ);
+    this.rightConveyorGroup.scale.set(1, 1, beltScaleZ);
+    this.rightConveyorGroup.visible = Boolean(def.rightQueue && def.rightQueue.length > 0);
+
     this.lastStepFiredBolt = false;
     this.lastStepStartedCharge = false;
     this.shooterCooldown = 0.55;
@@ -826,7 +973,12 @@ export class SplitCausewayController {
     this.queueCursor = 0;
     this.bindLeftQueueSlots(true);
 
-    // Populate Right-Lane Multi-Echelon Army across the wider 7.00m Right Enemy Column [-0.88, +6.12]
+    this.rightQueueDefs = def.rightQueue ?? [];
+    this.rightQueueTotal = this.rightQueueDefs.length;
+    this.rightQueueCursor = 0;
+    this.bindRightQueueSlots(true);
+
+    // Populate Center-Lane Walled Enemy River across [-1.52, +1.52] inside the dual ballistic divider channel!
     let idx = 0;
     this.barrelCount = 0;
     for (let b = 0; b < MAX_SPLIT_BARRELS; b++) {
@@ -837,8 +989,8 @@ export class SplitCausewayController {
       const ech = def.rightEchelons[e];
       const cols = Math.max(2, ech.cols);
       const rows = Math.max(1, ech.rows);
-      const minX = ech.rank === 2 ? -0.14 : -0.36;
-      const maxX = ech.rank === 2 ? 5.30 : 5.54;
+      const minX = ech.rank === 2 ? -1.32 : -1.52;
+      const maxX = ech.rank === 2 ? 1.32 : 1.52;
       const rowSpacingZ = ech.rowSpacingZ ?? (ech.rank === 2 ? 1.40 : 1.00);
       const shooterRatio = ech.shooterRatio ?? (ech.rank === 2 ? 0 : 0.28);
       const chargerRatio = ech.chargerRatio ?? (ech.rank === 2 ? 0.62 : 0);
@@ -851,7 +1003,7 @@ export class SplitCausewayController {
       if (e >= 4 && e % 4 === 0 && this.barrelCount < MAX_SPLIT_BARRELS) {
         const bIdx = this.barrelCount++;
         this.barrelAlive[bIdx] = 1;
-        this.barrelX[bIdx] = 2.6 + ((e % 8) === 0 ? -1.1 : 1.1);
+        this.barrelX[bIdx] = (e % 8 === 0 ? -0.52 : 0.52);
         this.barrelZ[bIdx] = sectorBaseZ - (ech.startZ + rows * rowSpacingZ * 0.42);
         const bHp = Math.max(20, Math.round(ech.hpPerUnit * 1.65));
         this.barrelMaxHp[bIdx] = bHp;
@@ -867,9 +1019,9 @@ export class SplitCausewayController {
           const u = cols > 1 ? c / (cols - 1) : 0.5;
           const hashX = (((idx * 37 + r * 19 + 3) % 17) - 8) / 8;
           const hashZ = (((idx * 29 + r * 13 + 5) % 15) - 7) / 7;
-          const rowStaggerX = (r % 2 === 0 ? -0.18 : 0.18) + hashX * (cols <= 4 ? 0.42 : 0.28);
-          const frontCurve = Math.abs(u - 0.5) * (rowSpacingZ * 0.55);
-          const jitterZ = hashZ * (rowSpacingZ * 0.28);
+          const rowStaggerX = (r % 2 === 0 ? -0.10 : 0.10) + hashX * (cols <= 4 ? 0.22 : 0.14);
+          const frontCurve = Math.abs(u - 0.5) * (rowSpacingZ * 0.45);
+          const jitterZ = hashZ * (rowSpacingZ * 0.26);
           const wx = Math.max(minX, Math.min(maxX, minX + u * (maxX - minX) + rowStaggerX));
           const wz = sectorBaseZ - (ech.startZ + r * rowSpacingZ + frontCurve + jitterZ);
 
@@ -948,7 +1100,8 @@ export class SplitCausewayController {
     }
     this.celebrationTimer = 0;
     this.celebrationGroup.visible = false;
-    this.conveyorGroup.visible = false;
+    this.leftConveyorGroup.visible = false;
+    this.rightConveyorGroup.visible = false;
     this.root.visible = false;
   }
 
@@ -956,58 +1109,57 @@ export class SplitCausewayController {
     this.retractedForBoss = true;
   }
 
-  private bindLeftQueueSlots(resetFrontHp: boolean): void {
-    if (resetFrontHp) {
-      if (this.queueCursor < this.queueTotal) {
-        this.frontBarrelMaxHp = Math.max(1, this.queueDefs[this.queueCursor].barrelHp);
-        this.frontBarrelHp = this.frontBarrelMaxHp;
-      } else {
-        this.frontBarrelMaxHp = 1;
-        this.frontBarrelHp = 0;
-      }
-    }
-
+  private bindQueueSlotList(
+    slots: ReadonlyArray<SideQueueVisualSlot>,
+    defs: ReadonlyArray<SplitBarrelNodeDefinition>,
+    cursor: number,
+    total: number,
+    frontHp: number,
+    frontMaxHp: number,
+    slideProgress: number,
+    isRightMegaVault: boolean
+  ): void {
     const isUnicorn = this.skinTheme === 'UNICORN';
 
-    for (let s = 0; s < VISIBLE_QUEUE_SLOTS; s++) {
-      const slot = this.visualSlots[s];
-      const nodeIdx = this.queueCursor + s;
-      if (nodeIdx >= this.queueTotal) {
+    for (let s = 0; s < slots.length; s++) {
+      const slot = slots[s];
+      const nodeIdx = cursor + s;
+      if (nodeIdx >= total) {
         slot.boundNodeIndex = -1;
         slot.group.visible = false;
         continue;
       }
 
-      const nodeDef = this.queueDefs[nodeIdx];
+      const nodeDef = defs[nodeIdx];
       slot.boundNodeIndex = nodeIdx;
       slot.group.visible = true;
       slot.flashTimer = 0;
       slot.flashCooldown = 0;
-      slot.barrelMat.emissive.setRGB(0, 0, 0);
-      slot.hoopMat.emissive.setRGB(0, 0, 0);
-      slot.barrelPivot.scale.set(
-        LEFT_BARREL_SCALE_X,
-        LEFT_BARREL_SCALE_YZ,
-        LEFT_BARREL_SCALE_YZ
-      );
+      slot.tireRubberMat.emissive.setRGB(0, 0, 0);
+      slot.tireRimMat.emissive.setRGB(0, 0, 0);
+      slot.tireStackPivot.scale.set(1, 1, 1);
 
-      const shownHp = s === 0 ? this.frontBarrelHp : nodeDef.barrelHp;
+      // Left quick-build stacks scale 2..4 tires; Right Mega-Jackpot stacks tower 4..5 tires tall!
+      slot.baseTireCount = isRightMegaVault
+        ? nodeDef.barrelHp >= 2500
+          ? 5
+          : 4
+        : nodeDef.barrelHp < 80
+          ? 2
+          : nodeDef.barrelHp < 320
+            ? 3
+            : 4;
+
+      const shownHp = s === 0 ? frontHp : nodeDef.barrelHp;
+      const shownMaxHp = s === 0 ? frontMaxHp : nodeDef.barrelHp;
+      this.updateTireLayerVisibility(slot, shownHp, shownMaxHp);
       slot.hpTex.redrawIfDirty(shownHp, 0);
 
       const reward = nodeDef.reward;
       if (reward.kind === 'GATE') {
-        const isJackpot = reward.operator === 'MUL';
-        slot.barrelMat.color.setHex(
-          isJackpot
-            ? isUnicorn
-              ? 0x9c72ff
-              : 0x38d2ff
-            : isUnicorn
-              ? 0xff92db
-              : 0x6ceef0
-        );
-        slot.hoopMat.color.setHex(
-          isJackpot ? 0xffd244 : isUnicorn ? 0xffe4fa : 0x8ec8ff
+        const isJackpot = isRightMegaVault || reward.operator === 'MUL';
+        slot.tireRimMat.color.setHex(
+          isJackpot ? 0xffd244 : isUnicorn ? 0xff82d8 : 0x42f0e4
         );
         slot.gateArchGroup.visible = true;
         slot.rewardPedestalGroup.visible = false;
@@ -1025,14 +1177,13 @@ export class SplitCausewayController {
           true,
           0,
           0,
-          LEFT_GATE_PANEL_WIDTH,
+          SIDE_GATE_PANEL_WIDTH,
           0,
           isJackpot ? 'JACKPOT' : 'DEFAULT'
         );
       } else if (reward.kind === 'WEAPON') {
         const spec = getWeaponDisplaySpec(reward.weaponTier, this.skinTheme);
-        slot.barrelMat.color.setHex(isUnicorn ? 0xff70c2 : 0xe2567c);
-        slot.hoopMat.color.setHex(isUnicorn ? 0xffcf40 : 0xffbe3b);
+        slot.tireRimMat.color.setHex(isRightMegaVault ? 0xffcb3e : spec.colorHex);
         slot.gateArchGroup.visible = false;
         slot.rewardPedestalGroup.visible = true;
         slot.coinGroup.visible = false;
@@ -1053,8 +1204,7 @@ export class SplitCausewayController {
           }
         }
       } else {
-        slot.barrelMat.color.setHex(isUnicorn ? 0xdca8ff : 0xa8c6e4);
-        slot.hoopMat.color.setHex(0xffb830);
+        slot.tireRimMat.color.setHex(0xffc938);
         slot.gateArchGroup.visible = false;
         slot.rewardPedestalGroup.visible = true;
         slot.coinGroup.visible = true;
@@ -1075,16 +1225,58 @@ export class SplitCausewayController {
           }
         }
       }
-      this.applySlotQueueFocus(slot, s + this.slideProgress);
+      this.applySlotQueueFocus(slot, s + slideProgress);
     }
   }
 
-  /**
-   * Smoothly modulates 9 visible conveyor bays (`effSlot = 0..8`) using progressive depth curves:
-   * gates retain crisp legibility far down the 108m corridor with slightly boosted rear badges so
-   * upcoming Weapons, Jackpots, and Coin Vaults pop effortlessly across perspective depth.
-   */
-  private applySlotQueueFocus(slot: LeftQueueVisualSlot, effSlot: number): void {
+  private bindLeftQueueSlots(resetFrontHp: boolean): void {
+    if (resetFrontHp) {
+      if (this.queueCursor < this.queueTotal) {
+        this.frontBarrelMaxHp = Math.max(1, this.queueDefs[this.queueCursor].barrelHp);
+        this.frontBarrelHp = this.frontBarrelMaxHp;
+      } else {
+        this.frontBarrelMaxHp = 1;
+        this.frontBarrelHp = 0;
+      }
+    }
+    this.bindQueueSlotList(
+      this.visualSlots,
+      this.queueDefs,
+      this.queueCursor,
+      this.queueTotal,
+      this.frontBarrelHp,
+      this.frontBarrelMaxHp,
+      this.slideProgress,
+      false
+    );
+  }
+
+  private bindRightQueueSlots(resetFrontHp: boolean): void {
+    if (resetFrontHp) {
+      if (this.rightQueueCursor < this.rightQueueTotal) {
+        this.frontRightBarrelMaxHp = Math.max(
+          1,
+          this.rightQueueDefs[this.rightQueueCursor].barrelHp
+        );
+        this.frontRightBarrelHp = this.frontRightBarrelMaxHp;
+      } else {
+        this.frontRightBarrelMaxHp = 1;
+        this.frontRightBarrelHp = 0;
+      }
+    }
+    this.bindQueueSlotList(
+      this.rightVisualSlots,
+      this.rightQueueDefs,
+      this.rightQueueCursor,
+      this.rightQueueTotal,
+      this.frontRightBarrelHp,
+      this.frontRightBarrelMaxHp,
+      this.rightSlideProgress,
+      true
+    );
+  }
+
+  private applySlotQueueFocus(slot: SideQueueVisualSlot, effSlot: number): void {
     const gateOpacity = evalQueueCurve(effSlot, GATE_OPACITY_CURVE);
     const badgeOpacity = evalQueueCurve(effSlot, BADGE_OPACITY_CURVE);
     const badgeScale = evalQueueCurve(effSlot, BADGE_SCALE_CURVE);
@@ -1128,7 +1320,7 @@ export class SplitCausewayController {
   }
 
   private syncQueuePositions(): void {
-    for (let s = 0; s < VISIBLE_QUEUE_SLOTS; s++) {
+    for (let s = 0; s < this.visualSlots.length; s++) {
       const slot = this.visualSlots[s];
       if (slot.boundNodeIndex < 0) {
         continue;
@@ -1136,6 +1328,16 @@ export class SplitCausewayController {
       const effSlot = s + this.slideProgress;
       const worldZ = this.sectorBaseZ - evalSplitQueueOffsetZ(effSlot);
       slot.group.position.set(LEFT_LANE_CENTER_X, this.queueSinkY, worldZ);
+      this.applySlotQueueFocus(slot, effSlot);
+    }
+    for (let s = 0; s < this.rightVisualSlots.length; s++) {
+      const slot = this.rightVisualSlots[s];
+      if (slot.boundNodeIndex < 0) {
+        continue;
+      }
+      const effSlot = s + this.rightSlideProgress;
+      const worldZ = this.sectorBaseZ - evalSplitQueueOffsetZ(effSlot);
+      slot.group.position.set(RIGHT_VAULT_CENTER_X, this.queueSinkY, worldZ);
       this.applySlotQueueFocus(slot, effSlot);
     }
   }
@@ -1146,80 +1348,42 @@ export class SplitCausewayController {
     this.celebrationGroup.visible = true;
   }
 
-  public update(
-    dt: number,
-    squadX: number,
-    squadZ: number,
-    combatActive: boolean,
-    projectileSystem?: EnemyProjectileSystem,
-    threatCadenceMult = 1.0,
-    boltDamage = 1
+  private animateQueueSlotList(
+    slots: ReadonlyArray<SideQueueVisualSlot>,
+    frontHp: number,
+    dt: number
   ): void {
-    this.lastStepFiredBolt = false;
-    this.lastStepStartedCharge = false;
-    if (!this.active) {
-      return;
-    }
-
-    this.spinClock += dt * 2.4;
-
-    const beltSpeed = 0.48 + Math.min(2.2, this.slideProgress) * 3.8;
-    this.conveyorBeltTex.offset.y = (this.conveyorBeltTex.offset.y + dt * beltSpeed) % 1;
-
-    if (this.retractedForBoss) {
-      this.queueSinkY = Math.max(-4.2, this.queueSinkY - dt * 14.0);
-      this.conveyorGroup.position.y = this.queueSinkY * 0.25;
-      if (this.queueSinkY <= -4.0) {
-        this.conveyorGroup.visible = false;
-        for (let s = 0; s < VISIBLE_QUEUE_SLOTS; s++) {
-          this.visualSlots[s].group.visible = false;
-        }
-      }
-    }
-
-    if (this.advanceLockTimer > 0) {
-      this.advanceLockTimer = Math.max(0, this.advanceLockTimer - dt);
-    }
-
-    if (this.slideProgress > 0.0005) {
-      this.slideProgress *= Math.exp(-7.4 * dt);
-      if (this.slideProgress < 0.002) {
-        this.slideProgress = 0;
-      }
-    }
-
-    // Animate visible left-lane armored hex pods & weapon/bullion pedestals
-    for (let s = 0; s < VISIBLE_QUEUE_SLOTS; s++) {
-      const slot = this.visualSlots[s];
+    for (let s = 0; s < slots.length; s++) {
+      const slot = slots[s];
       if (slot.boundNodeIndex < 0 || !slot.group.visible) {
         continue;
       }
-
       if (slot.flashCooldown > 0) {
         slot.flashCooldown = Math.max(0, slot.flashCooldown - dt);
       }
       if (slot.flashTimer > 0) {
         slot.flashTimer = Math.max(0, slot.flashTimer - dt * 9.5);
-        slot.barrelMat.emissive.setRGB(slot.flashTimer * 0.14, slot.flashTimer * 0.44, slot.flashTimer * 0.50);
-        slot.hoopMat.emissive.setRGB(slot.flashTimer * 0.36, slot.flashTimer * 0.28, 0.06);
-        const pop = 1 + slot.flashTimer * 0.055;
-        slot.barrelPivot.scale.set(
-          LEFT_BARREL_SCALE_X * pop,
-          LEFT_BARREL_SCALE_YZ * (1 - slot.flashTimer * 0.03),
-          LEFT_BARREL_SCALE_YZ * pop
+        // Fiery warm orange-amber impact flash on rubber tires
+        slot.tireRubberMat.emissive.setRGB(
+          slot.flashTimer * 0.62,
+          slot.flashTimer * 0.30,
+          slot.flashTimer * 0.06
         );
+        slot.tireRimMat.emissive.setRGB(
+          slot.flashTimer * 0.45,
+          slot.flashTimer * 0.38,
+          slot.flashTimer * 0.14
+        );
+        const pop = 1 + slot.flashTimer * 0.06;
+        slot.tireStackPivot.scale.set(pop, 1 - slot.flashTimer * 0.04, pop);
       } else {
-        slot.barrelMat.emissive.setRGB(0, 0, 0);
-        slot.hoopMat.emissive.setRGB(0, 0, 0);
-        slot.barrelPivot.scale.set(
-          LEFT_BARREL_SCALE_X,
-          LEFT_BARREL_SCALE_YZ,
-          LEFT_BARREL_SCALE_YZ
-        );
+        slot.tireRubberMat.emissive.setRGB(0, 0, 0);
+        slot.tireRimMat.emissive.setRGB(0, 0, 0);
+        slot.tireStackPivot.scale.set(1, 1, 1);
       }
 
       if (s === 0) {
-        slot.hpTex.redrawIfDirty(this.frontBarrelHp, slot.flashTimer);
+        slot.hpTex.redrawIfDirty(frontHp, slot.flashTimer);
       }
 
       if (slot.rewardPedestalGroup.visible) {
@@ -1242,10 +1406,70 @@ export class SplitCausewayController {
         }
       }
     }
+  }
 
+  public update(
+    dt: number,
+    squadX: number,
+    squadZ: number,
+    combatActive: boolean,
+    projectileSystem?: EnemyProjectileSystem,
+    threatCadenceMult = 1.0,
+    boltDamage = 1
+  ): void {
+    this.lastStepFiredBolt = false;
+    this.lastStepStartedCharge = false;
+    if (!this.active) {
+      return;
+    }
+
+    this.spinClock += dt * 2.4;
+
+    const beltSpeed =
+      0.48 + Math.min(2.2, Math.max(this.slideProgress, this.rightSlideProgress)) * 3.8;
+    this.conveyorBeltTex.offset.y = (this.conveyorBeltTex.offset.y + dt * beltSpeed) % 1;
+
+    if (this.retractedForBoss) {
+      this.queueSinkY = Math.max(-4.2, this.queueSinkY - dt * 14.0);
+      this.leftConveyorGroup.position.y = this.queueSinkY * 0.25;
+      this.rightConveyorGroup.position.y = this.queueSinkY * 0.25;
+      if (this.queueSinkY <= -4.0) {
+        this.leftConveyorGroup.visible = false;
+        this.rightConveyorGroup.visible = false;
+        for (let s = 0; s < this.visualSlots.length; s++) {
+          this.visualSlots[s].group.visible = false;
+        }
+        for (let s = 0; s < this.rightVisualSlots.length; s++) {
+          this.rightVisualSlots[s].group.visible = false;
+        }
+      }
+    }
+
+    if (this.advanceLockTimer > 0) {
+      this.advanceLockTimer = Math.max(0, this.advanceLockTimer - dt);
+    }
+    if (this.slideProgress > 0.0005) {
+      this.slideProgress *= Math.exp(-7.4 * dt);
+      if (this.slideProgress < 0.002) {
+        this.slideProgress = 0;
+      }
+    }
+
+    if (this.rightAdvanceLockTimer > 0) {
+      this.rightAdvanceLockTimer = Math.max(0, this.rightAdvanceLockTimer - dt);
+    }
+    if (this.rightSlideProgress > 0.0005) {
+      this.rightSlideProgress *= Math.exp(-7.4 * dt);
+      if (this.rightSlideProgress < 0.002) {
+        this.rightSlideProgress = 0;
+      }
+    }
+
+    this.animateQueueSlotList(this.visualSlots, this.frontBarrelHp, dt);
+    this.animateQueueSlotList(this.rightVisualSlots, this.frontRightBarrelHp, dt);
     this.syncQueuePositions();
 
-    // Animate Squad Celebration Ring
+    // Animate Golden Squad Celebration Ring
     if (this.celebrationTimer > 0) {
       this.celebrationTimer = Math.max(0, this.celebrationTimer - dt);
       const t = 1 - this.celebrationTimer / 0.72;
@@ -1279,7 +1503,7 @@ export class SplitCausewayController {
       return;
     }
 
-    // Punishing Tactical reinforcement sprint whenever gap > 16.5m so right lane never goes quiet!
+    // Keep the Center Walled Enemy River surging smoothly whenever gap > 16.5m
     let closestAliveZ = -999999;
     for (let i = 0; i < this.totalTroopers; i++) {
       if (this.unitAlive[i] !== 0 && this.unitZ[i] > closestAliveZ) {
@@ -1414,9 +1638,8 @@ export class SplitCausewayController {
         }
       }
 
-      // Once a right-lane trooper clears the nose of the Divider Wall (`dividerTipZ`),
-      // they peel left & chase into the open foreground Breach Arena toward `(squadX, squadZ)`
-      // with natural per-unit lateral fan-out so front chasers stay readable instead of stacking!
+      // Once a center-channel trooper clears the dual divider nose (`dividerTipZ`),
+      // they spill into the open foreground Breach Arena and fan toward `(squadX, squadZ)`!
       if (uz > this.dividerTipZ + 0.20) {
         const fanOffset = ((i % 5) - 2) * 0.44;
         const targetX = Math.max(
@@ -1438,8 +1661,8 @@ export class SplitCausewayController {
         const advance = stepSpeed * this.unitSpeedMul[i] * rushMul * dt;
         this.unitZ[i] += advance;
         if (this.unitIsGolden[i] === 1) {
-          const weaveVel = Math.sin(this.marchPhase * 0.42 + i * 1.7) * 1.65;
-          this.unitX[i] = Math.max(-0.32, Math.min(5.45, this.unitX[i] + weaveVel * dt));
+          const weaveVel = Math.sin(this.marchPhase * 0.42 + i * 1.7) * 1.45;
+          this.unitX[i] = Math.max(-1.35, Math.min(1.35, this.unitX[i] + weaveVel * dt));
         }
       }
 
@@ -1474,7 +1697,7 @@ export class SplitCausewayController {
       if (
         budget >= 2 &&
         bestCharger1 >= 0 &&
-        Math.abs(this.unitX[bestCharger1] - this.unitX[bestCharger0]) >= 1.4
+        Math.abs(this.unitX[bestCharger1] - this.unitX[bestCharger0]) >= 1.1
       ) {
         this.unitChargeState[bestCharger1] = 1;
         this.unitChargeTimer[bestCharger1] = chargerTelegraphDur + 0.12;
@@ -1514,6 +1737,10 @@ export class SplitCausewayController {
     return Math.max(0, this.queueTotal - this.queueCursor);
   }
 
+  public getRightQueueRemaining(): number {
+    return Math.max(0, this.rightQueueTotal - this.rightQueueCursor);
+  }
+
   public getFrontBarrelPosition(): { x: number; z: number } | null {
     if (!this.active || this.retractedForBoss || this.queueCursor >= this.queueTotal) {
       return null;
@@ -1529,7 +1756,7 @@ export class SplitCausewayController {
       return null;
     }
     let bestZ = -999999;
-    let bestX = RIGHT_LANE_CENTER_X;
+    let bestX = CENTER_HORDE_X;
     const cutoffZ = this.sectorBaseZ - maxAheadMeters;
 
     for (let i = 0; i < this.totalTroopers; i++) {
@@ -1550,7 +1777,8 @@ export class SplitCausewayController {
   }
 
   /**
-   * Blocks bullets that hit or attempt to cross the solid ballistic Divider Wall (`x = SPLIT_DIVIDER_X`, `z <= dividerTipZ`).
+   * Blocks bullets that hit or attempt to cross EITHER solid ballistic Divider Wall
+   * (`SPLIT_LEFT_DIVIDER_X = -2.04` or `SPLIT_RIGHT_DIVIDER_X = +2.04`, `z <= dividerTipZ`).
    */
   public checkDividerWallBlock(bx: number, bz: number, prevBx: number): boolean {
     if (!this.active || this.retractedForBoss) {
@@ -1559,13 +1787,18 @@ export class SplitCausewayController {
     if (bz > this.dividerTipZ + 0.18) {
       return false;
     }
-    if (Math.abs(bx - SPLIT_DIVIDER_X) < 0.28) {
-      return true;
+    for (const wallX of [SPLIT_LEFT_DIVIDER_X, SPLIT_RIGHT_DIVIDER_X] as const) {
+      if (Math.abs(bx - wallX) < 0.22) {
+        return true;
+      }
+      if (
+        (prevBx < wallX - 0.02 && bx >= wallX - 0.02) ||
+        (prevBx > wallX + 0.02 && bx <= wallX + 0.02)
+      ) {
+        return true;
+      }
     }
-    return (
-      (prevBx < SPLIT_DIVIDER_X - 0.02 && bx >= SPLIT_DIVIDER_X - 0.02) ||
-      (prevBx > SPLIT_DIVIDER_X + 0.02 && bx <= SPLIT_DIVIDER_X + 0.02)
-    );
+    return false;
   }
 
   public tryLeftQueueBulletHit(
@@ -1579,7 +1812,7 @@ export class SplitCausewayController {
       !this.active ||
       this.retractedForBoss ||
       this.queueCursor >= this.queueTotal ||
-      bx > SPLIT_DIVIDER_X - 0.24
+      bx > SPLIT_LEFT_DIVIDER_X - 0.16
     ) {
       return _missResult;
     }
@@ -1599,7 +1832,6 @@ export class SplitCausewayController {
       return _missResult;
     }
 
-    // Absorb overkill volley bullets cleanly while the next barrel is sliding forward into the front slot!
     if (this.advanceLockTimer > 0 || this.slideProgress > 0.16) {
       return {
         type: 'BARREL_HIT',
@@ -1620,7 +1852,7 @@ export class SplitCausewayController {
       const clearedEntityId = frontSlot.entityId;
       this.queueCursor++;
       this.slideProgress = Math.min(2.2, this.slideProgress + 1.0);
-      this.advanceLockTimer = 0.56;
+      this.advanceLockTimer = 0.50;
       this.bindLeftQueueSlots(true);
       this.syncQueuePositions();
 
@@ -1630,10 +1862,87 @@ export class SplitCausewayController {
         worldX: LEFT_LANE_CENTER_X,
         worldZ: barrelZ,
         reward: clearedReward,
+        isRightMegaVault: false,
       };
     }
 
+    this.updateTireLayerVisibility(frontSlot, this.frontBarrelHp, this.frontBarrelMaxHp);
     frontSlot.hpTex.redrawIfDirty(this.frontBarrelHp, frontSlot.flashTimer);
+    return {
+      type: 'BARREL_HIT',
+      entityId: frontSlot.entityId,
+      hitX: bx,
+      hitZ: barrelZ + 0.85,
+    };
+  }
+
+  public tryRightQueueBulletHit(
+    bx: number,
+    bz: number,
+    prevBz: number,
+    damage: number,
+    lastHitId: number
+  ): SplitBarrelHitResult {
+    if (
+      !this.active ||
+      this.retractedForBoss ||
+      this.rightQueueCursor >= this.rightQueueTotal ||
+      bx < SPLIT_RIGHT_DIVIDER_X + 0.16
+    ) {
+      return _missResult;
+    }
+
+    const frontSlot = this.rightVisualSlots[0];
+    if (frontSlot.entityId === lastHitId || lastHitId === 698) {
+      return _missResult;
+    }
+
+    const barrelZ = this.sectorBaseZ - evalSplitQueueOffsetZ(this.rightSlideProgress);
+    const minZ = Math.min(bz, prevBz) - 1.25;
+    const maxZ = Math.max(bz, prevBz) + 1.25;
+    if (barrelZ < minZ || barrelZ > maxZ) {
+      return _missResult;
+    }
+    if (Math.abs(bx - RIGHT_VAULT_CENTER_X) > BARREL_HIT_HALF_WIDTH_X) {
+      return _missResult;
+    }
+
+    if (this.rightAdvanceLockTimer > 0 || this.rightSlideProgress > 0.16) {
+      return {
+        type: 'BARREL_HIT',
+        entityId: 698,
+        hitX: bx,
+        hitZ: barrelZ + 0.85,
+      };
+    }
+
+    this.frontRightBarrelHp -= damage;
+    if (frontSlot.flashCooldown <= 0) {
+      frontSlot.flashTimer = 1.0;
+      frontSlot.flashCooldown = 0.14;
+    }
+
+    if (this.frontRightBarrelHp <= 0) {
+      const clearedReward = this.rightQueueDefs[this.rightQueueCursor].reward;
+      const clearedEntityId = frontSlot.entityId;
+      this.rightQueueCursor++;
+      this.rightSlideProgress = Math.min(2.2, this.rightSlideProgress + 1.0);
+      this.rightAdvanceLockTimer = 0.56;
+      this.bindRightQueueSlots(true);
+      this.syncQueuePositions();
+
+      return {
+        type: 'NODE_CLEARED',
+        entityId: clearedEntityId,
+        worldX: RIGHT_VAULT_CENTER_X,
+        worldZ: barrelZ,
+        reward: clearedReward,
+        isRightMegaVault: true,
+      };
+    }
+
+    this.updateTireLayerVisibility(frontSlot, this.frontRightBarrelHp, this.frontRightBarrelMaxHp);
+    frontSlot.hpTex.redrawIfDirty(this.frontRightBarrelHp, frontSlot.flashTimer);
     return {
       type: 'BARREL_HIT',
       entityId: frontSlot.entityId,
@@ -1652,7 +1961,10 @@ export class SplitCausewayController {
     if (!this.active || this.barrelCount <= 0) {
       return { status: 'MISS', entityId: -1 };
     }
-    if (bz <= this.dividerTipZ && bx < SPLIT_DIVIDER_X + 0.22) {
+    if (
+      bz <= this.dividerTipZ &&
+      (bx < SPLIT_LEFT_DIVIDER_X + 0.14 || bx > SPLIT_RIGHT_DIVIDER_X - 0.14)
+    ) {
       return { status: 'MISS', entityId: -1 };
     }
     const segMinZ = Math.min(bz, prevBz) - 0.85;
@@ -1745,8 +2057,11 @@ export class SplitCausewayController {
     if (!this.active || this.rightAliveCount <= 0) {
       return { status: 'MISS', entityId: -1 };
     }
-    // Bullets inside the Left Corridor past the divider tip cannot hit Right-Corridor troopers
-    if (bz <= this.dividerTipZ && bx < SPLIT_DIVIDER_X + 0.22) {
+    // Bullets outside the Center Channel past the dual divider tips cannot hit Center-Channel troopers
+    if (
+      bz <= this.dividerTipZ &&
+      (bx < SPLIT_LEFT_DIVIDER_X + 0.14 || bx > SPLIT_RIGHT_DIVIDER_X - 0.14)
+    ) {
       return { status: 'MISS', entityId: -1 };
     }
 
@@ -1838,7 +2153,6 @@ export class SplitCausewayController {
       const directClash =
         Math.abs(uz - squadZ) <= (isRushingCharger ? 0.98 : 0.85) + unitRad * 0.4 &&
         Math.abs(ux - squadX) <= squadHalfW + unitRad;
-      // Also punish any enemy allowed to breach completely past the defense line (`uz > squadZ + 1.35`)!
       const breachedDefenseLine = uz > squadZ + 1.35;
 
       if (directClash || breachedDefenseLine) {
@@ -1936,6 +2250,12 @@ export class SplitCausewayController {
 
   public getFrontLeftBarrelHp(): number {
     return this.active && this.queueCursor < this.queueTotal ? this.frontBarrelHp : 0;
+  }
+
+  public getFrontRightBarrelHp(): number {
+    return this.active && this.rightQueueCursor < this.rightQueueTotal
+      ? this.frontRightBarrelHp
+      : 0;
   }
 
   public getPostDividerChaserCount(): number {

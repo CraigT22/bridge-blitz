@@ -89,10 +89,15 @@ describe('formationMath', () => {
     }
   });
 
-  it('divides Split Causeway into a 25% smaller Left Power-Up Column than the Right Enemy Column', () => {
-    const leftPowerUpWidth = BRIDGE_PLAYABLE_HALF_WIDTH + SPLIT_DIVIDER_X;
-    const rightEnemyWidth = BRIDGE_PLAYABLE_HALF_WIDTH - SPLIT_DIVIDER_X;
-    expect(leftPowerUpWidth / rightEnemyWidth).toBeCloseTo(0.75, 2);
+  it('divides Split Causeway into three crisp 4.08m lanes (Left Armory | Center Horde | Right Mega-Vault)', async () => {
+    const { SPLIT_LEFT_DIVIDER_X, SPLIT_RIGHT_DIVIDER_X } = await import('../src/math/formationMath');
+    const leftWidth = BRIDGE_PLAYABLE_HALF_WIDTH + SPLIT_LEFT_DIVIDER_X;
+    const centerWidth = SPLIT_RIGHT_DIVIDER_X - SPLIT_LEFT_DIVIDER_X;
+    const rightWidth = BRIDGE_PLAYABLE_HALF_WIDTH - SPLIT_RIGHT_DIVIDER_X;
+    expect(SPLIT_DIVIDER_X).toBeCloseTo(SPLIT_LEFT_DIVIDER_X, 5);
+    expect(leftWidth).toBeCloseTo(4.08, 2);
+    expect(centerWidth).toBeCloseTo(4.08, 2);
+    expect(rightWidth).toBeCloseTo(4.08, 2);
   });
 
   it('spaces 9 Split Causeway conveyor bays with strictly expanding gaps spanning the full 108m corridor', () => {
