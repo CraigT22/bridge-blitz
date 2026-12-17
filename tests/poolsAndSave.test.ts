@@ -84,7 +84,7 @@ describe('ObjectPool & Core State Integrity', () => {
     expect(fsm.state).toBe('BOSS_FIGHT');
   });
 
-  it('runs a 0.8s slow-motion wipeout transition on DEFEAT before unlocking summary modal', () => {
+  it('runs a 0.35s slow-motion wipeout transition on DEFEAT before unlocking summary modal', () => {
     const fsm = new GameStateMachine();
     fsm.transitionTo('RUNNING');
     expect(fsm.timeScale).toBe(1.0);
@@ -93,7 +93,7 @@ describe('ObjectPool & Core State Integrity', () => {
     expect(fsm.timeScale).toBeLessThan(1.0);
     expect(fsm.isWipeoutModalReady).toBe(false);
 
-    expect(fsm.tickRealTime(0.4)).toBe(false);
+    expect(fsm.tickRealTime(0.15)).toBe(false);
     expect(fsm.isWipeoutModalReady).toBe(false);
 
     expect(fsm.tickRealTime(WIPEOUT_SLOWMO_DURATION)).toBe(true);

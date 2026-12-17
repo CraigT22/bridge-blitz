@@ -2,7 +2,7 @@ import type { GameState } from './types';
 
 export type StateChangeListener = (next: GameState, prev: GameState) => void;
 
-export const WIPEOUT_SLOWMO_DURATION = 0.8;
+export const WIPEOUT_SLOWMO_DURATION = 0.35;
 export const WIPEOUT_TIME_SCALE = 0.28;
 export const HIT_STOP_MAX_DURATION = 0.09;
 export const HIT_STOP_TIME_SCALE = 0.06;

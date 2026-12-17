@@ -1,3 +1,4 @@
+import * as THREE from 'three';
 import { SoundSynthesizer } from '../audio/SoundSynthesizer';
 import { BossEntity } from '../entities/BossEntity';
 import { EnemyProjectileSystem } from '../entities/EnemyProjectileSystem';
@@ -28,6 +29,7 @@ import {
   getBulletPowerMultiplier,
   getDifficultyProfile,
   getFireRateMultiplier,
+  getStarterWeaponTier,
   getStartingSquadCount,
   getWarChestMultiplier,
   UPGRADE_ORDER,
@@ -50,6 +52,10 @@ import {
   type CameraFramingMode,
   type ScreenProjection,
 } from '../rendering/SceneManager';
+import {
+  createShowcaseWeaponGroup,
+  type ShowcaseWeaponRig,
+} from '../rendering/WeaponRigFactory';
 import { HudController } from '../ui/HudController';
 import { GameLoop } from './GameLoop';
 import { GameStateMachine } from './GameStateMachine';
@@ -144,6 +150,14 @@ export class BridgeBlitzGame {
   private coinFountainTimer = 0;
   private celebrateHopTimer = 0;
   private squadGoldGlowTimer = 0;
+  private killCoinPopCooldown = 0;
+  private readonly weaponEvolutionGroup = new THREE.Group();
+  private readonly weaponEvolutionRigs: Record<
+    SkinThemeId,
+    Partial<Record<WeaponTierId, ShowcaseWeaponRig>>
+  > = { TACTICAL: {}, UNICORN: {} };
+  private activeWeaponEvolutionRig: ShowcaseWeaponRig | null = null;
+  private weaponEvolutionTimer = 0;
   private bulletSparkTick = 0;
   private simulatedSteerDelta = 0;
 
@@ -268,6 +282,8 @@ export class BridgeBlitzGame {
       this.sceneManager.scene.add(this.midBrutes[i].root);
     }
     this.sceneManager.scene.add(this.splitCauseway.root);
+    this.weaponEvolutionGroup.visible = false;
+    this.sceneManager.scene.add(this.weaponEvolutionGroup);
     this.boss = new BossEntity(this.sceneManager.scene);
 
     this.activeStageDef = applyDifficultyToStage(
@@ -305,11 +321,15 @@ export class BridgeBlitzGame {
       onToggleHaptics: () => this.handleToggleHaptics(),
       onExportSave: () => this.handleExportSave(),
       onResetSave: () => this.handleResetSave(),
-      onSummaryContinue: () => this.handleSummaryContinue(),
+      onSummaryContinue: () => {
+        this.hud.playIrisWipe(() => this.handleSummaryContinue());
+      },
       onSummaryRetry: () => {
-        this.hud.hideSummaryModal();
-        this.prepareStagingArea();
-        this.startRunIfStaging();
+        this.hud.playIrisWipe(() => {
+          this.hud.hideSummaryModal();
+          this.prepareStagingArea();
+          this.startRunIfStaging();
+        });
       },
       onFireworkLaunchSound: (pitchStep) =>
         this.sound.playUnicornFireworkBurst(pitchStep),
@@ -664,11 +684,16 @@ export class BridgeBlitzGame {
     }
 
     if (totalBaseCoins > 0) {
+      const showKillCoinText =
+        !isBlast && !stoppedCharger && (anyHeavy || this.killCoinPopCooldown <= 0);
+      if (showKillCoinText && !anyHeavy) {
+        this.killCoinPopCooldown = 0.16;
+      }
       this.awardLiveCoins(
         totalBaseCoins,
         lead.x,
         lead.z,
-        !isBlast && anyHeavy && !stoppedCharger,
+        showKillCoinText,
         anyHeavy || isBlast ? 4 : 2
       );
     }
@@ -783,6 +808,9 @@ export class BridgeBlitzGame {
     this.coinFountainTimer = 0;
     this.celebrateHopTimer = 0;
     this.squadGoldGlowTimer = 0;
+    this.killCoinPopCooldown = 0;
+    this.weaponEvolutionTimer = 0;
+    this.weaponEvolutionGroup.visible = false;
     this.batchRenderer.setSquadGoldGlow(0);
     this.commandoFacingYaw = 0;
 
@@ -806,6 +834,10 @@ export class BridgeBlitzGame {
 
     const startTroops = getStartingSquadCount(save.upgrades.startingSquad);
     this.squad.resetForRun(startTroops);
+    const starterTier = getStarterWeaponTier(save.upgrades.bulletPower);
+    this.squad.weaponTier = starterTier;
+    this.hubPreviewWeaponTier = starterTier;
+    this.hud.setHubPreviewWeaponTier(starterTier);
 
     this.populateSectorEntities(this.activeStageDef, 0);
     this.applySkinTheme(save.settings.skinTheme);
@@ -1072,7 +1104,10 @@ export class BridgeBlitzGame {
       return;
     }
     this.sound.unlockOnGesture();
-    this.squad.weaponTier = 1;
+    const save = this.saveManager.getData();
+    this.squad.weaponTier = getStarterWeaponTier(save.upgrades.bulletPower);
+    this.weaponEvolutionTimer = 0;
+    this.weaponEvolutionGroup.visible = false;
     this.hud.setStagingVisible(false);
     this.stateMachine.transitionTo('RUNNING');
   }
@@ -1186,6 +1221,7 @@ export class BridgeBlitzGame {
     }
     this.sound.unlockOnGesture();
     const save = this.saveManager.getData();
+    const prevStarterTier = getStarterWeaponTier(save.upgrades.bulletPower);
     const res = attemptPurchaseUpgrade(save.coins, save.upgrades, key);
     if (!res.purchased) {
       return;
@@ -1197,11 +1233,24 @@ export class BridgeBlitzGame {
     });
 
     const newLevel = updated.upgrades[key];
+    const nextStarterTier = getStarterWeaponTier(updated.upgrades.bulletPower);
+    const evolvedStarterWeapon =
+      key === 'bulletPower' && nextStarterTier > prevStarterTier;
+
     this.sound.playUpgradeBuy(newLevel);
     this.hud.flashUpgradePurchase(key);
-    this.celebrateHopTimer = 0.38;
+    this.hud.showCoinSpendPop(res.cost);
+    this.celebrateHopTimer = evolvedStarterWeapon ? 0.42 : 0.38;
 
-    if (key === 'startingSquad') {
+    if (evolvedStarterWeapon) {
+      this.hubPreviewWeaponTier = nextStarterTier;
+      this.squad.weaponTier = nextStarterTier;
+      this.hud.setHubPreviewWeaponTier(nextStarterTier);
+      this.triggerWeaponEvolutionShowcase(
+        nextStarterTier,
+        updated.settings.skinTheme
+      );
+    } else if (key === 'startingSquad') {
       const nextCount = getStartingSquadCount(updated.upgrades.startingSquad);
       this.squad.setLogicalCount(nextCount);
       const isUnicorn = updated.settings.skinTheme === 'UNICORN';
@@ -1247,6 +1296,37 @@ export class BridgeBlitzGame {
       this.endlessWave,
       this.activeBoardLayout
     );
+  }
+
+  private triggerWeaponEvolutionShowcase(
+    tier: WeaponTierId,
+    skinTheme: SkinThemeId
+  ): void {
+    let rig = this.weaponEvolutionRigs[skinTheme][tier];
+    if (!rig) {
+      rig = createShowcaseWeaponGroup(tier, skinTheme);
+      rig.root.visible = false;
+      this.weaponEvolutionRigs[skinTheme][tier] = rig;
+      this.weaponEvolutionGroup.add(rig.root);
+    }
+    if (this.activeWeaponEvolutionRig && this.activeWeaponEvolutionRig !== rig) {
+      this.activeWeaponEvolutionRig.root.visible = false;
+    }
+    rig.root.visible = true;
+    this.activeWeaponEvolutionRig = rig;
+    this.weaponEvolutionTimer = 1.55;
+    this.weaponEvolutionGroup.visible = true;
+    this.weaponEvolutionGroup.position.set(this.squad.x, 2.9, this.squad.z - 2.3);
+    this.weaponEvolutionGroup.scale.setScalar(2.65);
+    this.weaponEvolutionGroup.rotation.set(0.14, -0.7, 0.08);
+
+    this.squadGoldGlowTimer = 1.25;
+    this.batchRenderer.setSquadGoldGlow(1.0);
+    this.vfx.spawnShockwave(this.squad.x, this.squad.z, 4.4, 0.52, 0xffd84d);
+    this.vfx.spawnImpactSplash(this.squad.x, 1.55, this.squad.z, 2.2, 0xfff0a0);
+    this.spawnGoldConfettiShower(this.squad.x, 1.85, this.squad.z - 0.8, 34);
+    this.sound.playBossDefeat();
+    this.hud.showWeaponEvolutionBanner(tier, skinTheme);
   }
 
   private handleSelectMode(mode: GameMode): void {
@@ -1626,6 +1706,16 @@ export class BridgeBlitzGame {
     }
 
     this.elapsedTime += dt;
+    if (this.killCoinPopCooldown > 0) {
+      this.killCoinPopCooldown = Math.max(0, this.killCoinPopCooldown - dt);
+    }
+    if (this.weaponEvolutionTimer > 0) {
+      this.weaponEvolutionTimer = Math.max(0, this.weaponEvolutionTimer - rawDt);
+      if (this.weaponEvolutionTimer <= 0 || state !== 'PRE_RUN') {
+        this.weaponEvolutionTimer = 0;
+        this.weaponEvolutionGroup.visible = false;
+      }
+    }
     if (this.celebrateHopTimer > 0) {
       this.celebrateHopTimer = Math.max(0, this.celebrateHopTimer - dt);
     }
@@ -3567,6 +3657,32 @@ export class BridgeBlitzGame {
       this.handleMagnetCoinArrived
     );
 
+    if (this.weaponEvolutionTimer > 0 && state === 'PRE_RUN') {
+      const p = 1 - this.weaponEvolutionTimer / 1.55;
+      const enter = Math.min(1, p / 0.16);
+      const exit = Math.min(1, (1 - p) / 0.22);
+      const easeScale =
+        (2.85 + Math.sin(p * Math.PI) * 0.85) *
+        (0.35 + 0.65 * Math.min(enter, exit));
+      this.weaponEvolutionGroup.visible = true;
+      this.weaponEvolutionGroup.position.set(
+        this.squad.x + Math.sin(p * Math.PI * 2) * 0.22,
+        2.75 + Math.sin(p * Math.PI) * 0.72,
+        this.squad.z - 2.3 + Math.sin(p * Math.PI) * 0.65
+      );
+      this.weaponEvolutionGroup.scale.setScalar(easeScale);
+      this.weaponEvolutionGroup.rotation.set(
+        0.14 + Math.sin(p * Math.PI * 2) * 0.1,
+        -0.85 + p * 2.45,
+        0.08 * Math.cos(p * Math.PI)
+      );
+      if (this.activeWeaponEvolutionRig?.spinCluster) {
+        this.activeWeaponEvolutionRig.spinCluster.rotation.z += realDt * 18;
+      }
+    } else if (this.weaponEvolutionGroup.visible) {
+      this.weaponEvolutionGroup.visible = false;
+    }
+
     this.sceneManager.render();
 
     const save = this.saveManager.getData();
@@ -3853,6 +3969,9 @@ export class BridgeBlitzGame {
     haltedByBrute: boolean;
     activeBrutes: Array<{ x: number; z: number; hp: number; maxHp: number }>;
     squadGoldGlowTimer: number;
+    starterWeaponTier: WeaponTierId;
+    hubPreviewWeaponTier: WeaponTierId;
+    weaponEvolutionTimer: number;
   } {
     const vis = Math.min(this.squad.logicalCount, MAX_VISUAL_SOLDIERS);
     let minSoldierX = this.squad.x;
@@ -4021,6 +4140,9 @@ export class BridgeBlitzGame {
         .filter((b) => b.active && !b.defeated)
         .map((b) => ({ x: Number(b.x.toFixed(2)), z: Number(b.z.toFixed(2)), hp: b.hp, maxHp: b.maxHp })),
       squadGoldGlowTimer: Number(this.squadGoldGlowTimer.toFixed(3)),
+      starterWeaponTier: getStarterWeaponTier(this.saveManager.getData().upgrades.bulletPower),
+      hubPreviewWeaponTier: this.hubPreviewWeaponTier,
+      weaponEvolutionTimer: Number(this.weaponEvolutionTimer.toFixed(3)),
     };
   }
 }

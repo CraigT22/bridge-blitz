@@ -23,6 +23,7 @@ import {
   formatUpgradeStatPreview,
   getDifficultyProfile,
   getStartingSquadCount,
+  getWeaponEvolutionProgress,
   MAX_STARTING_SQUAD_LEVEL,
   UPGRADE_ORDER,
 } from '../math/progressionMath';
@@ -236,6 +237,14 @@ export class HudController {
   private readonly btnSummaryContinue = mustEl<HTMLButtonElement>('btn-summary-continue');
   private readonly summaryContinueLabelEl = mustEl<HTMLElement>('summary-continue-label');
   private readonly summaryUpgradesBadgeEl = mustEl<HTMLElement>('summary-upgrades-badge');
+  private readonly coinSpendPopEl = mustEl<HTMLElement>('coin-spend-pop');
+  private readonly damageEvolveMeterEl = mustEl<HTMLElement>('damage-evolve-meter');
+  private readonly damageEvolveLabelEl = mustEl<HTMLElement>('damage-evolve-label');
+  private readonly damageEvolveFillEl = mustEl<HTMLElement>('damage-evolve-fill');
+  private readonly weaponEvolveBannerEl = mustEl<HTMLElement>('weapon-evolve-banner');
+  private readonly weaponEvolveKickerEl = mustEl<HTMLElement>('weapon-evolve-kicker');
+  private readonly weaponEvolveTitleEl = mustEl<HTMLElement>('weapon-evolve-title');
+  private readonly irisWipeEl = mustEl<HTMLElement>('iris-wipe-overlay');
 
   private activeTab: MenuTabId = 'BATTLE';
   private armorySubTab: ArmorySubTabId = 'WEAPONS';
@@ -245,6 +254,12 @@ export class HudController {
   private latestSaveSnapshot: SaveDataV1 | null = null;
   private currentSkinTheme: SkinThemeId = 'UNICORN';
   private readonly unicornCelebration: UnicornCelebrationOverlay;
+  private holdUpgradeDelayId = 0;
+  private holdUpgradeIntervalId = 0;
+  private lastPointerBuyTs = 0;
+  private coinSpendPopTimerId = 0;
+  private weaponEvolveBannerTimerId = 0;
+  private irisWipeInProgress = false;
 
   private lastWeaponTier = -1;
   private lastLogicalSquad = -1;
@@ -327,14 +342,52 @@ export class HudController {
   private bindEvents(): void {
     this.btnStartMarch.addEventListener('click', () => this.callbacks.onStartMarch());
 
+    const stopHoldUpgrade = (): void => {
+      if (this.holdUpgradeDelayId) {
+        window.clearTimeout(this.holdUpgradeDelayId);
+        this.holdUpgradeDelayId = 0;
+      }
+      if (this.holdUpgradeIntervalId) {
+        window.clearInterval(this.holdUpgradeIntervalId);
+        this.holdUpgradeIntervalId = 0;
+      }
+    };
+
     const upgradeButtons = document.querySelectorAll<HTMLButtonElement>('[data-upgrade]');
     upgradeButtons.forEach((btn) => {
       const key = btn.dataset.upgrade as UpgradeKey;
+      btn.addEventListener('pointerdown', (e) => {
+        if (e.button !== 0 && e.pointerType === 'mouse') {
+          return;
+        }
+        e.stopPropagation();
+        stopHoldUpgrade();
+        this.lastPointerBuyTs = performance.now();
+        this.callbacks.onBuyUpgrade(key);
+        this.holdUpgradeDelayId = window.setTimeout(() => {
+          this.holdUpgradeIntervalId = window.setInterval(() => {
+            if (btn.disabled || !btn.classList.contains('is-affordable')) {
+              stopHoldUpgrade();
+              return;
+            }
+            this.callbacks.onBuyUpgrade(key);
+          }, 115);
+        }, 320);
+      });
+      btn.addEventListener('pointerup', stopHoldUpgrade);
+      btn.addEventListener('pointerleave', stopHoldUpgrade);
+      btn.addEventListener('pointercancel', stopHoldUpgrade);
       btn.addEventListener('click', (e) => {
         e.stopPropagation();
+        // Avoid double-firing right after pointerdown, while still supporting keyboard/programmatic clicks
+        if (performance.now() - this.lastPointerBuyTs < 350) {
+          return;
+        }
         this.callbacks.onBuyUpgrade(key);
       });
     });
+    window.addEventListener('pointerup', stopHoldUpgrade);
+    window.addEventListener('blur', stopHoldUpgrade);
 
     const tabTriggers = document.querySelectorAll<HTMLButtonElement>('[data-hub-tab]');
     tabTriggers.forEach((btn) => {
@@ -599,6 +652,9 @@ export class HudController {
       void this.coinPillEl.offsetWidth;
       this.coinPillEl.classList.add('is-coin-pop');
       this.liveCoinTickerEl.classList.add('is-coin-pop');
+      this.coinPillEl.classList.remove('is-bouncing');
+      void this.coinPillEl.offsetWidth;
+      this.coinPillEl.classList.add('is-bouncing');
     }
   }
 
@@ -623,6 +679,82 @@ export class HudController {
     this.liveTickerAccum += addedAmount;
     this.liveCoinTickerEl.textContent = `+${formatCoinAmount(this.liveTickerAccum)}`;
     this.liveCoinTickerEl.classList.remove('is-hidden');
+    this.coinPillEl.classList.remove('is-bouncing');
+    void this.coinPillEl.offsetWidth;
+    this.coinPillEl.classList.add('is-bouncing');
+  }
+
+  public showCoinSpendPop(cost: number): void {
+    if (cost <= 0) {
+      return;
+    }
+    if (this.coinSpendPopTimerId) {
+      window.clearTimeout(this.coinSpendPopTimerId);
+      this.coinSpendPopTimerId = 0;
+    }
+    this.coinSpendPopEl.textContent = `-${formatCoinAmount(cost)}`;
+    this.coinSpendPopEl.classList.remove('is-hidden', 'is-popping');
+    void this.coinSpendPopEl.offsetWidth;
+    this.coinSpendPopEl.classList.add('is-popping');
+    this.coinPillEl.classList.remove('is-bouncing');
+    void this.coinPillEl.offsetWidth;
+    this.coinPillEl.classList.add('is-bouncing');
+    this.coinSpendPopTimerId = window.setTimeout(() => {
+      this.coinSpendPopEl.classList.remove('is-popping');
+      this.coinSpendPopEl.classList.add('is-hidden');
+      this.coinSpendPopTimerId = 0;
+    }, 880);
+  }
+
+  public setHubPreviewWeaponTier(tier: WeaponTierId): void {
+    this.hubPreviewWeaponTier = tier;
+    if (this.activeTab === 'ARMORY') {
+      this.renderArmoryPanel();
+    }
+  }
+
+  public showWeaponEvolutionBanner(tier: WeaponTierId, skinTheme: SkinThemeId): void {
+    if (this.weaponEvolveBannerTimerId) {
+      window.clearTimeout(this.weaponEvolveBannerTimerId);
+      this.weaponEvolveBannerTimerId = 0;
+    }
+    const spec = getWeaponDisplaySpec(tier, skinTheme);
+    this.weaponEvolveKickerEl.textContent =
+      skinTheme === 'UNICORN'
+        ? '★ STARTER WAND EVOLVED! ★'
+        : '★ STARTER WEAPON EVOLVED! ★';
+    this.weaponEvolveTitleEl.textContent = `${spec.shortBadge} — ${spec.name.toUpperCase()}`;
+    this.weaponEvolveBannerEl.classList.remove('is-hidden', 'is-active');
+    void this.weaponEvolveBannerEl.offsetWidth;
+    this.weaponEvolveBannerEl.classList.add('is-active');
+    this.weaponEvolveBannerTimerId = window.setTimeout(() => {
+      this.weaponEvolveBannerEl.classList.remove('is-active');
+      this.weaponEvolveBannerEl.classList.add('is-hidden');
+      this.weaponEvolveBannerTimerId = 0;
+    }, 1900);
+  }
+
+  public playIrisWipe(onMidpoint: () => void): void {
+    if (this.irisWipeInProgress) {
+      onMidpoint();
+      return;
+    }
+    this.irisWipeInProgress = true;
+    this.irisWipeEl.classList.remove('is-hidden', 'is-opening', 'is-closing');
+    void this.irisWipeEl.offsetWidth;
+    this.irisWipeEl.classList.add('is-closing');
+
+    window.setTimeout(() => {
+      onMidpoint();
+      this.irisWipeEl.classList.remove('is-closing');
+      void this.irisWipeEl.offsetWidth;
+      this.irisWipeEl.classList.add('is-opening');
+      window.setTimeout(() => {
+        this.irisWipeEl.classList.remove('is-opening');
+        this.irisWipeEl.classList.add('is-hidden');
+        this.irisWipeInProgress = false;
+      }, 170);
+    }, 135);
   }
 
   public flashUpgradePurchase(key: UpgradeKey): void {
@@ -779,6 +911,39 @@ export class HudController {
       const qStat = document.querySelector<HTMLElement>(`[data-stat="${key}"]`);
       if (qStat) {
         qStat.textContent = `${preview.currentLabel} → ${preview.nextLabel}`;
+      }
+
+      if (key === 'bulletPower') {
+        const evo = getWeaponEvolutionProgress(lvl);
+        const ctaLabelEl = document.querySelector<HTMLElement>('[data-cta-label="bulletPower"]');
+        if (evo.nextTier !== null) {
+          const nextSpec = getWeaponDisplaySpec(evo.nextTier, skinTheme);
+          const cleanName = nextSpec.shortBadge.replace(/^Lv\d+\s+/i, '');
+          const pct = Math.max(4, Math.round((evo.currentStep / evo.requiredSteps) * 100));
+          this.damageEvolveMeterEl.classList.remove('is-hidden');
+          this.damageEvolveFillEl.style.width = `${pct}%`;
+          this.damageEvolveLabelEl.textContent = evo.oneTapAway
+            ? `★ ${nextSpec.shortBadge}!`
+            : `${evo.currentStep}/${evo.requiredSteps} → ${cleanName}`;
+          const evolveReady = evo.oneTapAway && affordable;
+          if (card) {
+            card.classList.toggle('is-evolve-ready', evolveReady);
+          }
+          if (ctaLabelEl) {
+            ctaLabelEl.textContent = evolveReady ? '★ EVOLVE!' : 'UPGRADE';
+          }
+        } else {
+          const curSpec = getWeaponDisplaySpec(evo.currentTier, skinTheme);
+          this.damageEvolveMeterEl.classList.remove('is-hidden');
+          this.damageEvolveFillEl.style.width = '100%';
+          this.damageEvolveLabelEl.textContent = `★ ${curSpec.shortBadge} MAX`;
+          if (card) {
+            card.classList.remove('is-evolve-ready');
+          }
+          if (ctaLabelEl) {
+            ctaLabelEl.textContent = 'UPGRADE';
+          }
+        }
       }
 
       const pipBar = document.querySelector<HTMLElement>(`[data-pips="${key}"]`);
@@ -1386,6 +1551,7 @@ export class HudController {
     this.summaryTitleEl.classList.toggle('summary-card__title--victory', isVictory);
     this.summaryTitleEl.classList.toggle('summary-card__title--defeat', !isVictory);
     this.summaryModalEl.classList.toggle('is-unicorn-victory', unicornBackdropActive);
+    this.summaryModalEl.classList.toggle('is-compact-defeat', !isVictory);
 
     // Visual Bridge Progress Mini-Bar + Previous Best Flag + NEW BEST badge
     this.summaryProgressWrapEl.classList.toggle('is-victory', isVictory);
@@ -1418,7 +1584,7 @@ export class HudController {
     this.sumBonusRowEl.classList.toggle('is-hidden', !isVictory && endBonusEarned < 15);
     this.sumMultEl.textContent = `×${combinedMult.toFixed(2)}`;
 
-    // High-Retention 2-Button Action Stack
+    // High-Retention Action Stack: NEXT (iris-wipe straight to live bridge upgrades) + sleek INSTANT RETRY
     if (isVictory) {
       this.btnSummaryRetry.classList.add('is-hidden');
       this.btnSummaryContinue.classList.add('summary-continue-btn--next');
@@ -1428,9 +1594,9 @@ export class HudController {
       this.summaryUpgradesBadgeEl.classList.add('is-hidden');
     } else {
       this.btnSummaryRetry.classList.remove('is-hidden');
-      this.btnSummaryContinue.classList.remove('summary-continue-btn--next');
-      this.btnSummaryContinue.classList.add('summary-continue-btn--secondary');
-      this.summaryContinueLabelEl.textContent = 'UPGRADES';
+      this.btnSummaryContinue.classList.add('summary-continue-btn--next');
+      this.btnSummaryContinue.classList.remove('summary-continue-btn--secondary');
+      this.summaryContinueLabelEl.textContent = 'NEXT';
 
       let readyCount = 0;
       if (this.latestSaveSnapshot) {
@@ -1450,7 +1616,7 @@ export class HudController {
       }
 
       if (readyCount > 0) {
-        this.summaryUpgradesBadgeEl.textContent = `${readyCount} READY!`;
+        this.summaryUpgradesBadgeEl.textContent = `${readyCount} UPGRADE${readyCount > 1 ? 'S' : ''}!`;
         this.summaryUpgradesBadgeEl.classList.remove('is-hidden');
         this.btnSummaryContinue.classList.add('has-upgrades');
       } else {
@@ -1465,7 +1631,7 @@ export class HudController {
     }
     const targetCoins = summary.totalCoinsEarned;
     const startTs = performance.now();
-    const durationMs = 420;
+    const durationMs = 340;
     this.sumTotalCoinsEl.textContent = `+${formatCoinAmount(targetCoins)}`;
 
     if (targetCoins > 0) {
@@ -1492,7 +1658,7 @@ export class HudController {
       cancelAnimationFrame(this.coinRollupRaf);
       this.coinRollupRaf = 0;
     }
-    this.summaryModalEl.classList.remove('is-unicorn-victory');
+    this.summaryModalEl.classList.remove('is-unicorn-victory', 'is-compact-defeat');
     this.summaryModalEl.classList.add('is-hidden');
     this.unicornCelebration.stop();
   }

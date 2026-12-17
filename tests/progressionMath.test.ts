@@ -9,8 +9,10 @@ import {
   getBulletPowerMultiplier,
   getDifficultyProfile,
   getFireRateMultiplier,
+  getStarterWeaponTier,
   getStartingSquadCount,
   getWarChestMultiplier,
+  getWeaponEvolutionProgress,
   MAX_STARTING_SQUAD_LEVEL,
 } from '../src/math/progressionMath';
 
@@ -252,5 +254,57 @@ describe('progressionMath', () => {
     const lastEch = normSplit.splitCauseway!.rightEchelons[normSplit.splitCauseway!.rightEchelons.length - 1];
     expect(firstEch.cols * firstEch.rows).toBeLessThanOrEqual(14);
     expect(lastEch.cols * lastEch.rows).toBeGreaterThanOrEqual(50);
+  });
+
+  it('evolves permanent starter weapon tiers at bulletPower milestones Lv4, Lv9, and Lv15', () => {
+    expect(getStarterWeaponTier(0)).toBe(1);
+    expect(getStarterWeaponTier(3)).toBe(1);
+    expect(getStarterWeaponTier(4)).toBe(2);
+    expect(getStarterWeaponTier(8)).toBe(2);
+    expect(getStarterWeaponTier(9)).toBe(3);
+    expect(getStarterWeaponTier(14)).toBe(3);
+    expect(getStarterWeaponTier(15)).toBe(4);
+    expect(getStarterWeaponTier(25)).toBe(4);
+
+    const p0 = getWeaponEvolutionProgress(0);
+    expect(p0.currentTier).toBe(1);
+    expect(p0.nextTier).toBe(2);
+    expect(p0.currentStep).toBe(0);
+    expect(p0.requiredSteps).toBe(4);
+    expect(p0.oneTapAway).toBe(false);
+
+    const p3 = getWeaponEvolutionProgress(3);
+    expect(p3.currentTier).toBe(1);
+    expect(p3.nextTier).toBe(2);
+    expect(p3.currentStep).toBe(3);
+    expect(p3.requiredSteps).toBe(4);
+    expect(p3.nextLevel).toBe(4);
+    expect(p3.oneTapAway).toBe(true);
+
+    const p4 = getWeaponEvolutionProgress(4);
+    expect(p4.currentTier).toBe(2);
+    expect(p4.nextTier).toBe(3);
+    expect(p4.currentStep).toBe(0);
+    expect(p4.requiredSteps).toBe(5);
+    expect(p4.nextLevel).toBe(9);
+    expect(p4.oneTapAway).toBe(false);
+
+    const p8 = getWeaponEvolutionProgress(8);
+    expect(p8.currentTier).toBe(2);
+    expect(p8.nextTier).toBe(3);
+    expect(p8.oneTapAway).toBe(true);
+
+    const p14 = getWeaponEvolutionProgress(14);
+    expect(p14.currentTier).toBe(3);
+    expect(p14.nextTier).toBe(4);
+    expect(p14.oneTapAway).toBe(true);
+
+    const p15 = getWeaponEvolutionProgress(15);
+    expect(p15.currentTier).toBe(4);
+    expect(p15.nextTier).toBeNull();
+    expect(p15.nextLevel).toBeNull();
+    expect(p15.currentStep).toBe(1);
+    expect(p15.requiredSteps).toBe(1);
+    expect(p15.oneTapAway).toBe(false);
   });
 });

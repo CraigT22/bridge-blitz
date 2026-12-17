@@ -109,16 +109,19 @@ jobs:
       - name: Publish APK to GitHub Releases
         uses: softprops/action-gh-release@v2
         with:
-          tag_name: v8.8.0
-          name: Bridge Blitz v8.8.0 — 3-Lane Center-Horde Split Causeway Siege APK
+          tag_name: v8.9.0
+          name: Bridge Blitz v8.9.0 — Starter Weapon Evolution & Snappy One-More-Run Loop APK
           body: |
-            ### Bridge Blitz v8.8.0 — 3-Lane Center-Horde Split Causeway Siege (`versionCode 29`)
-            - **Direct Chrome Download (installs cleanly over previous versions while keeping saved progress!)**: [BridgeBlitz-Pixel10XL.apk](https://raw.githubusercontent.com/CraigT22/bridge-blitz/gh-pages/download/BridgeBlitz-Pixel10XL.apk?v=29)
-            - **What's New in v8.8.0**:
-              - **3-Lane Center-Horde Split Causeway Siege**: Upgraded Split Causeway into a dramatic 3-lane bridge framed by **dual sleek low ballistic divider walls** (`±2.04m`, `1.56m` tall — zero sightline occlusion):
-                - **Left Quick-Build Armory Lane (`-4.08m`)**: Affordable layer-shrinking rubber tire stacks (`26 -> 62 -> 118 -> ...`) guarding `+2` / `×1.4` gates, 3D Weapons (`Lv2–Lv5`), and Coin Vaults on a 9-bay motorized conveyor.
-                - **Center Walled Enemy River (`0.0m`)**: Endless multi-archetype enemy waves, Golden Piñata Runners, volatile explosive barrels, and Center Siege Goliaths funneling straight down the middle before fanning out past the breach line (paced at a crisp `~4.65 m/s` on Normal for smooth 3-lane weaving).
-                - **Right High-Stakes Mega-Jackpot Vault (`+4.08m`)**: Towering 4–5 tire stacks with royal-gold rims guarding massive **Gold Jackpot Gates** (`+15`, `×2.0`, `+30`, `+50`, `×2.5`, `×3.0`), high-tier Weapons (`Lv4`/`Lv5`), and Mega Coin Vaults — with **100% persistent zero-decay HP** so you can chip away between center waves and unleash a golden squad explosion when it shatters!
-              - **Layer-Shrinking Tire Stacks & Vault Burst VFX**: Rubber tire stacks visibly shrink tier-by-tier as HP drops, erupting into flying tire debris, golden shockwaves, full-squad golden burst glow (`VAULT +15!`), and gold confetti on break.
-              - **Full Unicorn (Girls vs. Boys) & Tactical Theme Parity** preserved across Standard Bridge, Split Causeway, and Endless.
+            ### Bridge Blitz v8.9.0 — Starter Weapon Evolution & Snappy "One More Run" Loop (`versionCode 30`)
+            - **Direct Chrome Download (installs cleanly over previous versions while keeping saved progress!)**: [BridgeBlitz-Pixel10XL.apk](https://raw.githubusercontent.com/CraigT22/bridge-blitz/gh-pages/download/BridgeBlitz-Pixel10XL.apk?v=30)
+            - **What's New in v8.9.0**:
+              - **Permanent Starter Weapon Evolution**: Upgrading Damage (`Magic Power` / `Ordnance`) permanently evolves the starter weapon your squad wields on the hub bridge and at run launch — pure honest power fantasy with zero HP rubber-banding:
+                - `Lv0–3` → **Tier 1** (`Star Wand` / `Sidearm Pistol`)
+                - `Lv4–8` → **Tier 2** (`Uni-Horn` / `Tactical SMG`)
+                - `Lv9–14` → **Tier 3** (`Wing Wand` / `Assault Rifle`)
+                - `Lv15+` → **Tier 4** (`Prism Horn` / `Rotary Minigun`)
+                - **Tier 5** (`Starlight Cannon` / `Plasma Pulse`) remains the pinnacle mid-run pickup!
+              - **3D Weapon Evolution Sweep Showcase**: Crossing `Lv4`, `Lv9`, or `Lv15` launches a spinning 3D weapon sweep right in front of the camera, triggers a full-squad radiant gold glow + golden shockwave + confetti shower + victory fanfare, and flashes the milestone banner!
+              - **Compact Fast Defeat Card & 280ms Circular Iris-Wipe Loop**: Shortened wipeout slow-mo from `0.8s` to `0.35s`, streamlined Defeat modal to Hero Coin Payout + Progress Bar + prominent **`NEXT`** (`N UPGRADES!` badge) + **`INSTANT RETRY`** underneath, with a crisp 280ms circular iris-wipe right back to the bridge.
+              - **Juicy Hub Upgrade Cards & Live Coin Pops**: Added an evolution progress meter + pulsing golden **`★ EVOLVE!`** state on the Damage card, **press-and-hold rapid upgrading** across all cards, floating **`-cost`** spend pops under the bouncing wallet pill, and snappier per-kill floating coin pops in combat.
           files: BridgeBlitz-Pixel10XL.apk

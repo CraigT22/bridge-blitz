@@ -1,4 +1,4 @@
-import type { DifficultyTier, UpgradeKey, UpgradeLevels } from '../core/types';
+import type { DifficultyTier, UpgradeKey, UpgradeLevels, WeaponTierId } from '../core/types';
 
 export interface DifficultyProfile {
   readonly id: DifficultyTier;
@@ -349,4 +349,80 @@ export function formatObstacleHp(hp: number): string {
   }
   return formatCoinAmount(val);
 }
+
+export interface WeaponEvolutionMilestone {
+  readonly requiredBulletPowerLevel: number;
+  readonly tier: WeaponTierId;
+}
+
+/**
+ * v8.9.0 Permanent Starter Weapon Evolution milestones unlocked via Damage (`bulletPower`) upgrades:
+ * - Lv0..3  -> Tier 1 (Sidearm Pistol / Star Wand)
+ * - Lv4..8  -> Tier 2 (Tactical SMG / Uni-Horn)
+ * - Lv9..14 -> Tier 3 (Assault Rifle / Wing Wand)
+ * - Lv15+   -> Tier 4 (Rotary Minigun / Prism Horn)
+ * Tier 5 (Plasma Pulse / Starlight Cannon) remains the pinnacle mid-run pickup!
+ */
+export const STARTER_WEAPON_EVOLUTION_MILESTONES: ReadonlyArray<WeaponEvolutionMilestone> = [
+  { requiredBulletPowerLevel: 0, tier: 1 },
+  { requiredBulletPowerLevel: 4, tier: 2 },
+  { requiredBulletPowerLevel: 9, tier: 3 },
+  { requiredBulletPowerLevel: 15, tier: 4 },
+];
+
+export function getStarterWeaponTier(bulletPowerLevel: number): WeaponTierId {
+  const lvl = Math.max(0, Math.floor(bulletPowerLevel));
+  let unlocked: WeaponTierId = 1;
+  for (let i = 0; i < STARTER_WEAPON_EVOLUTION_MILESTONES.length; i++) {
+    if (lvl >= STARTER_WEAPON_EVOLUTION_MILESTONES[i].requiredBulletPowerLevel) {
+      unlocked = STARTER_WEAPON_EVOLUTION_MILESTONES[i].tier;
+    }
+  }
+  return unlocked;
+}
+
+export interface WeaponEvolutionProgress {
+  readonly currentTier: WeaponTierId;
+  readonly nextTier: WeaponTierId | null;
+  readonly currentStep: number;
+  readonly requiredSteps: number;
+  readonly nextLevel: number | null;
+  readonly oneTapAway: boolean;
+}
+
+export function getWeaponEvolutionProgress(bulletPowerLevel: number): WeaponEvolutionProgress {
+  const lvl = Math.max(0, Math.floor(bulletPowerLevel));
+  let curIdx = 0;
+  for (let i = 0; i < STARTER_WEAPON_EVOLUTION_MILESTONES.length; i++) {
+    if (lvl >= STARTER_WEAPON_EVOLUTION_MILESTONES[i].requiredBulletPowerLevel) {
+      curIdx = i;
+    }
+  }
+  const cur = STARTER_WEAPON_EVOLUTION_MILESTONES[curIdx];
+  const next = STARTER_WEAPON_EVOLUTION_MILESTONES[curIdx + 1] ?? null;
+  if (!next) {
+    return {
+      currentTier: cur.tier,
+      nextTier: null,
+      currentStep: 1,
+      requiredSteps: 1,
+      nextLevel: null,
+      oneTapAway: false,
+    };
+  }
+  const requiredSteps = Math.max(1, next.requiredBulletPowerLevel - cur.requiredBulletPowerLevel);
+  const currentStep = Math.max(
+    0,
+    Math.min(requiredSteps, lvl - cur.requiredBulletPowerLevel)
+  );
+  return {
+    currentTier: cur.tier,
+    nextTier: next.tier,
+    currentStep,
+    requiredSteps,
+    nextLevel: next.requiredBulletPowerLevel,
+    oneTapAway: lvl + 1 === next.requiredBulletPowerLevel,
+  };
+}
+
 
