@@ -1182,7 +1182,7 @@ export class HudController {
           <div class="stat-meter__track"><div class="stat-meter__fill" style="width:${hpPct}%"></div></div>
         </div>
         <div class="stat-meter">
-          <div class="stat-meter__top"><span>LANE SALVO</span><strong>${boss.salvoLanes}x (-${boss.salvoDamage})</strong></div>
+          <div class="stat-meter__top"><span>ARMOR PHASES</span><strong>${boss.segments} SEGMENTS</strong></div>
           <div class="stat-meter__track"><div class="stat-meter__fill" style="width:${segPct}%"></div></div>
         </div>
         <div class="stat-meter">
@@ -1195,8 +1195,8 @@ export class HudController {
         </div>
       `;
       this.armoryItemNote.textContent = isUnicorn
-        ? `Guarding ${st.title} (${layoutTag}). Fires alternating ${boss.salvoLanes}-lane star-magic salvos every ${boss.salvoInterval.toFixed(2)}s and ENRAGES at 50% HP with Escort Summons!`
-        : `Guarding ${st.title} (${layoutTag}). Fires alternating ${boss.salvoLanes}-lane plasma salvos every ${boss.salvoInterval.toFixed(2)}s and ENRAGES at 50% HP with Escort Summons!`;
+        ? `Guarding ${st.title} (${layoutTag}). Charges down the viaduct with telegraphed melee slams and ENRAGES at 50% HP with long Escort waves!`
+        : `Guarding ${st.title} (${layoutTag}). Advances relentlessly with telegraphed melee slams and ENRAGES at 50% HP with long Escort waves!`;
     }
   }
 

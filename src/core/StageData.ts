@@ -306,27 +306,27 @@ function buildSplitCausewayDefinition(
           : 5
         : e === 0
           ? 3
-          : e <= 4
+          : e <= 3
             ? 4
             : e <= 14
-              ? 6
-              : 7;
+              ? 5
+              : 6;
     const baseRows =
       rank === 2
         ? e < 8
-          ? 2
-          : 3
-        : Math.max(2, Math.min(6, Math.round((2.2 + progress * 3.8) * rhythm)));
+          ? 3
+          : 5
+        : Math.max(5, Math.min(13, Math.round((5.2 + progress * 7.2) * rhythm)));
     const rowSpacingZ =
       rank === 2
         ? 1.48
-        : Number((1.58 - progress * 0.28).toFixed(2));
-    const echelonGrowth = 1 + Math.pow(progress, 1.32) * 2.15;
+        : Number((1.62 - progress * 0.24).toFixed(2));
+    const echelonGrowth = 1 + Math.pow(progress, 1.32) * 2.10;
     const rankHpMul =
-      rank === 2 ? 2.25 : rank === 0 ? (e === 0 ? 0.62 : 0.88) : 1.0;
+      rank === 2 ? 2.15 : rank === 0 ? (e === 0 ? 0.60 : 0.85) : 1.0;
     const hpPerUnit = Math.max(
-      10,
-      Math.round(enemyBaseHp * d * 1.12 * echelonGrowth * rankHpMul)
+      8,
+      Math.round(enemyBaseHp * d * 0.88 * echelonGrowth * rankHpMul)
     );
     const unitSpeed =
       rank === 2 ? marchSpeed * 0.98 : rank === 0 ? marchSpeed * 1.10 : marchSpeed;
@@ -334,7 +334,7 @@ function buildSplitCausewayDefinition(
     const coinPerKill =
       rank === 2
         ? Math.max(5, Math.round((coinBase + 2) * 1.35))
-        : Math.max(2, Math.round(coinBase * 0.65) + Math.floor(progress * 2));
+        : Math.max(2, Math.round(coinBase * 0.55) + Math.floor(progress * 2));
 
     rightEchelons.push({
       startZ: Number(cursorZ.toFixed(1)),
@@ -345,12 +345,12 @@ function buildSplitCausewayDefinition(
       speed: Number(unitSpeed.toFixed(2)),
       coinPerKill,
       rowSpacingZ,
-      shooterRatio: rank === 2 ? 0 : 0.24,
+      shooterRatio: 0,
       chargerRatio: rank === 2 ? 0.54 : 0,
     });
 
     const depthSpan = baseRows * rowSpacingZ;
-    const gapZ = e <= 2 ? 10.6 : 9.2 + (stageIdx - 1) * 0.16;
+    const gapZ = e <= 2 ? 5.6 : 4.4 + (stageIdx - 1) * 0.08;
     cursorZ += depthSpan + gapZ;
   }
 
@@ -641,19 +641,19 @@ function buildMarathonSector(seed: MarathonSectorSeed): StageDefinition {
 
     const waveSpeed = Math.min(4.15, seed.enemyBaseSpeed + act * 0.16);
     const waveActMul = 1 + act * 0.42;
-    const waveHp = seed.enemyBaseHp * d * waveActMul;
-    const stageExtraUnits = Math.floor((seed.stageNumber - 1) * 1.6);
+    const waveHp = seed.enemyBaseHp * d * waveActMul * 0.82;
+    const stageExtraUnits = Math.floor((seed.stageNumber - 1) * 3.0);
     const stageHeavyExtra = Math.floor(seed.stageNumber / 2);
 
     const actBaseCounts: readonly [number, number, number, number][] = [
-      [14, 34, 24, 62],
-      [48, 86, 68, 144],
+      [44, 96, 84, 160],
+      [116, 188, 160, 260],
     ];
     const [b1, b2, b3, b4] = actBaseCounts[act];
-    const w1Count = Math.min(144, b1 + Math.floor(stageExtraUnits * 0.6));
-    const w2Count = Math.min(144, b2 + stageExtraUnits);
-    const w3Count = Math.min(144, b3 + Math.floor(stageExtraUnits * 0.8));
-    const w4Count = Math.min(144, b4 + stageExtraUnits);
+    const w1Count = Math.min(280, b1 + Math.floor(stageExtraUnits * 0.6));
+    const w2Count = Math.min(280, b2 + stageExtraUnits);
+    const w3Count = Math.min(280, b3 + Math.floor(stageExtraUnits * 0.8));
+    const w4Count = Math.min(280, b4 + stageExtraUnits);
 
     enemyWaves.push(
       {
@@ -661,56 +661,60 @@ function buildMarathonSector(seed: MarathonSectorSeed): StageDefinition {
         lane: 'CENTER',
         formation: act === 1 ? 'PINCER_FLANK' : 'WEDGE_BLITZ',
         count: w1Count,
-        hpPerEnemy: Math.max(10, Math.round(waveHp * (act === 0 ? 0.54 : 0.86))),
-        heavyCount: Math.min(Math.floor(w1Count * 0.24), (act === 0 ? 3 : 8) + stageHeavyExtra),
+        hpPerEnemy: Math.max(8, Math.round(waveHp * (act === 0 ? 0.54 : 0.86))),
+        heavyCount: Math.min(Math.floor(w1Count * 0.20), (act === 0 ? 4 : 10) + stageHeavyExtra),
         vanguardRatio: 0.44,
         speed: Number((waveSpeed + 0.14).toFixed(2)),
         coinPerKill: seed.coinBase + act,
-        shooterCount: Math.min(Math.floor(w1Count * 0.34), 4 + act * 5),
+        shooterCount: 0,
         chargerCount: 2 + act,
-        maxDepthMeters: 24,
+        maxDepthMeters: act === 0 ? 36 : 48,
+        explosiveBarrels: act === 0 ? 1 : 2,
       },
       {
         z: actBaseZ - Math.round(actSpan * 0.585),
         lane: 'CENTER',
         formation: 'SHIELD_PHALANX',
         count: w2Count,
-        hpPerEnemy: Math.max(14, Math.round(waveHp * (act === 0 ? 0.72 : 0.96))),
-        heavyCount: Math.min(Math.floor(w2Count * 0.28), 6 + stageHeavyExtra + act * 4),
+        hpPerEnemy: Math.max(10, Math.round(waveHp * (act === 0 ? 0.72 : 0.96))),
+        heavyCount: Math.min(Math.floor(w2Count * 0.22), 8 + stageHeavyExtra + act * 4),
         vanguardRatio: 0.32,
         speed: Number((waveSpeed + 0.08).toFixed(2)),
         coinPerKill: seed.coinBase + act + 1,
-        shooterCount: Math.min(Math.floor(w2Count * 0.34), 8 + act * 5),
+        shooterCount: 0,
         chargerCount: 3 + act,
-        maxDepthMeters: 24,
+        maxDepthMeters: act === 0 ? 46 : 62,
+        explosiveBarrels: 2,
       },
       {
         z: actBaseZ - Math.round(actSpan * 0.735),
         lane: 'CENTER',
-        formation: act === 0 ? 'PINCER_FLANK' : 'FIRING_SQUAD',
+        formation: act === 0 ? 'PINCER_FLANK' : 'WEDGE_BLITZ',
         count: w3Count,
-        hpPerEnemy: Math.max(17, Math.round(waveHp * (act === 0 ? 0.82 : 1.04))),
-        heavyCount: Math.min(Math.floor(w3Count * 0.26), 6 + stageHeavyExtra + act * 4),
+        hpPerEnemy: Math.max(12, Math.round(waveHp * (act === 0 ? 0.82 : 1.04))),
+        heavyCount: Math.min(Math.floor(w3Count * 0.22), 8 + stageHeavyExtra + act * 4),
         vanguardRatio: 0.34,
         speed: Number((waveSpeed + 0.18).toFixed(2)),
         coinPerKill: seed.coinBase + act + 2,
-        shooterCount: Math.min(Math.floor(w3Count * 0.38), (act === 0 ? 6 : 14) + act * 4),
+        shooterCount: 0,
         chargerCount: 3 + act,
-        maxDepthMeters: 28,
+        maxDepthMeters: act === 0 ? 48 : 60,
+        explosiveBarrels: 2,
       },
       {
         z: actBaseZ - Math.round(actSpan * 0.985),
         lane: 'CENTER',
         formation: 'HORDE_TIDAL_WAVE',
         count: w4Count,
-        hpPerEnemy: Math.max(20, Math.round(waveHp * (act === 0 ? 0.94 : 1.14))),
-        heavyCount: Math.min(Math.floor(w4Count * 0.26), 10 + stageHeavyExtra + act * 4),
+        hpPerEnemy: Math.max(14, Math.round(waveHp * (act === 0 ? 0.94 : 1.14))),
+        heavyCount: Math.min(Math.floor(w4Count * 0.22), 12 + stageHeavyExtra + act * 5),
         vanguardRatio: 0.30,
         speed: Number((waveSpeed + 0.22).toFixed(2)),
         coinPerKill: seed.coinBase + act + 3,
-        shooterCount: Math.min(Math.floor(w4Count * 0.35), 12 + act * 4),
+        shooterCount: 0,
         chargerCount: 4 + act,
-        maxDepthMeters: 34,
+        maxDepthMeters: act === 0 ? 64 : 80,
+        explosiveBarrels: 3,
       }
     );
   }
@@ -783,7 +787,10 @@ function buildMarathonSector(seed: MarathonSectorSeed): StageDefinition {
     midBrute: primaryBrute,
     midBrutes,
     splitCauseway,
-    boss: seed.boss,
+    boss: {
+      ...seed.boss,
+      salvoDamage: 0,
+    },
   };
 }
 
@@ -866,12 +873,12 @@ export function applyDifficultyToStage(
 
   if (isStandardMarathon) {
     const sNum = stage.stageNumber;
-    const trackLen = 540 + (sNum - 1) * 16;
+    const trackLen = 684 + (sNum - 1) * 18;
     const zScale = trackLen / 540;
     const zAt = (meters: number): number => -Math.round(meters * zScale);
     const stageMul = Math.max(1, 1 + (sNum - 1) * 0.14);
     const gateScale = Math.max(1, 1 + (sNum - 1) * 0.12);
-    const baseEnemyHp = Math.max(5, Math.round((stage.enemyWaves[0]?.hpPerEnemy ?? 11) * prof.enemyHpMult));
+    const baseEnemyHp = Math.max(5, Math.round((stage.enemyWaves[0]?.hpPerEnemy ?? 10) * prof.enemyHpMult));
     const baseEnemySpeed = Number(((stage.enemyWaves[0]?.speed ?? 3.1) * prof.enemySpeedMult).toFixed(2));
     const baseCoin = stage.enemyWaves[0]?.coinPerKill ?? 3;
     const baseBrute =
@@ -981,9 +988,9 @@ export function applyDifficultyToStage(
           isMystery: sNum >= 2,
         },
       },
-      // Beat 9 (~01:02): Risk/Reward Blue vs Shootable Multiplier Split Gate
+      // Beat 9: Risk/Reward Blue vs Shootable Multiplier Split Gate
       {
-        z: zAt(396),
+        z: zAt(392),
         left: {
           operator: 'ADD',
           initialValue: 5,
@@ -997,9 +1004,9 @@ export function applyDifficultyToStage(
           isLocked: false,
         },
       },
-      // Beat 10 (~01:09): Final 3-Lane Gate Row (+3 locked | -14 | +2)
+      // Beat 10: Final 3-Lane Gate Row (+3 locked | -14 | +2)
       {
-        z: zAt(462),
+        z: zAt(464),
         left: {
           operator: 'ADD',
           initialValue: 3,
@@ -1036,7 +1043,7 @@ export function applyDifficultyToStage(
       ),
       // Beat 9: Late 3-lane barricade wall with center Weapon Tier 4/5 pickup
       ...tireWall3(
-        zAt(416),
+        zAt(410),
         Math.round(230 * stageMul),
         Math.round(165 * stageMul),
         Math.round(230 * stageMul),
@@ -1057,9 +1064,9 @@ export function applyDifficultyToStage(
         rollSpeed: 2.2,
         isHazard: false,
       },
-      // Beat 2: Soft center recruit barrel right behind opening scout horde
+      // Beat 2: Soft center recruit barrel rolling through opening streaming wave
       {
-        z: zAt(76),
+        z: zAt(78),
         lane: 'CENTER',
         hp: Math.max(12, Math.round(18 * stageMul)),
         rewardType: 'RECRUIT',
@@ -1102,7 +1109,7 @@ export function applyDifficultyToStage(
       ),
       // Beat 10a: Pre-climax 3-lane barrels with Tier 5 Plasma weapon
       ...drumV3(
-        zAt(472),
+        zAt(474),
         Math.round(135 * stageMul),
         Math.round(115 * stageMul),
         Math.round(145 * stageMul),
@@ -1113,7 +1120,7 @@ export function applyDifficultyToStage(
       ),
       // Beat 10b: 3 Finale Giant Rolling Barrels plowing straight through Climax Wave 6!
       ...drumV3(
-        zAt(506),
+        zAt(508),
         Math.round(148 * stageMul),
         Math.round(128 * stageMul),
         Math.round(148 * stageMul),
@@ -1124,108 +1131,108 @@ export function applyDifficultyToStage(
       ),
     ];
 
-    const climaxCount = Math.min(224, 218 + Math.min(6, sNum - 1));
+    const climaxCount = Math.min(380, 340 + Math.min(40, (sNum - 1) * 6));
     const normalWaves: EnemyWaveDefinition[] = [
-      // Wave 1: Crisp opening scout pack right after the -6 surge gate
+      // Wave 1: Long streaming opening scout river right after the -6 surge gate
       {
         z: zAt(66),
         lane: 'CENTER',
         formation: 'WEDGE_BLITZ',
-        count: 18,
-        hpPerEnemy: Math.max(5, Math.round(baseEnemyHp * 0.85)),
+        count: 48,
+        hpPerEnemy: Math.max(5, Math.round(baseEnemyHp * 0.82)),
         heavyCount: 0,
         vanguardRatio: 0.45,
         speed: Number((baseEnemySpeed * 0.96).toFixed(2)),
         coinPerKill: baseCoin,
         shooterCount: 0,
         chargerCount: 0,
-        maxDepthMeters: 16,
-        explosiveBarrels: 0,
-        goldenRunners: 0,
+        maxDepthMeters: 34,
+        explosiveBarrels: 1,
+        goldenRunners: 1,
       },
-      // Wave 2: Brisk vanguard push ahead of the 3-lane gate row
+      // Wave 2: Deep vanguard column pouring ahead of the 3-lane gate row
       {
         z: zAt(156),
         lane: 'CENTER',
         formation: 'WEDGE_BLITZ',
-        count: 48,
-        hpPerEnemy: Math.max(6, Math.round(baseEnemyHp * 1.05)),
+        count: 112,
+        hpPerEnemy: Math.max(6, Math.round(baseEnemyHp * 1.0)),
         heavyCount: 0,
         vanguardRatio: 0.42,
         speed: baseEnemySpeed,
         coinPerKill: baseCoin,
         shooterCount: 0,
         chargerCount: 0,
-        maxDepthMeters: 22,
-        explosiveBarrels: 1,
+        maxDepthMeters: 44,
+        explosiveBarrels: 2,
         goldenRunners: 1,
       },
-      // Wave 3: Phalanx vanguard right before Twin Giant Brute Duel
+      // Wave 3: Long streaming phalanx right before Twin Giant Brute Duel
       {
         z: zAt(218),
         lane: 'CENTER',
         formation: 'SHIELD_PHALANX',
-        count: 68,
-        hpPerEnemy: Math.max(7, Math.round(baseEnemyHp * 1.18)),
+        count: 152,
+        hpPerEnemy: Math.max(7, Math.round(baseEnemyHp * 1.12)),
         heavyCount: 0,
         vanguardRatio: 0.36,
         speed: Number((baseEnemySpeed * 1.03).toFixed(2)),
         coinPerKill: baseCoin + 1,
         shooterCount: 0,
         chargerCount: 0,
-        maxDepthMeters: 24,
-        explosiveBarrels: 1,
+        maxDepthMeters: 52,
+        explosiveBarrels: 2,
         goldenRunners: 1,
       },
-      // Wave 4: Post-Twin-Brute tidal horde with 3 rolling barrels plowing straight through!
+      // Wave 4: Post-Twin-Brute colossal streaming river with 3 rolling barrels plowing straight through!
       {
         z: zAt(336),
         lane: 'CENTER',
         formation: 'HORDE_TIDAL_WAVE',
-        count: 144,
-        hpPerEnemy: Math.max(8, Math.round(baseEnemyHp * 1.32)),
+        count: 248,
+        hpPerEnemy: Math.max(8, Math.round(baseEnemyHp * 1.24)),
         heavyCount: 0,
         vanguardRatio: 0.32,
         speed: Number((baseEnemySpeed * 1.06).toFixed(2)),
         coinPerKill: baseCoin + 1,
         shooterCount: 0,
         chargerCount: 0,
-        maxDepthMeters: 30,
-        explosiveBarrels: 2,
-        goldenRunners: 1,
+        maxDepthMeters: 68,
+        explosiveBarrels: 3,
+        goldenRunners: 2,
       },
-      // Wave 5: Pincer flank wave behind Barricade Wall #2
+      // Wave 5: Long dual pincer flank rivers behind Barricade Wall #2
       {
-        z: zAt(436),
+        z: zAt(426),
         lane: 'CENTER',
         formation: 'PINCER_FLANK',
-        count: 96,
-        hpPerEnemy: Math.max(9, Math.round(baseEnemyHp * 1.44)),
+        count: 192,
+        hpPerEnemy: Math.max(8, Math.round(baseEnemyHp * 1.36)),
         heavyCount: 0,
         vanguardRatio: 0.38,
         speed: Number((baseEnemySpeed * 1.08).toFixed(2)),
         coinPerKill: baseCoin + 2,
         shooterCount: 0,
         chargerCount: 0,
-        maxDepthMeters: 24,
-        explosiveBarrels: 1,
+        maxDepthMeters: 48,
+        explosiveBarrels: 2,
         goldenRunners: 1,
       },
-      // Wave 6: Climax Tidal Horde (218-224 grunts) with 3 finale rolling barrels plowing through!
+      // Wave 6: Climax Endless-Feel Tidal River (340-380 grunts) with 3 finale barrels plowing through!
       {
-        z: zAt(490),
+        z: zAt(486),
         lane: 'CENTER',
         formation: 'HORDE_TIDAL_WAVE',
         count: climaxCount,
-        hpPerEnemy: Math.max(10, Math.round(baseEnemyHp * 1.56)),
+        hpPerEnemy: Math.max(9, Math.round(baseEnemyHp * 1.46)),
         heavyCount: 0,
         vanguardRatio: 0.28,
         speed: Number((baseEnemySpeed * 1.1).toFixed(2)),
         coinPerKill: baseCoin + 2,
         shooterCount: 0,
         chargerCount: 0,
-        maxDepthMeters: 34,
-        explosiveBarrels: 2,
+        maxDepthMeters: 78,
+        explosiveBarrels: 3,
         goldenRunners: 2,
       },
     ];
@@ -1256,7 +1263,7 @@ export function applyDifficultyToStage(
         salvoInterval: Number(
           Math.max(0.74, stage.boss.salvoInterval / prof.bossTempoMult).toFixed(2)
         ),
-        salvoDamage: stage.boss.salvoDamage,
+        salvoDamage: 0,
       },
     };
   }
@@ -1289,13 +1296,13 @@ export function applyDifficultyToStage(
     scaledMidBrutes = [scaledPrimaryBrute];
   }
 
-  const waveUnitCap = prof.enableWaveHeavies ? 192 : 224;
+  const waveUnitCap = prof.enableWaveHeavies ? 360 : 380;
 
   let scaledSplitCauseway: SplitCausewayDefinition | undefined;
   if (stage.splitCauseway) {
     const sc = stage.splitCauseway;
     const totalEch = Math.max(1, sc.rightEchelons.length);
-    const swarmRhythm = [0.76, 1.12, 0.84, 1.28] as const;
+    const swarmRhythm = [0.80, 1.12, 0.88, 1.24] as const;
     let reflowCursorZ = isNormal ? 34.0 : (sc.rightEchelons[0]?.startZ ?? 34.0);
 
     const scaledEchelons: SplitHordeEchelonDefinition[] = sc.rightEchelons.map((ech, idx) => {
@@ -1303,24 +1310,22 @@ export function applyDifficultyToStage(
         const progress = totalEch > 1 ? idx / (totalEch - 1) : 1;
         const rhythm = swarmRhythm[idx % 4];
         const wasHeavy = ech.rank === 2;
-        const normalizedHp = wasHeavy ? ech.hpPerUnit / 2.25 : ech.hpPerUnit;
+        const normalizedHp = wasHeavy ? ech.hpPerUnit / 2.15 : ech.hpPerUnit;
         const nextCols =
           idx <= 1
             ? 3
             : idx <= 5
               ? 4
-              : idx <= 13
-                ? 5 + (idx % 2)
-                : idx <= 23
-                  ? 6 + (idx % 2)
-                  : 7 + (idx % 2);
+              : idx <= 15
+                ? 5
+                : 6;
         const nextRows = Math.max(
-          2,
-          Math.min(10, Math.round((2.4 + progress * 6.2) * rhythm))
+          5,
+          Math.min(16, Math.round((5.6 + progress * 9.2) * rhythm))
         );
-        const rowSpacingZ = Number((1.62 - progress * 0.32).toFixed(2));
+        const rowSpacingZ = Number((1.62 - progress * 0.24).toFixed(2));
         const startZ = Number(reflowCursorZ.toFixed(1));
-        const gapZ = idx <= 3 ? 10.6 : idx <= 12 ? 9.4 : 8.6;
+        const gapZ = idx <= 3 ? 5.6 : idx <= 12 ? 4.8 : 4.2;
         reflowCursorZ += nextRows * rowSpacingZ + gapZ;
 
         return {
@@ -1330,10 +1335,10 @@ export function applyDifficultyToStage(
           cols: nextCols,
           rows: nextRows,
           rowSpacingZ,
-          hpPerUnit: Math.max(6, Math.round(normalizedHp * prof.enemyHpMult)),
+          hpPerUnit: Math.max(5, Math.round(normalizedHp * prof.enemyHpMult)),
           speed: Number((ech.speed * (isNormal ? 0.72 : prof.enemySpeedMult)).toFixed(2)),
           coinPerKill: wasHeavy
-            ? Math.max(3, Math.round(ech.coinPerKill * 0.75))
+            ? Math.max(3, Math.round(ech.coinPerKill * 0.72))
             : ech.coinPerKill,
           shooterRatio: 0,
           chargerRatio: 0,
@@ -1341,17 +1346,9 @@ export function applyDifficultyToStage(
       }
       return {
         ...ech,
-        hpPerUnit: Math.max(10, Math.round(ech.hpPerUnit * prof.enemyHpMult)),
+        hpPerUnit: Math.max(8, Math.round(ech.hpPerUnit * prof.enemyHpMult)),
         speed: Number((ech.speed * prof.enemySpeedMult).toFixed(2)),
-        shooterRatio:
-          !prof.enableWaveShooters || ech.rank === 2
-            ? 0
-            : Number(
-                Math.min(
-                  0.40,
-                  (ech.shooterRatio ?? 0.24) * Math.sqrt(prof.threatCadenceMult)
-                ).toFixed(2)
-              ),
+        shooterRatio: 0,
         chargerRatio:
           prof.enableWaveChargers && ech.rank === 2
             ? Number(
@@ -1451,14 +1448,8 @@ export function applyDifficultyToStage(
       const scaledCount = Math.min(waveUnitCap, rawScaled);
       const scaledHeavy = prof.enableWaveHeavies
         ? Math.min(
-            Math.floor(scaledCount * 0.34),
+            Math.floor(scaledCount * 0.28),
             Math.round((wv.heavyCount ?? 4) * prof.waveCountMult)
-          )
-        : 0;
-      const scaledShooters = prof.enableWaveShooters
-        ? Math.min(
-            Math.floor((scaledCount - scaledHeavy) * 0.48),
-            Math.round((wv.shooterCount ?? 6) * prof.threatCadenceMult)
           )
         : 0;
       const scaledChargers =
@@ -1468,17 +1459,18 @@ export function applyDifficultyToStage(
               Math.round((wv.chargerCount ?? 2) * prof.threatCadenceMult)
             )
           : 0;
-      const barrels = wv.explosiveBarrels ?? (scaledCount >= 112 ? 2 : scaledCount >= 52 ? 1 : 0);
+      const barrels =
+        wv.explosiveBarrels ?? (scaledCount >= 200 ? 3 : scaledCount >= 90 ? 2 : 1);
       const golden =
         wv.goldenRunners ??
-        (scaledCount >= 135 ? 2 : scaledCount >= 32 && wvIdx % 2 === 1 ? 1 : 0);
+        (scaledCount >= 200 ? 2 : scaledCount >= 40 && wvIdx % 2 === 1 ? 1 : 0);
       return {
         ...wv,
         count: scaledCount,
         heavyCount: scaledHeavy,
         hpPerEnemy: Math.max(5, Math.round(wv.hpPerEnemy * prof.enemyHpMult)),
         speed: Number((wv.speed * prof.enemySpeedMult).toFixed(2)),
-        shooterCount: scaledShooters,
+        shooterCount: 0,
         chargerCount: scaledChargers,
         explosiveBarrels: barrels,
         goldenRunners: golden,
@@ -1496,13 +1488,7 @@ export function applyDifficultyToStage(
       salvoInterval: Number(
         Math.max(0.74, stage.boss.salvoInterval / prof.bossTempoMult).toFixed(2)
       ),
-      salvoDamage:
-        prof.id === 'NORMAL'
-          ? stage.boss.salvoDamage
-          : Math.min(
-              24,
-              Math.round(stage.boss.salvoDamage * (0.9 + prof.bossTempoMult * 0.25))
-            ),
+      salvoDamage: 0,
     },
   };
 }

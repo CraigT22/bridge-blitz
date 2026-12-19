@@ -10,9 +10,6 @@ import { createAllUnicornBossChassisRigs } from '../rendering/UnicornBossRigFact
 export const BOSS_SALVO_LANE_CENTERS = [-3.85, 0.0, 3.85] as const;
 export const BOSS_SALVO_HIT_HALF_WIDTH = 1.72;
 export const BOSS_TELEGRAPH_DURATION = 0.56;
-const BOSS_WARHEAD_SPEED = 35.0;
-const BOSS_ENRAGED_WARHEAD_SPEED = 40.5;
-const MAX_BOSS_WARHEADS = 8;
 
 type LaneMask3 = readonly [boolean, boolean, boolean];
 
@@ -84,17 +81,6 @@ interface TelegraphLaneVisual {
   readonly reticleMat: THREE.MeshBasicMaterial;
 }
 
-interface BossWarheadSlot {
-  readonly root: THREE.Group;
-  readonly coreMesh: THREE.Mesh;
-  active: boolean;
-  laneIndex: number;
-  x: number;
-  z: number;
-  damage: number;
-  speed: number;
-}
-
 function createSalvoChevronTexture(): THREE.Texture {
   if (typeof document === 'undefined') {
     const tex = new THREE.DataTexture(new Uint8Array([255, 60, 80, 128]), 1, 1);
@@ -151,7 +137,7 @@ export class BossEntity {
   public advanceSpeed = 1.25;
   public salvoLanes: 1 | 2 = 2;
   public salvoInterval = 1.48;
-  public salvoDamage = 8;
+  public salvoDamage = 0;
   public rewardCoins = 75;
   public x = 0;
   public z = -280;
@@ -162,29 +148,18 @@ export class BossEntity {
   private hitFlashCooldown = 0;
   private slamTimer = 0;
   private slamWindup = 0;
+  private activeSlamWindupDuration = 1.15;
   private slamLockedLaneIdx: 0 | 1 | 2 = 1;
   private slamLockedLaneX = 0;
   private aegisShieldTimer = 0;
-  private krakenQueue: number[] = [];
-  private krakenStepTimer = 0;
   private barrelSpin = 0;
   private staggerTimer = 0;
   private escortSummonTimer = 0;
   private preEnrageEscortTriggered = false;
-  private lastSafeLaneIndex = -1;
-  private activeTelegraphDuration = BOSS_TELEGRAPH_DURATION;
 
-  // Telegraphed Lane Salvo State (Zero-GC pre-allocated pools)
+  // Telegraphed Melee Slam Lane Visuals (Zero-GC pre-allocated pools)
   private readonly laneVisuals: TelegraphLaneVisual[] = [];
   private readonly chevronTex: THREE.Texture;
-  private readonly warheads: BossWarheadSlot[] = [];
-  private readonly warheadShellMat: THREE.MeshBasicMaterial;
-  private readonly warheadWakeMat: THREE.MeshBasicMaterial;
-  private readonly warheadGroundHaloMat: THREE.MeshBasicMaterial;
-  private lockedLaneMask: LaneMask3 = [false, false, false];
-  private telegraphTimer = 0;
-  private salvoCooldown = 0.65;
-  private salvoCycleIndex = 0;
 
   public lastStepTriggeredShake = false;
   public lastStepSlamDamage = 0;
@@ -271,70 +246,6 @@ export class BossEntity {
       });
     }
 
-    // 2. Pre-allocate Boss Salvo Warhead Pool (Glowing Plasma / Star-Magic Shells)
-    const coreGeo = new THREE.OctahedronGeometry(0.42, 1);
-    const coreMat = new THREE.MeshBasicMaterial({
-      color: 0xffdf7e,
-    });
-    const shellGeo = new THREE.OctahedronGeometry(0.62, 0);
-    this.warheadShellMat = new THREE.MeshBasicMaterial({
-      color: 0x249dff,
-      transparent: true,
-      opacity: 0.72,
-      blending: THREE.AdditiveBlending,
-      depthWrite: false,
-    });
-    const wakeGeo = new THREE.ConeGeometry(0.46, 2.1, 10);
-    wakeGeo.rotateX(-Math.PI / 2);
-    this.warheadWakeMat = new THREE.MeshBasicMaterial({
-      color: 0x22e868,
-      transparent: true,
-      opacity: 0.65,
-      blending: THREE.AdditiveBlending,
-      depthWrite: false,
-    });
-    const groundHaloGeo = new THREE.RingGeometry(0.32, 0.92, 18);
-    groundHaloGeo.rotateX(-Math.PI / 2);
-    this.warheadGroundHaloMat = new THREE.MeshBasicMaterial({
-      color: 0xffd238,
-      transparent: true,
-      opacity: 0.62,
-      blending: THREE.AdditiveBlending,
-      side: THREE.DoubleSide,
-      depthWrite: false,
-    });
-
-    for (let i = 0; i < MAX_BOSS_WARHEADS; i++) {
-      const root = new THREE.Group();
-      root.visible = false;
-
-      const coreMesh = new THREE.Mesh(coreGeo, coreMat);
-      coreMesh.position.y = 0.92;
-      const shellMesh = new THREE.Mesh(shellGeo, this.warheadShellMat);
-      shellMesh.position.y = 0.92;
-      coreMesh.add(shellMesh);
-
-      const wakeMesh = new THREE.Mesh(wakeGeo, this.warheadWakeMat);
-      wakeMesh.position.set(0, 0.92, -1.05);
-
-      const groundHalo = new THREE.Mesh(groundHaloGeo, this.warheadGroundHaloMat);
-      groundHalo.position.set(0, 0.05, 0);
-
-      root.add(coreMesh, wakeMesh, groundHalo);
-      scene.add(root);
-
-      this.warheads.push({
-        root,
-        coreMesh,
-        active: false,
-        laneIndex: 1,
-        x: 0,
-        z: 0,
-        damage: 5,
-        speed: BOSS_WARHEAD_SPEED,
-      });
-    }
-
     this.syncSalvoPalette();
   }
 
@@ -347,14 +258,11 @@ export class BossEntity {
   }
 
   public get isTelegraphingSalvo(): boolean {
-    return this.telegraphTimer > 0;
+    return this.slamWindup > 0;
   }
 
   private syncSalvoPalette(): void {
     const isUnicorn = this.skinTheme === 'UNICORN';
-    this.warheadShellMat.color.setHex(isUnicorn ? 0x249dff : 0xff2e4c);
-    this.warheadWakeMat.color.setHex(isUnicorn ? 0x22e868 : 0xff5e2b);
-    this.warheadGroundHaloMat.color.setHex(isUnicorn ? 0xffd238 : 0xff384c);
     for (let lane = 0; lane < this.laneVisuals.length; lane++) {
       this.laneVisuals[lane].railMat.color.setHex(isUnicorn ? 0x38d8ff : 0xff9f2e);
       this.laneVisuals[lane].reticleMat.color.setHex(isUnicorn ? 0x249dff : 0xff4757);
@@ -429,7 +337,7 @@ export class BossEntity {
     this.advanceSpeed = def.advanceSpeed;
     this.salvoLanes = def.salvoLanes;
     this.salvoInterval = def.salvoInterval;
-    this.salvoDamage = def.salvoDamage;
+    this.salvoDamage = 0;
     this.rewardCoins = def.rewardCoins;
     this.x = 0;
     this.z = -trackLength - 19.5;
@@ -439,37 +347,24 @@ export class BossEntity {
     this.hitFlashCooldown = 0;
     this.slamTimer = 0;
     this.slamWindup = 0;
+    this.activeSlamWindupDuration = 1.15;
     this.slamLockedLaneIdx = 1;
     this.slamLockedLaneX = 0;
     this.aegisShieldTimer = 0;
-    this.krakenQueue = [];
-    this.krakenStepTimer = 0;
     this.barrelSpin = 0;
     this.staggerTimer = 0;
     this.escortSummonTimer = 0;
     this.preEnrageEscortTriggered = false;
-    this.lastSafeLaneIndex = -1;
-    this.activeTelegraphDuration = BOSS_TELEGRAPH_DURATION;
 
     this.clearSalvoVisuals();
-    this.salvoCooldown = 0.42;
-    this.salvoCycleIndex = 0;
 
     this.syncActiveThemeRigAppearance();
   }
 
   private clearSalvoVisuals(): void {
-    this.telegraphTimer = 0;
     this.slamWindup = 0;
-    this.krakenQueue = [];
-    this.krakenStepTimer = 0;
-    this.lockedLaneMask = [false, false, false];
     for (let lane = 0; lane < 3; lane++) {
       this.laneVisuals[lane].root.visible = false;
-    }
-    for (let i = 0; i < MAX_BOSS_WARHEADS; i++) {
-      this.warheads[i].active = false;
-      this.warheads[i].root.visible = false;
     }
   }
 
@@ -558,7 +453,6 @@ export class BossEntity {
         this.isEnraged = true;
         this.lastStepEnrageTriggered = true;
         this.escortSummonTimer = 0.25;
-        this.salvoCooldown = Math.min(this.salvoCooldown, 0.34);
         if (this.activeChassis === 'SOVEREIGN_TITAN') {
           this.aegisShieldTimer = 2.6;
           this.applyFlash(this.hitFlash);
@@ -583,9 +477,9 @@ export class BossEntity {
       }
     }
 
-    // Spin rotary cannons / star-halos / chariot wheels (faster spin during Enrage & telegraph!)
+    // Spin rotary cannons / star-halos / chariot wheels (faster spin during Enrage & melee slam!)
     const rageSpinBoost = this.isEnraged ? 1.48 : 1.0;
-    const spinRate = (this.telegraphTimer > 0 ? 32.0 : inBossFight ? 19.5 : 3.5) * rageSpinBoost;
+    const spinRate = (this.slamWindup > 0 ? 30.0 : inBossFight ? 19.5 : 3.5) * rageSpinBoost;
     this.barrelSpin += dt * spinRate;
     for (let i = 0; i < rig.spinClusters.length; i++) {
       const sign = i % 2 === 0 ? 1 : -1;
@@ -635,10 +529,8 @@ export class BossEntity {
     const stopZ = squadZ - 2.35;
     if (this.z < stopZ) {
       const rageSpeedMul = this.isEnraged ? 1.18 : 1.0;
-      const telegraphSlowMul = this.telegraphTimer > 0 ? 0.48 : 1.0;
       const staggerMul = this.staggerTimer > 0 ? 0.15 : 1.0;
-      const effAdvanceSpeed =
-        this.advanceSpeed * rageSpeedMul * telegraphSlowMul * staggerMul;
+      const effAdvanceSpeed = this.advanceSpeed * rageSpeedMul * staggerMul;
       this.z = Math.min(stopZ, this.z + effAdvanceSpeed * dt);
       const targetBossX = Math.max(-2.65, Math.min(2.65, squadX * 0.68));
       const dx = targetBossX - this.x;
@@ -662,19 +554,25 @@ export class BossEntity {
         rig.bodyGroup.rotation.x -= Math.sin((this.staggerTimer / 0.65) * Math.PI) * 0.22;
       }
     } else if (currentSquad > 0) {
-      // Telegraphed 1.15s melee slam on locked lane so lateral dodges cleanly evade impact
+      // Telegraphed melee slam on locked lane so lateral dodges cleanly evade impact
+      const slamWindupDur = Math.max(0.72, 1.15 / Math.sqrt(safeTempo));
+      const slamRecoverDur = Math.max(0.55, 0.85 / Math.sqrt(safeTempo));
       if (this.slamTimer > 0) {
         this.slamTimer = Math.max(0, this.slamTimer - dt);
         rig.bodyGroup.position.y = baseBodyY;
-        rig.bodyGroup.rotation.x = 0.08 * (this.slamTimer / 0.85);
+        rig.bodyGroup.rotation.x = 0.08 * (this.slamTimer / slamRecoverDur);
       } else if (this.slamWindup <= 0) {
-        this.slamWindup = 1.15;
+        this.activeSlamWindupDuration = slamWindupDur;
+        this.slamWindup = slamWindupDur;
         this.slamLockedLaneIdx = squadX < -1.45 ? 0 : squadX > 1.45 ? 2 : 1;
         this.slamLockedLaneX = BOSS_SALVO_LANE_CENTERS[this.slamLockedLaneIdx];
         this.lastStepSalvoWarning = true;
       } else {
         this.slamWindup -= dt;
-        const charge = Math.max(0, Math.min(1, 1 - this.slamWindup / 1.15));
+        const charge = Math.max(
+          0,
+          Math.min(1, 1 - this.slamWindup / Math.max(0.1, this.activeSlamWindupDuration))
+        );
         rig.bodyGroup.position.y = baseBodyY + Math.sin(charge * Math.PI * 0.5) * 0.34;
         rig.bodyGroup.rotation.x = -0.18 * Math.sin(charge * Math.PI * 0.5);
         if (rig.meleeArm) {
@@ -682,7 +580,7 @@ export class BossEntity {
         }
         if (this.slamWindup <= 0) {
           this.slamWindup = 0;
-          this.slamTimer = 0.85;
+          this.slamTimer = slamRecoverDur;
           this.lastStepTriggeredShake = true;
           rig.bodyGroup.position.y = baseBodyY - 0.14;
           rig.bodyGroup.rotation.x = 0.24;
@@ -691,6 +589,9 @@ export class BossEntity {
           }
           if (Math.abs(squadX - this.slamLockedLaneX) < 1.95) {
             this.lastStepSlamDamage = Math.max(2, Math.ceil(currentSquad * 0.26));
+          } else {
+            this.lastStepSalvoDodgedCount = 1;
+            this.lastStepSalvoDodgeX = this.slamLockedLaneX;
           }
         }
       }
@@ -698,110 +599,16 @@ export class BossEntity {
 
     rig.root.position.set(this.x, 0, this.z);
 
-    // Update Telegraphed Lane Salvos & In-Flight Boss Warheads
-    this.updateSalvoAttacks(dt, squadX, squadZ, currentSquad, safeTempo);
+    // Sync Roadway Telegraph Strip Visuals for telegraphed melee slams (zero ranged warhead firing)
+    this.syncSlamTelegraphVisuals(dt, squadZ);
   }
 
-  private updateSalvoAttacks(
-    dt: number,
-    squadX: number,
-    squadZ: number,
-    currentSquad: number,
-    tempoMult: number
-  ): void {
-    const rageCadence = this.isEnraged ? 1.28 : 1.0;
-    const isSiege = this.activeChassis === 'SIEGE_TANK';
-    const effectiveTelegraph = Math.max(
-      0.44,
-      (BOSS_TELEGRAPH_DURATION * (isSiege ? 1.15 : 1.0)) /
-        (tempoMult * (this.isEnraged ? 1.12 : 1.0))
-    );
-    const effectiveInterval = Math.max(
-      0.72,
-      (this.salvoInterval * (isSiege ? 1.14 : 1.0)) / (tempoMult * rageCadence)
-    );
-
-    if (this.krakenQueue.length > 0) {
-      this.krakenStepTimer -= dt;
-      if (this.krakenStepTimer <= 0) {
-        const nextLane = this.krakenQueue.shift();
-        if (nextLane !== undefined) {
-          this.spawnSingleWarhead(nextLane, 1.0, 1.04, 1.0);
-          this.lastStepSalvoLaunched = true;
-        }
-        this.krakenStepTimer = this.krakenQueue.length > 0 ? 0.18 : 0;
-      }
-    }
-
-    // 1. Trigger or advance Telegraph Phase while Boss is at ranged engagement distance
-    if (this.telegraphTimer > 0) {
-      this.telegraphTimer += dt;
-      if (this.telegraphTimer >= this.activeTelegraphDuration) {
-        this.telegraphTimer = 0;
-        this.salvoCooldown = effectiveInterval;
-        this.spawnSalvoWarheads();
-        this.lastStepSalvoLaunched = true;
-      }
-    } else if (currentSquad > 0 && this.z < squadZ - 4.2 && this.krakenQueue.length === 0) {
-      this.salvoCooldown -= dt;
-      if (this.salvoCooldown <= 0) {
-        this.lockedLaneMask = selectBossSalvoLaneMask(
-          squadX,
-          this.salvoLanes,
-          this.salvoCycleIndex++,
-          this.lastSafeLaneIndex
-        );
-        this.lastSafeLaneIndex = getSafeLaneIndex(this.lockedLaneMask);
-        this.activeTelegraphDuration = effectiveTelegraph;
-        this.telegraphTimer = 0.001;
-        this.lastStepSalvoWarning = true;
-      }
-    }
-
-    // 2. Advance Active Warheads & Resolve Squad Dodge vs Hit
-    let activeInLane0 = false;
-    let activeInLane1 = false;
-    let activeInLane2 = false;
-
-    for (let i = 0; i < MAX_BOSS_WARHEADS; i++) {
-      const w = this.warheads[i];
-      if (!w.active) {
-        continue;
-      }
-      w.z += w.speed * dt;
-      w.coreMesh.rotation.z += dt * 15;
-      w.coreMesh.rotation.x += dt * 9;
-      w.root.position.set(w.x, 0, w.z);
-
-      if (w.z >= squadZ - 0.18) {
-        w.active = false;
-        w.root.visible = false;
-        if (currentSquad > 0) {
-          if (Math.abs(squadX - w.x) < BOSS_SALVO_HIT_HALF_WIDTH) {
-            this.lastStepSalvoHitDamage += w.damage;
-            this.lastStepSalvoHitX = w.x;
-          } else {
-            this.lastStepSalvoDodgedCount += 1;
-            this.lastStepSalvoDodgeX = w.x;
-          }
-        }
-        continue;
-      }
-
-      if (w.laneIndex === 0) activeInLane0 = true;
-      else if (w.laneIndex === 1) activeInLane1 = true;
-      else activeInLane2 = true;
-    }
-
-    // 3. Sync 3 Roadway Telegraph Strip Visuals (pulsing during charge-up, melee windup, + active flight)
+  private syncSlamTelegraphVisuals(dt: number, squadZ: number): void {
     const isSlamTelegraph = this.slamWindup > 0;
-    const isCharging = this.telegraphTimer > 0 || isSlamTelegraph;
     const chargeRatio = isSlamTelegraph
-      ? Math.min(1, (1.15 - this.slamWindup) / 1.15)
-      : this.telegraphTimer > 0
-        ? Math.min(1, this.telegraphTimer / Math.max(0.1, this.activeTelegraphDuration))
-        : 1;
-    const pulse = isCharging
+      ? Math.min(1, (this.activeSlamWindupDuration - this.slamWindup) / Math.max(0.1, this.activeSlamWindupDuration))
+      : 0;
+    const pulse = isSlamTelegraph
       ? 0.55 + 0.45 * Math.sin(chargeRatio * Math.PI * 7)
       : 0.55;
 
@@ -810,17 +617,14 @@ export class BossEntity {
     const stripLen = Math.max(2.0, zEnd - zStart);
     const stripMidZ = (zStart + zEnd) * 0.5;
 
-    // Scroll warning chevrons rapidly down locked lanes toward the player squad
-    this.chevronTex.repeat.set(1, Math.max(2, stripLen * 0.42));
-    this.chevronTex.offset.y = (this.chevronTex.offset.y + dt * (this.isEnraged ? 4.8 : 3.8)) % 1;
+    if (isSlamTelegraph) {
+      this.chevronTex.repeat.set(1, Math.max(2, stripLen * 0.42));
+      this.chevronTex.offset.y = (this.chevronTex.offset.y + dt * (this.isEnraged ? 4.8 : 3.8)) % 1;
+    }
 
     for (let lane = 0; lane < 3; lane++) {
       const vis = this.laneVisuals[lane];
-      const hasFlight =
-        lane === 0 ? activeInLane0 : lane === 1 ? activeInLane1 : activeInLane2;
-      const slamLocked = isSlamTelegraph && this.slamLockedLaneIdx === lane;
-      const rangedLocked = this.telegraphTimer > 0 && this.lockedLaneMask[lane];
-      const showLane = slamLocked || rangedLocked || hasFlight;
+      const showLane = isSlamTelegraph && this.slamLockedLaneIdx === lane;
       vis.root.visible = showLane;
       if (!showLane) {
         continue;
@@ -830,69 +634,13 @@ export class BossEntity {
       vis.carpetGroup.position.set(laneX, 0.045, stripMidZ);
       vis.carpetGroup.scale.set(1, 1, stripLen);
 
-      vis.carpetMat.opacity = isCharging
-        ? 0.40 + 0.44 * chargeRatio * pulse
-        : 0.34;
-      vis.railMat.opacity = isCharging ? 0.58 + 0.42 * pulse : 0.48;
+      vis.carpetMat.opacity = 0.40 + 0.44 * chargeRatio * pulse;
+      vis.railMat.opacity = 0.58 + 0.42 * pulse;
 
-      const retScale = isCharging ? 1.25 - 0.35 * chargeRatio : 0.92;
+      const retScale = 1.25 - 0.35 * chargeRatio;
       vis.reticleRing.position.set(laneX, 0.055, squadZ);
       vis.reticleRing.scale.set(retScale, retScale, 1);
-      vis.reticleMat.opacity = isCharging ? 0.58 + 0.40 * pulse : 0.48;
-    }
-  }
-
-  private spawnSingleWarhead(
-    lane: number,
-    dmgMul: number,
-    speedMul: number,
-    coreScale: number
-  ): void {
-    const launchZ = this.z + 1.5;
-    const baseSpeed = this.isEnraged ? BOSS_ENRAGED_WARHEAD_SPEED : BOSS_WARHEAD_SPEED;
-    const baseDmg = this.isEnraged ? Math.ceil(this.salvoDamage * 1.2) : this.salvoDamage;
-    for (let i = 0; i < MAX_BOSS_WARHEADS; i++) {
-      const w = this.warheads[i];
-      if (!w.active) {
-        w.active = true;
-        w.laneIndex = lane;
-        w.x = BOSS_SALVO_LANE_CENTERS[lane];
-        w.z = launchZ;
-        w.damage = Math.max(1, Math.ceil(baseDmg * dmgMul));
-        w.speed = baseSpeed * speedMul;
-        w.coreMesh.scale.setScalar(coreScale);
-        w.root.position.set(w.x, 0, w.z);
-        w.root.visible = true;
-        break;
-      }
-    }
-  }
-
-  private spawnSalvoWarheads(): void {
-    if (this.activeChassis === 'KRAKEN_WALKER') {
-      const order = this.salvoCycleIndex % 2 === 0 ? [0, 1, 2] : [2, 1, 0];
-      this.krakenQueue = [];
-      for (const lane of order) {
-        if (this.lockedLaneMask[lane]) {
-          this.krakenQueue.push(lane);
-        }
-      }
-      const firstLane = this.krakenQueue.shift();
-      if (firstLane !== undefined) {
-        this.spawnSingleWarhead(firstLane, 1.0, 1.04, 1.0);
-      }
-      this.krakenStepTimer = this.krakenQueue.length > 0 ? 0.18 : 0;
-      return;
-    }
-
-    const isSiege = this.activeChassis === 'SIEGE_TANK';
-    const dmgMul = isSiege ? 1.25 : 1.0;
-    const speedMul = isSiege ? 0.78 : 1.0;
-    const coreScale = isSiege ? 1.38 : 1.0;
-    for (let lane = 0; lane < 3; lane++) {
-      if (this.lockedLaneMask[lane]) {
-        this.spawnSingleWarhead(lane, dmgMul, speedMul, coreScale);
-      }
+      vis.reticleMat.opacity = 0.58 + 0.40 * pulse;
     }
   }
 
@@ -918,13 +666,8 @@ export class BossEntity {
       if (rig.turretGroup) {
         const aimYaw =
           -0.18 + Math.max(-0.30, Math.min(0.30, (squadX - this.x) * 0.12));
-        const chargeFrac =
-          this.telegraphTimer > 0
-            ? Math.min(1, this.telegraphTimer / Math.max(0.1, this.activeTelegraphDuration))
-            : 0;
         rig.turretGroup.rotation.y = aimYaw;
-        rig.turretGroup.rotation.x =
-          Math.sin(p * 2) * 0.045 + chargeFrac * 0.28;
+        rig.turretGroup.rotation.x = Math.sin(p * 2) * 0.045;
       }
 
       if (rig.wingPylons) {
@@ -1057,33 +800,13 @@ export class BossEntity {
   }
 
   public getRecommendedSafeLaneX(squadX: number): number | null {
-    if (!this.active || this.defeated) {
-      return null;
-    }
-    let danger0 = false;
-    let danger1 = false;
-    let danger2 = false;
-    if (this.telegraphTimer > 0) {
-      danger0 = this.lockedLaneMask[0];
-      danger1 = this.lockedLaneMask[1];
-      danger2 = this.lockedLaneMask[2];
-    }
-    for (let i = 0; i < MAX_BOSS_WARHEADS; i++) {
-      const w = this.warheads[i];
-      if (w.active) {
-        if (w.laneIndex === 0) danger0 = true;
-        else if (w.laneIndex === 1) danger1 = true;
-        else if (w.laneIndex === 2) danger2 = true;
-      }
-    }
-    if (!danger0 && !danger1 && !danger2) {
+    if (!this.active || this.defeated || this.slamWindup <= 0) {
       return null;
     }
     let bestX: number | null = null;
     let bestDist = 999;
-    const flags = [danger0, danger1, danger2];
     for (let idx = 0; idx < 3; idx++) {
-      if (!flags[idx]) {
+      if (idx !== this.slamLockedLaneIdx) {
         const cx = BOSS_SALVO_LANE_CENTERS[idx];
         const d = Math.abs(squadX - cx);
         if (d < bestDist) {

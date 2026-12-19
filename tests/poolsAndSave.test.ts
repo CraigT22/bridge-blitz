@@ -9,7 +9,7 @@ import {
   getBossVisualProfile,
 } from '../src/core/StageData';
 import { selectBossSalvoLaneMask } from '../src/entities/BossEntity';
-import { EnemyWaveSlot } from '../src/entities/EnemyWave';
+import { EnemyWaveSlot, WAVE_UNIT_ENTITY_STRIDE } from '../src/entities/EnemyWave';
 
 describe('ObjectPool & Core State Integrity', () => {
   it('maintains contiguous O(1) swap-remove invariants in BulletPool', () => {
@@ -146,25 +146,23 @@ describe('ObjectPool & Core State Integrity', () => {
       ).toBe(true);
       expect(stage.tireStacks.length).toBeGreaterThanOrEqual(6);
       expect(stage.enemyWaves.length).toBeGreaterThanOrEqual(8);
-      expect(stage.enemyWaves[0].count).toBeGreaterThanOrEqual(12);
-      expect(stage.enemyWaves[0].count).toBeLessThanOrEqual(28);
-      expect(stage.enemyWaves[stage.enemyWaves.length - 1].count).toBeGreaterThanOrEqual(80);
+      expect(stage.enemyWaves[0].count).toBeGreaterThanOrEqual(40);
+      expect(stage.enemyWaves[0].count).toBeLessThanOrEqual(80);
+      expect(stage.enemyWaves[stage.enemyWaves.length - 1].count).toBeGreaterThanOrEqual(240);
       const totalWaveEnemies = stage.enemyWaves.reduce((sum, w) => sum + w.count, 0);
-      expect(totalWaveEnemies).toBeGreaterThanOrEqual(450);
+      expect(totalWaveEnemies).toBeGreaterThanOrEqual(1000);
       expect(stage.enemyWaves.some((w) => w.formation === 'WEDGE_BLITZ')).toBe(true);
       expect(stage.enemyWaves.some((w) => w.formation === 'PINCER_FLANK')).toBe(true);
       expect(stage.enemyWaves.some((w) => w.formation === 'SHIELD_PHALANX')).toBe(true);
-      expect(stage.enemyWaves.some((w) => w.formation === 'FIRING_SQUAD')).toBe(true);
+      expect(stage.enemyWaves.some((w) => w.formation === 'FIRING_SQUAD')).toBe(false);
       expect(stage.enemyWaves.some((w) => w.formation === 'HORDE_TIDAL_WAVE')).toBe(true);
-      expect(stage.enemyWaves.some((w) => (w.shooterCount ?? 0) > 0)).toBe(true);
+      expect(stage.enemyWaves.every((w) => (w.shooterCount ?? 0) === 0)).toBe(true);
       expect(stage.enemyWaves.some((w) => (w.chargerCount ?? 0) > 0)).toBe(true);
       expect(stage.midBrute).toBeDefined();
       expect(stage.midBrutes?.length).toBeGreaterThanOrEqual(2);
       expect(stage.midBrute!.maxHp).toBeGreaterThanOrEqual(6000);
       expect(stage.boss.maxHp).toBeGreaterThanOrEqual(16000);
-      expect(stage.boss.salvoLanes).toBe(2);
-      expect(stage.boss.salvoDamage).toBeGreaterThanOrEqual(10);
-      expect(stage.boss.salvoDamage).toBeLessThanOrEqual(20);
+      expect(stage.boss.salvoDamage).toBe(0);
 
       const expectedLayout = stage.stageNumber % 2 === 0 ? 'SPLIT_CAUSEWAY' : 'STANDARD_BRIDGE';
       expect(stage.boardLayout).toBe(expectedLayout);
@@ -179,9 +177,10 @@ describe('ObjectPool & Core State Integrity', () => {
           (sum, ech) => sum + ech.cols * ech.rows,
           0
         );
-        expect(totalRightTroopers).toBeGreaterThanOrEqual(450);
-        expect(totalRightTroopers).toBeLessThanOrEqual(1024);
-        expect(stage.splitCauseway!.rightEchelons[0].cols * stage.splitCauseway!.rightEchelons[0].rows).toBeLessThanOrEqual(14);
+        expect(totalRightTroopers).toBeGreaterThanOrEqual(900);
+        expect(totalRightTroopers).toBeLessThanOrEqual(2400);
+        expect(stage.splitCauseway!.rightEchelons[0].rows).toBeGreaterThanOrEqual(5);
+        expect(stage.splitCauseway!.rightEchelons.every((e) => (e.shooterRatio ?? 0) === 0)).toBe(true);
         expect(stage.splitCauseway!.goliathSpawns.length).toBe(3);
         expect(stage.splitCauseway!.marchSpeed).toBeGreaterThanOrEqual(4.4);
         expect(stage.splitCauseway!.leftQueue[0].barrelHp).toBeGreaterThanOrEqual(35);
@@ -444,7 +443,9 @@ describe('ObjectPool & Core State Integrity', () => {
       proj.update(0.05, 4.8, 0, 12);
     }
 
-    expect(sawBoltFired).toBe(true);
+    // Enemy ranged shooting is disabled globally while Armored Chargers still rush lanes
+    expect(sawBoltFired).toBe(false);
+    expect(proj.activeBoltCount).toBe(0);
     expect(sawChargeStart).toBe(true);
 
     // Direct bolt hit deducts exact bolt damage
@@ -460,12 +461,13 @@ describe('ObjectPool & Core State Integrity', () => {
     expect(proj.lastStepDodgedCount).toBe(1);
   });
 
-  it('triggers Boss 50% HP Enrage Phase, Escort Squad Summons, and Armor Segment pushback recoil', async () => {
+  it('triggers Boss 50% HP Enrage Phase, Escort Squad Summons, Armor Segment pushback recoil, and ZERO ranged salvos', async () => {
     const THREE = await import('three');
     const { BossEntity } = await import('../src/entities/BossEntity');
     const scene = new THREE.Scene();
     const boss = new BossEntity(scene);
     boss.configure(CAMPAIGN_STAGES[0].boss, 100);
+    expect(boss.salvoDamage).toBe(0);
 
     const startZ = boss.z;
     // Break first armor segment (>20% of 5-segment boss HP) -> triggers recoil pushback (-Z)
@@ -480,14 +482,19 @@ describe('ObjectPool & Core State Integrity', () => {
     expect(boss.lastStepEnrageTriggered).toBe(true);
 
     let summonedEscorts = false;
-    for (let step = 0; step < 25; step++) {
-      boss.update(0.05, true, 0, -100, 20, 1.0);
+    let firedAnySalvo = false;
+    let totalSalvoHitDmg = 0;
+    for (let step = 0; step < 60; step++) {
+      boss.update(0.05, true, 0, -100, 20, 1.3);
       if (boss.lastStepSummonEscorts && boss.lastStepEscortCount >= 6) {
         summonedEscorts = true;
-        break;
       }
+      if (boss.lastStepSalvoLaunched) firedAnySalvo = true;
+      totalSalvoHitDmg += boss.lastStepSalvoHitDamage;
     }
     expect(summonedEscorts).toBe(true);
+    expect(firedAnySalvo).toBe(false);
+    expect(totalSalvoHitDmg).toBe(0);
   });
 
   it('keeps Split Causeway Left Armory & Right Mega-Vault tire-stack HP damage persistent with zero passive decay', async () => {
@@ -580,19 +587,19 @@ describe('ObjectPool & Core State Integrity', () => {
     expect(crossedAndSteeredLeft).toBeGreaterThanOrEqual(2);
   });
 
-  it('supports 144-unit v8.3 WaveFormations with 256-stride piercing entityIds and Boss 75% HP Normal escort phalanxes', async () => {
+  it('supports up to 400-unit streaming WaveFormations with 512-stride piercing entityIds, zero enemy shooting, and Boss 75% HP escort phalanxes', async () => {
     const THREE = await import('three');
     const { BossEntity } = await import('../src/entities/BossEntity');
     const { EnemyProjectileSystem } = await import('../src/entities/EnemyProjectileSystem');
 
-    // 1. 144-unit HORDE_TIDAL_WAVE fits cleanly with zero unit entityId collision across wave slots
+    // 1. 260-unit HORDE_TIDAL_WAVE fits cleanly with zero unit entityId collision across wave slots
     const waveA = new EnemyWaveSlot(0);
     const waveB = new EnemyWaveSlot(1);
     waveA.configure({
       z: -32,
       lane: 'CENTER',
       formation: 'HORDE_TIDAL_WAVE',
-      count: 144,
+      count: 260,
       hpPerEnemy: 40,
       heavyCount: 30,
       shooterCount: 28,
@@ -604,7 +611,7 @@ describe('ObjectPool & Core State Integrity', () => {
       z: -32,
       lane: 'CENTER',
       formation: 'PINCER_FLANK',
-      count: 96,
+      count: 144,
       hpPerEnemy: 30,
       heavyCount: 16,
       shooterCount: 20,
@@ -612,8 +619,8 @@ describe('ObjectPool & Core State Integrity', () => {
       speed: 3.4,
       coinPerKill: 6,
     });
-    expect(waveA.aliveCount).toBe(144);
-    expect(waveB.aliveCount).toBe(96);
+    expect(waveA.aliveCount).toBe(260);
+    expect(waveB.aliveCount).toBe(144);
     expect(waveA.formation).toBe('HORDE_TIDAL_WAVE');
     expect(waveB.formation).toBe('PINCER_FLANK');
 
@@ -623,24 +630,25 @@ describe('ObjectPool & Core State Integrity', () => {
     for (let i = 0; i < waveB.getConfiguredCount(); i++) {
       if (waveB.unitX[i] < -2.2) leftWing++;
       if (waveB.unitX[i] > 2.2) rightWing++;
+      expect(waveB.unitIsShooter[i]).toBe(0);
     }
-    expect(leftWing).toBeGreaterThanOrEqual(24);
-    expect(rightWing).toBeGreaterThanOrEqual(24);
+    expect(leftWing).toBeGreaterThanOrEqual(40);
+    expect(rightWing).toBeGreaterThanOrEqual(40);
 
-    // Verify 256-stride piercing entityId prevents double-hitting the same armored unit while piercing to the next unit
+    // Verify 512-stride piercing entityId prevents double-hitting the same armored unit while piercing to the next unit
     const hitX = waveA.unitX[0];
     const hitZ = waveA.unitZ[0];
     const firstHit = waveA.tryBulletHit(hitX, hitZ, hitZ + 2, 10, -1);
     expect(firstHit).toBe(0);
     const firstUnitId = waveA.lastHitUnitEntityId;
-    expect(firstUnitId).toBeGreaterThanOrEqual(waveA.entityId * 256);
-    expect(firstUnitId).toBeLessThan((waveA.entityId + 1) * 256);
-    const hitIdx = firstUnitId - waveA.entityId * 256;
+    expect(firstUnitId).toBeGreaterThanOrEqual(waveA.entityId * WAVE_UNIT_ENTITY_STRIDE);
+    expect(firstUnitId).toBeLessThan((waveA.entityId + 1) * WAVE_UNIT_ENTITY_STRIDE);
+    const hitIdx = firstUnitId - waveA.entityId * WAVE_UNIT_ENTITY_STRIDE;
     const sameUnitHpBefore = waveA.unitHp[hitIdx];
     waveA.tryBulletHit(hitX, hitZ, hitZ + 0.1, 10, firstUnitId);
     expect(waveA.unitHp[hitIdx]).toBe(sameUnitHpBefore);
 
-    // Verify multi-lane shooter salvo fires >= 2 bolts rapidly in FIRING_SQUAD
+    // Verify ZERO bolts are fired even if a legacy caller passes FIRING_SQUAD & shooterCount > 0
     const scene = new THREE.Scene();
     const proj = new EnemyProjectileSystem(scene);
     const firingWave = new EnemyWaveSlot(2);
@@ -664,7 +672,8 @@ describe('ObjectPool & Core State Integrity', () => {
       if (firingWave.lastStepFiredBolt) totalBoltsFired++;
       proj.update(0.05, 4.9, 0, 20);
     }
-    expect(totalBoltsFired).toBeGreaterThanOrEqual(2);
+    expect(totalBoltsFired).toBe(0);
+    expect(proj.activeBoltCount).toBe(0);
 
     // 2. Boss 75% HP triggers >= 12-unit Escort Phalanx even on NORMAL difficulty (tempoMult = 1.0)
     const boss = new BossEntity(scene);
@@ -676,7 +685,7 @@ describe('ObjectPool & Core State Integrity', () => {
     expect(boss.lastStepEscortCount).toBeGreaterThanOrEqual(12);
   });
 
-  it('deploys v8.5 Normal waves from sparse openers to long streaming 224-grunt rivers with zero shots, heavies, or chargers', async () => {
+  it('deploys Normal waves as long streaming grunt rivers (48 -> 340+ grunts) with zero shots, heavies, or chargers', async () => {
     const THREE = await import('three');
     const { applyDifficultyToStage } = await import('../src/core/StageData');
     const { EnemyProjectileSystem } = await import('../src/entities/EnemyProjectileSystem');
@@ -691,12 +700,12 @@ describe('ObjectPool & Core State Integrity', () => {
     finale.configure(finaleDef);
 
     expect(opener.aliveCount).toBe(openerDef.count);
-    expect(opener.aliveCount).toBeLessThanOrEqual(28);
+    expect(opener.aliveCount).toBeGreaterThanOrEqual(40);
     expect(finale.aliveCount).toBe(finaleDef.count);
-    expect(finale.aliveCount).toBeGreaterThanOrEqual(200);
-    expect(finale.aliveCount).toBeLessThanOrEqual(240);
+    expect(finale.aliveCount).toBeGreaterThanOrEqual(320);
+    expect(finale.aliveCount).toBeLessThanOrEqual(400);
 
-    // Measure longitudinal depth along Z: late waves stretch into long streaming rivers rather than brick walls!
+    // Measure longitudinal depth along Z: waves stretch into long streaming rivers rather than short wide blocks!
     let openMinZ = Infinity;
     let openMaxZ = -Infinity;
     for (let i = 0; i < opener.getConfiguredCount(); i++) {
@@ -719,9 +728,9 @@ describe('ObjectPool & Core State Integrity', () => {
 
     const openerSpan = openMaxZ - openMinZ;
     const finaleSpan = finMaxZ - finMinZ;
-    expect(openerSpan).toBeGreaterThanOrEqual(5.5);
-    expect(finaleSpan).toBeGreaterThanOrEqual(26.0);
-    expect(finaleSpan).toBeGreaterThan(openerSpan * 2.2);
+    expect(openerSpan).toBeGreaterThanOrEqual(20.0);
+    expect(finaleSpan).toBeGreaterThanOrEqual(65.0);
+    expect(finaleSpan).toBeGreaterThan(openerSpan * 2.0);
 
     // Verify Normal finale wave fires ZERO bolts and triggers ZERO charger rushes during active engagement
     const scene = new THREE.Scene();
@@ -741,13 +750,13 @@ describe('ObjectPool & Core State Integrity', () => {
     expect(chargedAny).toBe(false);
     expect(proj.activeBoltCount).toBe(0);
 
-    // Verify 256-stride piercing entityId remains collision-free even on 224-unit waves
+    // Verify 512-stride piercing entityId remains collision-free even on 340+ unit waves
     const hitX = finale.unitX[0];
     const hitZ = finale.unitZ[0];
     const hitResult = finale.tryBulletHit(hitX, hitZ, hitZ + 2, 1, -1);
     expect(hitResult).toBeGreaterThanOrEqual(0);
-    expect(finale.lastHitUnitEntityId).toBeGreaterThanOrEqual(finale.entityId * 256);
-    expect(finale.lastHitUnitEntityId).toBeLessThan((finale.entityId + 1) * 256);
+    expect(finale.lastHitUnitEntityId).toBeGreaterThanOrEqual(finale.entityId * WAVE_UNIT_ENTITY_STRIDE);
+    expect(finale.lastHitUnitEntityId).toBeLessThan((finale.entityId + 1) * WAVE_UNIT_ENTITY_STRIDE);
   });
 
   it('tracks BulletPool.isExplosive and EnemyWave archetypes, Golden Runners, ±7% scales, and explosive barrels', () => {

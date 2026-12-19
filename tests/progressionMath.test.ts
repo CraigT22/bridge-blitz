@@ -100,13 +100,13 @@ describe('progressionMath', () => {
     expect(normal.enableBruteAmbush).toBe(false);
     expect(normal.midBruteCount).toBe(2);
 
-    expect(hard.enableWaveShooters).toBe(true);
+    expect(hard.enableWaveShooters).toBe(false);
     expect(hard.enableWaveHeavies).toBe(true);
     expect(hard.enableWaveChargers).toBe(true);
     expect(hard.enableBruteAmbush).toBe(true);
     expect(hard.midBruteCount).toBe(2);
 
-    expect(nightmare.enableWaveShooters).toBe(true);
+    expect(nightmare.enableWaveShooters).toBe(false);
     expect(nightmare.midBruteCount).toBe(3);
 
     expect(hard.enemyHpMult).toBeGreaterThan(normal.enemyHpMult);
@@ -115,8 +115,9 @@ describe('progressionMath', () => {
     expect(nightmare.bossHpMult).toBeGreaterThan(hard.bossHpMult);
     expect(hard.drumHpMult).toBeGreaterThan(normal.drumHpMult);
     expect(nightmare.drumHpMult).toBeGreaterThan(hard.drumHpMult);
-    expect(hard.enemyBoltDamage).toBeGreaterThan(normal.enemyBoltDamage);
-    expect(nightmare.enemyBoltDamage).toBeGreaterThan(hard.enemyBoltDamage);
+    expect(normal.enemyBoltDamage).toBe(0);
+    expect(hard.enemyBoltDamage).toBe(0);
+    expect(nightmare.enemyBoltDamage).toBe(0);
     // Normal leans into big squishier swarms (higher waveCountMult, lower enemyHpMult)
     expect(normal.waveCountMult).toBeGreaterThan(hard.waveCountMult);
     expect(normal.enemyHpMult).toBeLessThan(0.75);
@@ -189,13 +190,13 @@ describe('progressionMath', () => {
     expect(CAMPAIGN_STAGES).toHaveLength(10);
     expect(CAMPAIGN_STAGES[0].boss.maxHp).toBe(16000);
     expect(CAMPAIGN_STAGES[9].boss.maxHp).toBe(50000);
-    expect(CAMPAIGN_STAGES[0].boss.salvoLanes).toBe(2);
+    expect(CAMPAIGN_STAGES[0].boss.salvoDamage).toBe(0);
 
     for (let i = 1; i < CAMPAIGN_STAGES.length; i++) {
       const prev = CAMPAIGN_STAGES[i - 1];
       const curr = CAMPAIGN_STAGES[i];
       expect(curr.boss.maxHp).toBeGreaterThan(prev.boss.maxHp);
-      expect(curr.boss.salvoLanes).toBe(2);
+      expect(curr.boss.salvoDamage).toBe(0);
       expect(curr.midBrute).toBeDefined();
       expect(prev.midBrute).toBeDefined();
       expect(curr.midBrute!.maxHp).toBeGreaterThan(prev.midBrute!.maxHp);
@@ -216,7 +217,8 @@ describe('progressionMath', () => {
     expect(hard.lethalBarricadeCrash).toBe(true);
     expect(nightmare.lethalBarricadeCrash).toBe(true);
     expect(normS1.boss.maxHp).toBe(Math.round(16000 * 0.80));
-    expect(normS1.trackLength).toBe(540);
+    expect(normS1.boss.salvoDamage).toBe(0);
+    expect(normS1.trackLength).toBe(684);
     expect(normS1.enemyWaves).toHaveLength(6);
     expect(normS1.wildcardOrbs).toHaveLength(4);
     expect(normS1.midBrutes).toHaveLength(2);
@@ -246,10 +248,11 @@ describe('progressionMath', () => {
     expect(normS1.enemyWaves.every((w) => (w.shooterCount ?? 0) === 0)).toBe(true);
     expect(normS1.enemyWaves.every((w) => (w.heavyCount ?? 0) === 0)).toBe(true);
     expect(normS1.enemyWaves.every((w) => (w.chargerCount ?? 0) === 0)).toBe(true);
-    expect(normS1.enemyWaves[0].count).toBeLessThanOrEqual(24);
-    expect(normS1.enemyWaves[normS1.enemyWaves.length - 1].count).toBeGreaterThanOrEqual(216);
-    expect(normS1.enemyWaves[normS1.enemyWaves.length - 1].count).toBeLessThanOrEqual(224);
-    expect(normS1.enemyWaves.some((w) => (w.explosiveBarrels ?? 0) >= 1)).toBe(true);
+    expect(normS1.enemyWaves[0].count).toBeGreaterThanOrEqual(40);
+    expect(normS1.enemyWaves[0].count).toBeLessThanOrEqual(60);
+    expect(normS1.enemyWaves[normS1.enemyWaves.length - 1].count).toBeGreaterThanOrEqual(320);
+    expect(normS1.enemyWaves[normS1.enemyWaves.length - 1].count).toBeLessThanOrEqual(380);
+    expect(normS1.enemyWaves.some((w) => (w.explosiveBarrels ?? 0) >= 2)).toBe(true);
     expect(normS1.enemyWaves.some((w) => (w.goldenRunners ?? 0) >= 1)).toBe(true);
     expect(normS1.enemyWaves[0].hpPerEnemy).toBeLessThan(baseS1.enemyWaves[0].hpPerEnemy);
 
@@ -262,22 +265,25 @@ describe('progressionMath', () => {
     expect(fullCrashLoss).toBeLessThan(40);
     expect(chippedCrashLoss).toBeGreaterThanOrEqual(4);
 
-    // Hard & Nightmare: escalating Boss/Enemy HP, brute count, shooters/heavies/chargers restored
+    // Hard & Nightmare: escalating Boss/Enemy HP, brute count, heavies/chargers, long grunt rivers, and ZERO shooters/boss salvos
     expect(hardS1.boss.maxHp).toBeGreaterThan(normS1.boss.maxHp);
     expect(nmS1.boss.maxHp).toBeGreaterThan(hardS1.boss.maxHp);
+    expect(hardS1.boss.salvoDamage).toBe(0);
+    expect(nmS1.boss.salvoDamage).toBe(0);
     expect(hardS1.midBrutes).toHaveLength(2);
     expect(nmS1.midBrutes).toHaveLength(3);
-    expect(hardS1.enemyWaves.some((w) => (w.shooterCount ?? 0) > 0)).toBe(true);
+    expect(hardS1.enemyWaves.every((w) => (w.shooterCount ?? 0) === 0)).toBe(true);
+    expect(nmS1.enemyWaves.every((w) => (w.shooterCount ?? 0) === 0)).toBe(true);
     expect(hardS1.enemyWaves.some((w) => (w.heavyCount ?? 0) > 0)).toBe(true);
     expect(hardS1.enemyWaves.some((w) => (w.chargerCount ?? 0) > 0)).toBe(true);
     expect(hardS1.enemyWaves[0].count).toBeGreaterThan(baseS1.enemyWaves[0].count);
     expect(nmS1.enemyWaves[0].count).toBeGreaterThan(hardS1.enemyWaves[0].count);
-    expect(nmS1.enemyWaves[nmS1.enemyWaves.length - 1].count).toBeLessThanOrEqual(240);
+    expect(nmS1.enemyWaves[nmS1.enemyWaves.length - 1].count).toBeLessThanOrEqual(360);
     expect(hardS1.enemyWaves[0].hpPerEnemy).toBeGreaterThan(normS1.enemyWaves[0].hpPerEnemy);
     expect(nmS1.enemyWaves[0].hpPerEnemy).toBeGreaterThan(hardS1.enemyWaves[0].hpPerEnemy);
     expect(nmS1.boss.salvoInterval).toBeLessThan(hardS1.boss.salvoInterval);
 
-    // Split Causeway Normal parity: 1 Goliath, zero shooters/heavies/chargers, smoother opener startZ=34 & soft barrel 1
+    // Split Causeway Normal & Hard parity: zero shooters across all tiers, long streaming Center-Channel rivers
     const normSplit = applyDifficultyToStage(CAMPAIGN_STAGES[1], 'NORMAL');
     const hardSplit = applyDifficultyToStage(CAMPAIGN_STAGES[1], 'HARD');
     expect(normSplit.splitCauseway).toBeDefined();
@@ -287,17 +293,18 @@ describe('progressionMath', () => {
     expect(normSplit.splitCauseway!.leftQueue[0].barrelHp).toBeLessThanOrEqual(45);
     expect(normSplit.splitCauseway!.rightEchelons.every((e) => e.rank !== 2)).toBe(true);
     expect(normSplit.splitCauseway!.rightEchelons.every((e) => (e.shooterRatio ?? 0) === 0)).toBe(true);
+    expect(hardSplit.splitCauseway!.rightEchelons.every((e) => (e.shooterRatio ?? 0) === 0)).toBe(true);
     expect(normSplit.splitCauseway!.rightEchelons.every((e) => (e.chargerRatio ?? 0) === 0)).toBe(true);
     const normSplitTroopers = normSplit.splitCauseway!.rightEchelons.reduce(
       (sum, e) => sum + e.cols * e.rows,
       0
     );
-    expect(normSplitTroopers).toBeGreaterThanOrEqual(700);
-    expect(normSplitTroopers).toBeLessThanOrEqual(1600);
+    expect(normSplitTroopers).toBeGreaterThanOrEqual(1100);
+    expect(normSplitTroopers).toBeLessThanOrEqual(2400);
     const firstEch = normSplit.splitCauseway!.rightEchelons[0];
     const lastEch = normSplit.splitCauseway!.rightEchelons[normSplit.splitCauseway!.rightEchelons.length - 1];
-    expect(firstEch.cols * firstEch.rows).toBeLessThanOrEqual(14);
-    expect(lastEch.cols * lastEch.rows).toBeGreaterThanOrEqual(45);
+    expect(firstEch.rows).toBeGreaterThanOrEqual(5);
+    expect(lastEch.cols * lastEch.rows).toBeGreaterThanOrEqual(60);
   });
 
   it('evolves permanent starter weapon tiers at bulletPower milestones Lv4, Lv9, and Lv15', () => {

@@ -1816,15 +1816,12 @@ export class BridgeBlitzGame {
     const save = this.saveManager.getData();
     const diffProfile = getDifficultyProfile(save.difficulty);
     const stageScale = Math.pow(1.20, Math.max(0, this.activeStageDef.stageNumber - 1));
-    const baseUnitHp = Math.max(8, Math.round(24 * stageScale * diffProfile.enemyHpMult));
+    const baseUnitHp = Math.max(7, Math.round(19 * stageScale * diffProfile.enemyHpMult));
     const count = diffProfile.enableWaveHeavies
-      ? Math.max(10, Math.min(22, escortCount))
-      : Math.max(14, Math.min(28, Math.round(escortCount * 1.25)));
+      ? Math.max(24, Math.min(48, Math.round(escortCount * 1.9)))
+      : Math.max(28, Math.min(54, Math.round(escortCount * 2.1)));
     const heavyCount = diffProfile.enableWaveHeavies
-      ? Math.max(2, Math.min(6, Math.round(count * 0.25)))
-      : 0;
-    const shooterCount = diffProfile.enableWaveShooters
-      ? Math.max(3, Math.min(8, Math.round(count * 0.30)))
+      ? Math.max(2, Math.min(8, Math.round(count * 0.18)))
       : 0;
     const chargerCount =
       diffProfile.enableWaveChargers && heavyCount > 0
@@ -1838,11 +1835,11 @@ export class BridgeBlitzGame {
       count,
       hpPerEnemy: baseUnitHp,
       speed: Number((3.85 * diffProfile.enemySpeedMult).toFixed(2)),
-      coinPerKill: Math.max(5, Math.round(5 + this.activeStageDef.stageNumber * 1.5)),
+      coinPerKill: Math.max(4, Math.round(4 + this.activeStageDef.stageNumber * 1.3)),
       heavyCount,
-      shooterCount,
+      shooterCount: 0,
       chargerCount,
-      maxDepthMeters: 12,
+      maxDepthMeters: 28,
     });
     const isUnicorn = save.settings.skinTheme === 'UNICORN';
     this.vfx.spawnShockwave(0, this.boss.z + 2.2, 4.8, 0.38, isUnicorn ? 0x1a88ff : 0xff3b5c);
@@ -1870,12 +1867,9 @@ export class BridgeBlitzGame {
     const save = this.saveManager.getData();
     const diffProfile = getDifficultyProfile(save.difficulty);
     const stageScale = Math.pow(1.20, Math.max(0, this.activeStageDef.stageNumber - 1));
-    const count = Math.min(18, Math.round(10 * diffProfile.waveCountMult));
+    const count = Math.min(44, Math.round(24 * diffProfile.waveCountMult));
     const heavyCount = diffProfile.enableWaveHeavies
-      ? Math.max(2, Math.min(4, Math.round(count * 0.24)))
-      : 0;
-    const shooterCount = diffProfile.enableWaveShooters
-      ? Math.max(3, Math.round(count * 0.32))
+      ? Math.max(2, Math.min(6, Math.round(count * 0.18)))
       : 0;
     const chargerCount =
       diffProfile.enableWaveChargers && heavyCount > 0
@@ -1887,13 +1881,13 @@ export class BridgeBlitzGame {
       lane: 'CENTER',
       formation: 'PINCER_FLANK',
       count,
-      hpPerEnemy: Math.max(10, Math.round(20 * stageScale * diffProfile.enemyHpMult)),
+      hpPerEnemy: Math.max(8, Math.round(16 * stageScale * diffProfile.enemyHpMult)),
       speed: Number((3.65 * diffProfile.enemySpeedMult).toFixed(2)),
-      coinPerKill: Math.max(4, Math.round(4 + this.activeStageDef.stageNumber * 1.4)),
+      coinPerKill: Math.max(4, Math.round(4 + this.activeStageDef.stageNumber * 1.2)),
       heavyCount,
-      shooterCount,
+      shooterCount: 0,
       chargerCount,
-      maxDepthMeters: 14,
+      maxDepthMeters: 26,
     });
     const isUnicorn = save.settings.skinTheme === 'UNICORN';
     this.vfx.spawnShockwave(0, bruteZ - 1.5, 4.4, 0.36, isUnicorn ? 0x22e868 : 0xff3b5c);

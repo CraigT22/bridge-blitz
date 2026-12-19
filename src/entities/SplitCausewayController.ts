@@ -27,10 +27,7 @@ import {
   createShowcaseWeaponGroup,
   type ShowcaseWeaponRig,
 } from '../rendering/WeaponRigFactory';
-import {
-  ENEMY_BOLT_BASE_SPEED,
-  type EnemyProjectileSystem,
-} from './EnemyProjectileSystem';
+import type { EnemyProjectileSystem } from './EnemyProjectileSystem';
 import type { EliminatedEnemyEvent } from './EnemyWave';
 import { SHARED_GLOW_TEX } from './SupplyDrum';
 
@@ -49,10 +46,9 @@ const MAX_TIRE_LAYERS = 5;
 const BARREL_HIT_HALF_WIDTH_X = 1.92;
 const SIDE_GATE_PANEL_WIDTH = 3.24;
 const SIDE_GATE_PANEL_HEIGHT = 1.72;
-const MAX_CAUSEWAY_TROOPERS = 1600;
-const MAX_SPLIT_BARRELS = 8;
+const MAX_CAUSEWAY_TROOPERS = 2600;
+const MAX_SPLIT_BARRELS = 12;
 const CELEBRATION_SPARK_COUNT = 14;
-const SPLIT_SHOOTER_TELEGRAPH_BASE_SEC = 0.50;
 const SPLIT_CHARGER_TELEGRAPH_BASE_SEC = 0.56;
 
 export type SplitBarrelHitResult =
@@ -425,7 +421,6 @@ export class SplitCausewayController {
   private rightAdvanceLockTimer = 0;
   private spinClock = 0;
   private queueSinkY = 0;
-  private shooterCooldown = 1.1;
   private chargerCooldown = 1.9;
 
   // Golden Squad Celebration Ring + Rising Starburst (triggered on tire stack + gate break!)
@@ -895,7 +890,6 @@ export class SplitCausewayController {
 
     this.lastStepFiredBolt = false;
     this.lastStepStartedCharge = false;
-    this.shooterCooldown = 0.55;
     this.chargerCooldown = 1.05;
 
     this.queueDefs = def.leftQueue;
@@ -922,18 +916,15 @@ export class SplitCausewayController {
       const minX = ech.rank === 2 ? -1.32 : -1.52;
       const maxX = ech.rank === 2 ? 1.32 : 1.52;
       const rowSpacingZ = ech.rowSpacingZ ?? (ech.rank === 2 ? 1.40 : 1.00);
-      const shooterRatio = ech.shooterRatio ?? (ech.rank === 2 ? 0 : 0.28);
       const chargerRatio = ech.chargerRatio ?? (ech.rank === 2 ? 0.62 : 0);
       const echSize = rows * cols;
-      const shooterBudget = Math.round(echSize * shooterRatio);
       const chargerBudget = Math.round(echSize * chargerRatio);
-      let echShooters = 0;
       let echChargers = 0;
 
-      if (e >= 4 && e % 4 === 0 && this.barrelCount < MAX_SPLIT_BARRELS) {
+      if (e >= 3 && e % 3 === 0 && this.barrelCount < MAX_SPLIT_BARRELS) {
         const bIdx = this.barrelCount++;
         this.barrelAlive[bIdx] = 1;
-        this.barrelX[bIdx] = (e % 8 === 0 ? -0.52 : 0.52);
+        this.barrelX[bIdx] = (e % 6 === 0 ? -0.52 : 0.52);
         this.barrelZ[bIdx] = sectorBaseZ - (ech.startZ + rows * rowSpacingZ * 0.42);
         const bHp = Math.max(20, Math.round(ech.hpPerUnit * 1.65));
         this.barrelMaxHp[bIdx] = bHp;
@@ -978,12 +969,8 @@ export class SplitCausewayController {
             this.unitScale[idx] = 1 + ((((idx * 19 + r * 11) % 15) - 7) / 100);
           }
 
-          if (ech.rank !== 2 && echShooters < shooterBudget && r >= 1 && (c + r) % 2 === 0) {
-            this.unitIsShooter[idx] = 1;
-            echShooters++;
-          } else {
-            this.unitIsShooter[idx] = 0;
-          }
+          // Ranged enemy shooters are disabled across all difficulties and modes
+          this.unitIsShooter[idx] = 0;
           if (ech.rank === 2 && echChargers < chargerBudget && ((c + r) % 2 === 0 || r === 0)) {
             this.unitIsCharger[idx] = 1;
             echChargers++;
@@ -1331,7 +1318,7 @@ export class SplitCausewayController {
     combatActive: boolean,
     projectileSystem?: EnemyProjectileSystem,
     threatCadenceMult = 1.0,
-    boltDamage = 1
+    _boltDamage = 0
   ): void {
     this.lastStepFiredBolt = false;
     this.lastStepStartedCharge = false;
@@ -1448,20 +1435,12 @@ export class SplitCausewayController {
     }
 
     const cadence = Math.max(0.6, threatCadenceMult);
-    const shooterTelegraphDur = SPLIT_SHOOTER_TELEGRAPH_BASE_SEC / Math.sqrt(cadence);
     const chargerTelegraphDur = SPLIT_CHARGER_TELEGRAPH_BASE_SEC / Math.sqrt(cadence);
-    const maxConcurrentShooters = cadence >= 1.7 ? 4 : cadence >= 1.3 ? 3 : 2;
     const maxConcurrentChargers = cadence >= 1.7 ? 4 : cadence >= 1.3 ? 3 : 2;
 
-    this.shooterCooldown = Math.max(0, this.shooterCooldown - dt);
     this.chargerCooldown = Math.max(0, this.chargerCooldown - dt);
 
-    let activeShooters = 0;
     let activeChargers = 0;
-    let bestShooter0 = -1;
-    let bestShooterScore0 = Infinity;
-    let bestShooter1 = -1;
-    let bestShooterScore1 = Infinity;
     let bestCharger0 = -1;
     let bestChargerZ0 = -999999;
     let bestCharger1 = -1;
@@ -1514,34 +1493,6 @@ export class SplitCausewayController {
             );
           }
         }
-      } else if (this.unitIsShooter[i] === 1 && cState === 1) {
-        activeShooters++;
-        rushMul = 0.32;
-        this.unitChargeTimer[i] -= dt;
-        const prog = 1 - Math.max(0, this.unitChargeTimer[i] / shooterTelegraphDur);
-        this.unitHitFlash[i] = Math.max(this.unitHitFlash[i], 0.25 + prog * 0.36);
-        if (projectileSystem) {
-          projectileSystem.pushShooterTelegraph(this.unitX[i], uz, prog);
-        }
-        if (this.unitChargeTimer[i] <= 0) {
-          this.unitChargeState[i] = 0;
-          if (projectileSystem && distZ >= 5.5 && distZ <= 44) {
-            const boltSpeed = ENEMY_BOLT_BASE_SPEED * (0.96 + cadence * 0.14);
-            projectileSystem.spawnBolt(this.unitX[i], uz + 0.65, boltSpeed, boltDamage);
-            this.lastStepFiredBolt = true;
-          }
-        }
-      } else if (this.unitIsShooter[i] === 1 && distZ >= 8.5 && distZ <= 42) {
-        const score = Math.abs(this.unitX[i] - squadX) + distZ * 0.14;
-        if (score < bestShooterScore0) {
-          bestShooter1 = bestShooter0;
-          bestShooterScore1 = bestShooterScore0;
-          bestShooter0 = i;
-          bestShooterScore0 = score;
-        } else if (score < bestShooterScore1) {
-          bestShooter1 = i;
-          bestShooterScore1 = score;
-        }
       } else if (this.unitIsCharger[i] === 1 && distZ >= 8.0 && distZ <= 35) {
         if (uz > bestChargerZ0) {
           bestCharger1 = bestCharger0;
@@ -1583,23 +1534,6 @@ export class SplitCausewayController {
       }
 
       alive++;
-    }
-
-    if (
-      projectileSystem &&
-      boltDamage > 0 &&
-      this.shooterCooldown <= 0 &&
-      activeShooters < maxConcurrentShooters &&
-      bestShooter0 >= 0
-    ) {
-      const budget = Math.min(maxConcurrentShooters - activeShooters, 2);
-      this.unitChargeState[bestShooter0] = 1;
-      this.unitChargeTimer[bestShooter0] = shooterTelegraphDur;
-      if (budget >= 2 && bestShooter1 >= 0) {
-        this.unitChargeState[bestShooter1] = 1;
-        this.unitChargeTimer[bestShooter1] = shooterTelegraphDur + 0.10;
-      }
-      this.shooterCooldown = 1.05 / cadence;
     }
 
     if (

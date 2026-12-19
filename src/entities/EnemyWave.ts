@@ -1,14 +1,11 @@
 import type { EnemyArchetypeId, EnemyWaveDefinition, WaveFormation } from '../core/types';
 import { computeSquadOuterRadius } from '../math/formationMath';
 import type { InstancedBatchRenderer } from '../rendering/InstancedBatchRenderer';
-import {
-  ENEMY_BOLT_BASE_SPEED,
-  type EnemyProjectileSystem,
-} from './EnemyProjectileSystem';
+import type { EnemyProjectileSystem } from './EnemyProjectileSystem';
 
-const MAX_UNITS_PER_WAVE = 240;
-const MAX_WAVE_BARRELS = 2;
-const SHOOTER_TELEGRAPH_BASE_SEC = 0.48;
+export const WAVE_UNIT_ENTITY_STRIDE = 512;
+const MAX_UNITS_PER_WAVE = 400;
+const MAX_WAVE_BARRELS = 3;
 const CHARGER_TELEGRAPH_BASE_SEC = 0.54;
 
 export interface EliminatedEnemyEvent {
@@ -35,7 +32,7 @@ export class EnemyWaveSlot {
   public lastStepFiredBolt = false;
   public lastStepStartedCharge = false;
 
-  // Per-unit Struct-of-Arrays for massive 40-240 unit swarms, shooters, armored chargers & hit-flashes!
+  // Per-unit Struct-of-Arrays for massive 40-400 unit streaming swarms, armored chargers & hit-flashes!
   public readonly unitCountCap = MAX_UNITS_PER_WAVE;
   public readonly unitAlive = new Uint8Array(MAX_UNITS_PER_WAVE);
   public readonly unitIsHeavy = new Uint8Array(MAX_UNITS_PER_WAVE);
@@ -46,7 +43,7 @@ export class EnemyWaveSlot {
   public readonly unitPalette = new Uint8Array(MAX_UNITS_PER_WAVE);
   public readonly unitIsGolden = new Uint8Array(MAX_UNITS_PER_WAVE);
   public readonly unitScale = new Float32Array(MAX_UNITS_PER_WAVE);
-  /** 0 = idle, 1 = telegraphing shot/charge, 2 = actively rushing lane */
+  /** 0 = idle, 1 = telegraphing charge, 2 = actively rushing lane */
   public readonly unitChargeState = new Uint8Array(MAX_UNITS_PER_WAVE);
   public readonly unitChargeTimer = new Float32Array(MAX_UNITS_PER_WAVE);
   public readonly unitX = new Float32Array(MAX_UNITS_PER_WAVE);
@@ -56,7 +53,7 @@ export class EnemyWaveSlot {
   public readonly unitHitFlash = new Float32Array(MAX_UNITS_PER_WAVE);
   public readonly unitCoins = new Float32Array(MAX_UNITS_PER_WAVE);
 
-  // In-wave explosive fuel barrels (up to 2 per wave)
+  // In-wave explosive fuel barrels (up to 3 spaced down long rivers)
   public barrelCount = 0;
   public readonly barrelAlive = new Uint8Array(MAX_WAVE_BARRELS);
   public readonly barrelX = new Float32Array(MAX_WAVE_BARRELS);
@@ -76,7 +73,6 @@ export class EnemyWaveSlot {
   private withinRenderRange = true;
   private minUnitZ = 0;
   private maxUnitZ = 0;
-  private shooterWaveCooldown = 0.35;
   private chargerWaveCooldown = 0.65;
 
   constructor(waveIndex: number) {
@@ -109,7 +105,6 @@ export class EnemyWaveSlot {
     this.lastKillCount = 0;
     this.lastStepFiredBolt = false;
     this.lastStepStartedCharge = false;
-    this.shooterWaveCooldown = 0.35;
     this.chargerWaveCooldown = 0.65;
 
     const total = this.totalConfigured;
@@ -121,61 +116,58 @@ export class EnemyWaveSlot {
     const baseCoin = def.coinPerKill ?? 8;
     const spanHalfX =
       def.lane === 'CENTER'
-        ? total <= 24
-          ? 4.45
+        ? total <= 45
+          ? 4.35
           : this.formation === 'HORDE_TIDAL_WAVE'
-            ? 4.96
-            : this.formation === 'FIRING_SQUAD' || this.formation === 'SHIELD_PHALANX'
-              ? 4.86
-              : 4.74
+            ? 4.92
+            : this.formation === 'SHIELD_PHALANX'
+              ? 4.80
+              : 4.65
         : 2.35;
 
-    // Sparse early waves spread loosely across fewer columns; larger waves stretch deeper down the road
-    // instead of crowding shoulder-to-shoulder into a flat brick right on the wave line!
+    // Slimmer columns + generous longitudinal row spacing stretch waves into long continuous rivers
+    // pouring down the bridge instead of compact wide blocks!
     const cols =
       def.lane !== 'CENTER'
         ? 4
-        : total <= 24
-          ? 5
-          : total <= 48
-            ? 6
-            : total <= 96
-              ? 7
-              : total <= 155
-                ? 8
-                : 9;
+        : total <= 64
+          ? 4
+          : total <= 130
+            ? 5
+            : total <= 250
+              ? 6
+              : 7;
     const totalRows = Math.max(1, Math.ceil(total / cols));
     const vanguardRowCutoff = Math.max(1, Math.round(totalRows * vanguardRatio));
     const centerCol = Math.floor(cols / 2);
 
-    const maxDepth = def.maxDepthMeters ?? (total > 120 ? 36 : 26);
+    const maxDepth =
+      def.maxDepthMeters ?? (total > 220 ? 78 : total > 110 ? 58 : 38);
     const desiredRowSpacing =
-      total <= 24
-        ? 1.85
-        : total <= 48
-          ? 1.62
-          : total <= 96
-            ? 1.46
-            : total <= 155
-              ? 1.36
-              : 1.30;
+      total <= 64
+        ? 2.15
+        : total <= 130
+          ? 1.94
+          : total <= 250
+            ? 1.78
+            : 1.66;
     const gridRowSpacing = Math.max(
-      0.94,
+      1.05,
       Math.min(desiredRowSpacing, (maxDepth - 1.4) / Math.max(1, totalRows - 1))
     );
 
-    const pincerWingCols = total <= 30 ? 2 : total <= 96 ? 3 : 4;
+    const pincerWingCols = total <= 64 ? 2 : 3;
     const approxWingUnits = Math.ceil(Math.max(1, total - heavyTarget) * 0.5);
     const approxWingRows = Math.max(1, Math.ceil(approxWingUnits / pincerWingCols));
     const pincerRowSpacing = Math.max(
-      0.94,
+      1.05,
       Math.min(
-        total <= 30 ? 1.72 : 1.38,
+        total <= 64 ? 2.02 : 1.76,
         (maxDepth - 1.4) / Math.max(1, approxWingRows - 1)
       )
     );
 
-    const wedgeMaxWidth = total <= 30 ? 5 : total <= 90 ? 7 : 9;
+    const wedgeMaxWidth = total <= 64 ? 4 : total <= 160 ? 5 : 6;
     // Estimate total wedge rows so long wedges scale spacing smoothly within maxDepth
     let estWedgeRem = total;
     let estWedgeRows = 0;
@@ -185,17 +177,13 @@ export class EnemyWaveSlot {
       estWedgeRows++;
     }
     const wedgeRowSpacing = Math.max(
-      0.94,
+      1.05,
       Math.min(
-        total <= 30 ? 1.75 : 1.40,
+        total <= 64 ? 2.15 : 1.88,
         (maxDepth - 1.6) / Math.max(1, estWedgeRows - 1)
       )
     );
 
-    const shooterTarget = Math.min(
-      Math.max(0, total - heavyTarget),
-      def.shooterCount ?? Math.max(3, Math.floor(total * 0.22))
-    );
     const chargerTarget = Math.min(
       heavyTarget,
       def.chargerCount ?? Math.max(1, Math.ceil(heavyTarget * 0.55))
@@ -211,25 +199,15 @@ export class EnemyWaveSlot {
       // Solid frontline armored shield wall across full bridge width
       heavyOrder.sort((a, b) => a - b);
     } else if (this.formation === 'HORDE_TIDAL_WAVE') {
-      // Layered heavy anchor rows (row 0, row 4, row 8) so armor walls recur throughout the tsunami
+      // Layered heavy anchor rows (row 0, row 5, row 10...) so armor walls recur throughout the long river
       heavyOrder.sort((a, b) => {
         const rowA = Math.floor(a / cols);
         const rowB = Math.floor(b / cols);
-        const tierA = rowA % 4 === 0 ? 0 : 1;
-        const tierB = rowB % 4 === 0 ? 0 : 1;
+        const tierA = rowA % 5 === 0 ? 0 : 1;
+        const tierB = rowB % 5 === 0 ? 0 : 1;
         if (tierA !== tierB) return tierA - tierB;
         if (rowA !== rowB) return rowA - rowB;
         return Math.abs((a % cols) - centerCol) - Math.abs((b % cols) - centerCol);
-      });
-    } else if (this.formation === 'FIRING_SQUAD') {
-      // 3 armored bastion columns (left, center, right) anchoring the front/mid firing line
-      heavyOrder.sort((a, b) => {
-        const colA = a % cols;
-        const colB = b % cols;
-        const bastionA = colA === 1 || colA === centerCol || colA === cols - 2 ? 0 : 1;
-        const bastionB = colB === 1 || colB === centerCol || colB === cols - 2 ? 0 : 1;
-        if (bastionA !== bastionB) return bastionA - bastionB;
-        return a - b;
       });
     } else {
       // Front-center spearhead (WEDGE_BLITZ, PINCER_FLANK, STANDARD)
@@ -242,7 +220,6 @@ export class EnemyWaveSlot {
     }
     const heavySet = new Set(heavyOrder.slice(0, Math.max(0, heavyTarget)));
 
-    let assignedShooters = 0;
     let assignedChargers = 0;
     let minConfiguredZ = def.z;
     let maxConfiguredZ = def.z;
@@ -293,28 +270,15 @@ export class EnemyWaveSlot {
         this.unitIsCharger[i] = 0;
       }
 
-      // Designate Ranged Shooters from screened mid/backline non-heavy units
-      const allowShooterHere =
-        isHeavy === 0 &&
-        assignedShooters < shooterTarget &&
-        (this.formation === 'FIRING_SQUAD'
-          ? row >= 1 || i % 2 === 0
-          : this.formation === 'SHIELD_PHALANX'
-            ? row >= Math.max(1, Math.ceil(heavyTarget / cols))
-            : (row >= 1 || total <= 12) && (i % 2 === 0 || row >= totalRows - 3));
-      if (allowShooterHere) {
-        this.unitIsShooter[i] = 1;
-        assignedShooters++;
-      } else {
-        this.unitIsShooter[i] = 0;
-      }
+      // Enemy ranged shooting is disabled across all difficulty tiers and modes
+      this.unitIsShooter[i] = 0;
 
       this.unitChargeState[i] = 0;
       this.unitChargeTimer[i] = 0;
 
       const hashX = (((i * 37 + row * 19 + 7) % 17) - 8) / 8;
       const hashZ = (((i * 29 + row * 13 + 5) % 15) - 7) / 7;
-      const jitterX = hashX * (total <= 30 ? 0.62 : 0.44);
+      const jitterX = hashX * (total <= 45 ? 0.58 : 0.42);
       let wx = this.x;
       let wz = def.z;
 
@@ -324,7 +288,7 @@ export class EnemyWaveSlot {
           const cCol = pincerCenterIdx % 2;
           const cRow = Math.floor(pincerCenterIdx / 2);
           wx = (cCol === 0 ? -0.68 : 0.68) + jitterX * 0.65;
-          wz = def.z - 0.35 - cRow * 1.32 + hashZ * 0.38;
+          wz = def.z - 0.35 - cRow * 1.48 + hashZ * 0.38;
           pincerCenterIdx++;
         } else if (i % 2 === 0) {
           // Long Left Pincer Stream [-4.92, -1.92]
@@ -348,7 +312,7 @@ export class EnemyWaveSlot {
       } else if (this.formation === 'WEDGE_BLITZ' && def.lane === 'CENTER') {
         // Tapered streaming spearhead led by sparse point runners opening into a deep flowing column
         const uNorm = wedgeRowWidth > 1 ? wedgeCol / (wedgeRowWidth - 1) - 0.5 : 0;
-        const rowHalfSpan = Math.min(4.86, 0.58 + wedgeRow * 0.92);
+        const rowHalfSpan = Math.min(4.78, 0.58 + wedgeRow * 0.88);
         wx = this.x + uNorm * rowHalfSpan * 2 + jitterX * 0.78;
         wz =
           def.z -
@@ -420,7 +384,7 @@ export class EnemyWaveSlot {
       }
     }
 
-    // Plant up to 2 volatile fuel barrels inside mid-large waves
+    // Plant up to 3 volatile fuel barrels spaced along mid-to-colossal streaming rivers
     const wantedBarrels =
       total >= 24 ? Math.min(MAX_WAVE_BARRELS, def.explosiveBarrels ?? 0) : 0;
     this.barrelCount = wantedBarrels;
@@ -431,28 +395,35 @@ export class EnemyWaveSlot {
         const rawBx =
           wantedBarrels === 1
             ? this.x + ((Math.round(Math.abs(def.z)) & 1) === 0 ? -0.95 : 0.95)
-            : b === 0
-              ? -2.05
-              : 2.05;
+            : wantedBarrels === 2
+              ? b === 0
+                ? -2.05
+                : 2.05
+              : b === 0
+                ? -1.95
+                : b === 1
+                  ? 0.0
+                  : 1.95;
+        const depthFrac =
+          wantedBarrels === 1
+            ? 0.36
+            : wantedBarrels === 2
+              ? b === 0
+                ? 0.28
+                : 0.64
+              : b === 0
+                ? 0.22
+                : b === 1
+                  ? 0.50
+                  : 0.78;
         this.barrelX[b] = Math.max(-4.35, Math.min(4.35, rawBx));
-        this.barrelZ[b] =
-          def.z - waveDepthSpan * (wantedBarrels === 1 ? 0.36 : b === 0 ? 0.28 : 0.62);
+        this.barrelZ[b] = def.z - waveDepthSpan * depthFrac;
         const bHp = Math.max(16, Math.round(this.hpPerEnemy * (total >= 120 ? 1.85 : 1.45)));
         this.barrelMaxHp[b] = bHp;
         this.barrelHp[b] = bHp;
         this.barrelHitFlash[b] = 0;
       } else {
         this.barrelAlive[b] = 0;
-      }
-    }
-
-    // Backfill shooters if formation filter left quota short
-    if (assignedShooters < shooterTarget) {
-      for (let i = total - 1; i >= 0 && assignedShooters < shooterTarget; i--) {
-        if (this.unitIsHeavy[i] === 0 && this.unitIsShooter[i] === 0) {
-          this.unitIsShooter[i] = 1;
-          assignedShooters++;
-        }
       }
     }
 
@@ -479,7 +450,7 @@ export class EnemyWaveSlot {
     blockingGateZ: number | null = null,
     projectileSystem?: EnemyProjectileSystem,
     threatCadenceMult = 1.0,
-    boltDamage = 2,
+    _boltDamage = 0,
     blockingWallZ: number | null = null
   ): void {
     this.lastStepFiredBolt = false;
@@ -487,20 +458,20 @@ export class EnemyWaveSlot {
     if (!this.active || this.aliveCount <= 0) {
       return;
     }
-    this.withinRenderRange = squadZ - this.z < 148;
+    this.withinRenderRange = squadZ - this.z < 210;
     if (!this.withinRenderRange) {
       this.isMarching = false;
       return;
     }
 
     // Hold formation behind any uncollected Holo-Gate or intact 3-lane Barricade Wall between the player and this wave
-    // so enemies never march or shoot straight through solid barricades/gates!
+    // so enemies never march straight through solid barricades/gates!
     const blockedByGate = blockingGateZ !== null && this.z <= blockingGateZ + 1.5;
     const blockedByWall = blockingWallZ !== null && this.z <= blockingWallZ + 1.5;
     const gateMaxZ = blockingGateZ !== null ? blockingGateZ - 32.0 : Infinity;
     const wallMaxZ = blockingWallZ !== null ? blockingWallZ - 12.0 : Infinity;
     const maxAllowedUnitZ = Math.min(gateMaxZ, wallMaxZ);
-    const withinEngage = !blockedByGate && !blockedByWall && squadZ - this.z < 46;
+    const withinEngage = !blockedByGate && !blockedByWall && squadZ - this.z < 56;
     this.isMarching = withinEngage;
 
     const formationSpeedMul = this.formation === 'WEDGE_BLITZ' ? 1.16 : 1.0;
@@ -533,31 +504,18 @@ export class EnemyWaveSlot {
     }
 
     const cadence = Math.max(0.6, threatCadenceMult);
-    const shooterTelegraphDur = SHOOTER_TELEGRAPH_BASE_SEC / Math.sqrt(cadence);
     const chargerTelegraphDur = CHARGER_TELEGRAPH_BASE_SEC / Math.sqrt(cadence);
-    const maxConcurrentShooters =
-      (cadence >= 1.7 ? 5 : cadence >= 1.3 ? 3 : 2) +
-      (this.formation === 'FIRING_SQUAD' ? 1 : 0);
     const maxConcurrentChargers =
       (cadence >= 1.7 ? 4 : cadence >= 1.3 ? 3 : 2) +
       (this.formation === 'WEDGE_BLITZ' ? 1 : 0);
 
     if (withinEngage) {
-      this.shooterWaveCooldown = Math.max(0, this.shooterWaveCooldown - dt);
       this.chargerWaveCooldown = Math.max(0, this.chargerWaveCooldown - dt);
     }
 
-    let activeTelegraphShooters = 0;
     let activeChargers = 0;
 
-    // Zero-GC top-3 shooter & top-2 charger candidate slots
-    let bestShooter0 = -1;
-    let bestShooterScore0 = Infinity;
-    let bestShooter1 = -1;
-    let bestShooterScore1 = Infinity;
-    let bestShooter2 = -1;
-    let bestShooterScore2 = Infinity;
-
+    // Zero-GC top-2 armored charger candidate slots
     let bestCharger0 = -1;
     let bestChargerZ0 = -999999;
     let bestCharger1 = -1;
@@ -619,8 +577,8 @@ export class EnemyWaveSlot {
             }
           }
         } else {
-          // 2. Standard / Shooter forward advance
-          let speedMul =
+          // 2. Standard melee streaming advance (zero ranged enemy shooting!)
+          const speedMul =
             (this.unitIsHeavy[i] === 1
               ? 0.94
               : this.unitIsVanguard[i] === 1
@@ -629,43 +587,7 @@ export class EnemyWaveSlot {
             formationSpeedMul *
             rearSurgeMul;
 
-          if (this.unitIsShooter[i] === 1 && cState === 1) {
-            activeTelegraphShooters++;
-            speedMul *= 0.35; // Brace briefly while charging lane shot
-            this.unitChargeTimer[i] -= dt;
-            const progress = 1 - Math.max(0, this.unitChargeTimer[i] / shooterTelegraphDur);
-            this.unitHitFlash[i] = Math.max(this.unitHitFlash[i], 0.24 + progress * 0.36);
-            if (projectileSystem) {
-              projectileSystem.pushShooterTelegraph(this.unitX[i], uz, progress);
-            }
-            if (this.unitChargeTimer[i] <= 0) {
-              this.unitChargeState[i] = 0;
-              if (projectileSystem && distZ >= 5.0 && distZ <= 45) {
-                const boltSpeed = ENEMY_BOLT_BASE_SPEED * (0.96 + cadence * 0.14);
-                projectileSystem.spawnBolt(this.unitX[i], uz + 0.65, boltSpeed, boltDamage);
-                this.lastStepFiredBolt = true;
-              }
-            }
-          } else if (this.unitIsShooter[i] === 1 && distZ >= 8.5 && distZ <= 44) {
-            // Bias toward shooters aligned near squadX so camping one lane draws heavy crossfire!
-            const score = Math.abs(this.unitX[i] - squadX) + distZ * 0.12;
-            if (score < bestShooterScore0) {
-              bestShooter2 = bestShooter1;
-              bestShooterScore2 = bestShooterScore1;
-              bestShooter1 = bestShooter0;
-              bestShooterScore1 = bestShooterScore0;
-              bestShooter0 = i;
-              bestShooterScore0 = score;
-            } else if (score < bestShooterScore1) {
-              bestShooter2 = bestShooter1;
-              bestShooterScore2 = bestShooterScore1;
-              bestShooter1 = i;
-              bestShooterScore1 = score;
-            } else if (score < bestShooterScore2) {
-              bestShooter2 = i;
-              bestShooterScore2 = score;
-            }
-          } else if (this.unitIsCharger[i] === 1 && distZ >= 8.0 && distZ <= 36) {
+          if (this.unitIsCharger[i] === 1 && distZ >= 8.0 && distZ <= 36) {
             if (uz > bestChargerZ0) {
               bestCharger1 = bestCharger0;
               bestChargerZ1 = bestChargerZ0;
@@ -722,37 +644,6 @@ export class EnemyWaveSlot {
       if (this.unitZ[i] > maxZ) {
         maxZ = this.unitZ[i];
       }
-    }
-
-    // Trigger coordinated staggered shooter salvo across lanes when cooldown ready
-    if (
-      withinEngage &&
-      projectileSystem &&
-      boltDamage > 0 &&
-      this.shooterWaveCooldown <= 0 &&
-      activeTelegraphShooters < maxConcurrentShooters &&
-      bestShooter0 >= 0
-    ) {
-      const salvoBudget = Math.min(
-        maxConcurrentShooters - activeTelegraphShooters,
-        this.formation === 'FIRING_SQUAD' ? 3 : cadence >= 1.3 ? 3 : 2
-      );
-      let triggered = 0;
-      if (bestShooter0 >= 0 && triggered < salvoBudget) {
-        this.unitChargeState[bestShooter0] = 1;
-        this.unitChargeTimer[bestShooter0] = shooterTelegraphDur;
-        triggered++;
-      }
-      if (bestShooter1 >= 0 && triggered < salvoBudget) {
-        this.unitChargeState[bestShooter1] = 1;
-        this.unitChargeTimer[bestShooter1] = shooterTelegraphDur + 0.09;
-        triggered++;
-      }
-      if (bestShooter2 >= 0 && triggered < salvoBudget) {
-        this.unitChargeState[bestShooter2] = 1;
-        this.unitChargeTimer[bestShooter2] = shooterTelegraphDur + 0.18;
-      }
-      this.shooterWaveCooldown = (this.formation === 'FIRING_SQUAD' ? 0.88 : 1.10) / cadence;
     }
 
     // Trigger armored charger blitz (up to 2 lanes simultaneously, always leaving >= 1 dodge lane!)
@@ -854,7 +745,7 @@ export class EnemyWaveSlot {
       if (this.barrelAlive[b] === 0) {
         continue;
       }
-      const bEntityId = this.entityId * 256 + 240 + b;
+      const bEntityId = this.entityId * WAVE_UNIT_ENTITY_STRIDE + 480 + b;
       if (bEntityId === lastHitId) {
         continue;
       }
@@ -972,7 +863,7 @@ export class EnemyWaveSlot {
       if (this.unitAlive[i] === 0) {
         continue;
       }
-      const uEntityId = this.entityId * 256 + i;
+      const uEntityId = this.entityId * WAVE_UNIT_ENTITY_STRIDE + i;
       if (uEntityId === lastHitId) {
         continue;
       }
@@ -994,7 +885,7 @@ export class EnemyWaveSlot {
       return -1;
     }
 
-    this.lastHitUnitEntityId = this.entityId * 256 + bestIdx;
+    this.lastHitUnitEntityId = this.entityId * WAVE_UNIT_ENTITY_STRIDE + bestIdx;
     this.lastKillCount = 0;
     this.unitHitFlash[bestIdx] = 1.0;
     this.unitHp[bestIdx] -= damage;
