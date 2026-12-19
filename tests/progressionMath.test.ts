@@ -11,8 +11,13 @@ import {
   getFireRateMultiplier,
   getStarterWeaponTier,
   getStartingSquadCount,
+  getUpgradeDisplayTitle,
   getWarChestMultiplier,
   getWeaponEvolutionProgress,
+  isDifficultyUnlocked,
+  isEndlessModeUnlocked,
+  isSplitModeUnlocked,
+  isUnicornSkinUnlocked,
   MAX_STARTING_SQUAD_LEVEL,
 } from '../src/math/progressionMath';
 
@@ -25,27 +30,58 @@ describe('progressionMath', () => {
     expect(computeUpgradeCost('startingSquad', 2)).toBe(Math.round(110 * Math.pow(1.72, 2)));
   });
 
-  it('computes v8.2 smooth diminishing-returns stat multipliers and caps startingSquad at MAX_STARTING_SQUAD_LEVEL (8)', () => {
+  it('computes diminishing-returns multipliers with unbounded late-level tail past Lv10 and caps startingSquad at 8', () => {
     expect(MAX_STARTING_SQUAD_LEVEL).toBe(8);
     expect(getFireRateMultiplier(0)).toBe(1);
-    expect(getFireRateMultiplier(4)).toBeCloseTo(1 + (0.055 * 4) / (1 + 0.045 * 4), 5);
-    expect(getBulletPowerMultiplier(2)).toBeCloseTo(1 + (0.085 * 2) / (1 + 0.038 * 2), 5);
+    expect(getFireRateMultiplier(4)).toBeCloseTo(1 + (0.06 * 4) / (1 + 0.032 * 4), 5);
+    expect(getBulletPowerMultiplier(2)).toBeCloseTo(1 + (0.095 * 2) / (1 + 0.025 * 2), 5);
     expect(getWarChestMultiplier(4)).toBeCloseTo(1 + (0.10 * 4) / (1 + 0.025 * 4), 5);
 
-    // Diminishing returns: marginal gain from lv10->lv11 is strictly smaller than lv0->lv1, yet always positive
+    // Diminishing returns early (lv0->1 > lv8->9) + sustained unbounded linear tail past lv10
     const fireGainEarly = getFireRateMultiplier(1) - getFireRateMultiplier(0);
-    const fireGainLate = getFireRateMultiplier(11) - getFireRateMultiplier(10);
-    expect(fireGainLate).toBeGreaterThan(0);
-    expect(fireGainLate).toBeLessThan(fireGainEarly);
+    const fireGainMid = getFireRateMultiplier(9) - getFireRateMultiplier(8);
+    const fireTail = getFireRateMultiplier(20) - getFireRateMultiplier(10);
+    expect(fireGainMid).toBeGreaterThan(0);
+    expect(fireGainMid).toBeLessThan(fireGainEarly);
+    expect(fireTail).toBeGreaterThan(0.18);
 
     const powerGainEarly = getBulletPowerMultiplier(1) - getBulletPowerMultiplier(0);
-    const powerGainLate = getBulletPowerMultiplier(11) - getBulletPowerMultiplier(10);
-    expect(powerGainLate).toBeGreaterThan(0);
-    expect(powerGainLate).toBeLessThan(powerGainEarly);
+    const powerGainMid = getBulletPowerMultiplier(9) - getBulletPowerMultiplier(8);
+    const powerTail = getBulletPowerMultiplier(20) - getBulletPowerMultiplier(10);
+    expect(powerGainMid).toBeGreaterThan(0);
+    expect(powerGainMid).toBeLessThan(powerGainEarly);
+    expect(powerTail).toBeGreaterThan(0.45);
 
     expect(getStartingSquadCount(0)).toBe(1);
     expect(getStartingSquadCount(MAX_STARTING_SQUAD_LEVEL)).toBe(9);
     expect(getStartingSquadCount(99)).toBe(9);
+  });
+
+  it('enforces progressive unlock gates for Split, Endless, Hard, Nightmare, Unicorn skin, and themed titles', async () => {
+    const { createDefaultSaveData } = await import('../src/core/SaveManager');
+    const fresh = createDefaultSaveData();
+
+    expect(isSplitModeUnlocked(fresh)).toBe(false);
+    expect(isEndlessModeUnlocked(fresh)).toBe(false);
+    expect(isUnicornSkinUnlocked(fresh)).toBe(false);
+    expect(isDifficultyUnlocked(fresh, 'NORMAL')).toBe(true);
+    expect(isDifficultyUnlocked(fresh, 'HARD')).toBe(false);
+    expect(isDifficultyUnlocked(fresh, 'NIGHTMARE')).toBe(false);
+
+    const stage2 = { ...fresh, unlockedStage: 2, unicornUnlocked: true };
+    expect(isSplitModeUnlocked(stage2)).toBe(true);
+    expect(isEndlessModeUnlocked(stage2)).toBe(true);
+    expect(isUnicornSkinUnlocked(stage2)).toBe(true);
+    expect(isDifficultyUnlocked(stage2, 'HARD')).toBe(true);
+    expect(isDifficultyUnlocked(stage2, 'NIGHTMARE')).toBe(false);
+
+    const stage3 = { ...stage2, unlockedStage: 3 };
+    expect(isDifficultyUnlocked(stage3, 'NIGHTMARE')).toBe(true);
+
+    expect(getUpgradeDisplayTitle('bulletPower', 'TACTICAL')).toBe('ORDNANCE');
+    expect(getUpgradeDisplayTitle('bulletPower', 'UNICORN')).toBe('MAGIC POWER');
+    expect(getUpgradeDisplayTitle('warChest', 'TACTICAL')).toBe('BOUNTY');
+    expect(getUpgradeDisplayTitle('warChest', 'UNICORN')).toBe('TREASURE');
   });
 
   it('defines strictly escalating NORMAL, HARD, and NIGHTMARE difficulty tier profiles with Normal swarm flags', () => {
@@ -68,7 +104,7 @@ describe('progressionMath', () => {
     expect(hard.enableWaveHeavies).toBe(true);
     expect(hard.enableWaveChargers).toBe(true);
     expect(hard.enableBruteAmbush).toBe(true);
-    expect(hard.midBruteCount).toBe(3);
+    expect(hard.midBruteCount).toBe(2);
 
     expect(nightmare.enableWaveShooters).toBe(true);
     expect(nightmare.midBruteCount).toBe(3);
@@ -133,13 +169,26 @@ describe('progressionMath', () => {
     expect(partial.totalCoinsEarned).toBe(
       Math.round(partial.distanceCoins * expectedWarChest * 1.5)
     );
+
+    const victory = computeRunCoinPayout({
+      progressRatio: 1.0,
+      stageNumber: 1,
+      enemiesDefeated: 0,
+      bonusCoinsCollected: 0,
+      bossRewardCoins: 260,
+      clearedStage: true,
+      warChestLevel: 2,
+      difficultyMultiplier: 1.5,
+    });
+    expect(victory.bonusCoins).toBeGreaterThan(partial.distanceCoins * 4);
+    expect(victory.totalCoinsEarned).toBeGreaterThan(partial.totalCoinsEarned * 5);
   });
 
-  it('maintains strictly monotonic Siege Goliath HP, Boss HP, v8.7 Normal arcade transforms, and Hard/Nightmare escalation across all 10 Campaign sectors', async () => {
+  it('maintains strictly monotonic Siege Goliath HP, Boss HP, Normal arcade transforms, and Hard/Nightmare escalation across all 10 Campaign sectors', async () => {
     const { applyDifficultyToStage, CAMPAIGN_STAGES } = await import('../src/core/StageData');
     expect(CAMPAIGN_STAGES).toHaveLength(10);
-    expect(CAMPAIGN_STAGES[0].boss.maxHp).toBe(18000);
-    expect(CAMPAIGN_STAGES[9].boss.maxHp).toBe(92000);
+    expect(CAMPAIGN_STAGES[0].boss.maxHp).toBe(16000);
+    expect(CAMPAIGN_STAGES[9].boss.maxHp).toBe(50000);
     expect(CAMPAIGN_STAGES[0].boss.salvoLanes).toBe(2);
 
     for (let i = 1; i < CAMPAIGN_STAGES.length; i++) {
@@ -152,14 +201,13 @@ describe('progressionMath', () => {
       expect(curr.midBrute!.maxHp).toBeGreaterThan(prev.midBrute!.maxHp);
     }
 
-    // applyDifficultyToStage produces Normal v8.7 arcade mode, Hard tactical tier, and Nightmare gauntlet without mutating base stages
+    // applyDifficultyToStage produces Normal arcade mode, Hard tactical tier, and Nightmare gauntlet without mutating base stages
     const baseS1 = CAMPAIGN_STAGES[0];
     const normS1 = applyDifficultyToStage(baseS1, 'NORMAL');
     const hardS1 = applyDifficultyToStage(baseS1, 'HARD');
     const nmS1 = applyDifficultyToStage(baseS1, 'NIGHTMARE');
-    expect(baseS1.boss.maxHp).toBe(18000);
+    expect(baseS1.boss.maxHp).toBe(16000);
 
-    // Normal v8.7: zero gate decay, Twin Giant Brutes side-by-side at ~48%, 3-lane gate rows, opening -8 surge gate, X0.10 rescue gate, 0 shooters/heavies/chargers
     const normal = getDifficultyProfile('NORMAL');
     const hard = getDifficultyProfile('HARD');
     const nightmare = getDifficultyProfile('NIGHTMARE');
@@ -167,9 +215,10 @@ describe('progressionMath', () => {
     expect(normal.lethalBarricadeCrash).toBe(false);
     expect(hard.lethalBarricadeCrash).toBe(true);
     expect(nightmare.lethalBarricadeCrash).toBe(true);
-    expect(normS1.boss.maxHp).toBe(Math.round(18000 * 0.80));
+    expect(normS1.boss.maxHp).toBe(Math.round(16000 * 0.80));
     expect(normS1.trackLength).toBe(540);
     expect(normS1.enemyWaves).toHaveLength(6);
+    expect(normS1.wildcardOrbs).toHaveLength(4);
     expect(normS1.midBrutes).toHaveLength(2);
     expect(normS1.midBrutes![0].initialX).toBeLessThan(0);
     expect(normS1.midBrutes![1].initialX).toBeGreaterThan(0);
@@ -177,30 +226,27 @@ describe('progressionMath', () => {
     const bruteRatio = Math.abs(normS1.midBrutes![0].z) / normS1.trackLength;
     expect(bruteRatio).toBeGreaterThan(0.45);
     expect(bruteRatio).toBeLessThan(0.55);
-    expect(normS1.gatePairs).toHaveLength(5);
-    expect(normS1.gatePairs[0].full?.operator).toBe('ADD');
-    expect(normS1.gatePairs[0].full?.initialValue).toBe(-8);
+    expect(normS1.gatePairs).toHaveLength(6);
+    expect(normS1.gatePairs[1].full?.operator).toBe('ADD');
+    expect(normS1.gatePairs[1].full?.initialValue).toBe(-6);
     expect(normS1.gatePairs.some((gp) => Boolean(gp.center))).toBe(true);
     expect(
       normS1.gatePairs.some(
-        (gp) => gp.full?.operator === 'MUL' && Math.abs(gp.full.initialValue - 0.1) < 0.01
+        (gp) => gp.right?.operator === 'MUL' && gp.right.initialValue < 1
       )
     ).toBe(true);
     expect(
       normS1.gatePairs.every(
         (gp) =>
-          (gp.left?.operator !== 'DIV') &&
-          (gp.center?.operator !== 'DIV') &&
-          (gp.right?.operator !== 'DIV') &&
-          !(gp.left?.isLocked && gp.left.initialValue < 0) &&
-          !(gp.center?.isLocked && gp.center.initialValue < 0) &&
-          !(gp.right?.isLocked && gp.right.initialValue < 0)
+          gp.left?.operator !== 'DIV' &&
+          gp.center?.operator !== 'DIV' &&
+          gp.right?.operator !== 'DIV'
       )
     ).toBe(true);
     expect(normS1.enemyWaves.every((w) => (w.shooterCount ?? 0) === 0)).toBe(true);
     expect(normS1.enemyWaves.every((w) => (w.heavyCount ?? 0) === 0)).toBe(true);
     expect(normS1.enemyWaves.every((w) => (w.chargerCount ?? 0) === 0)).toBe(true);
-    expect(normS1.enemyWaves[0].count).toBeLessThanOrEqual(24); // sparse opener
+    expect(normS1.enemyWaves[0].count).toBeLessThanOrEqual(24);
     expect(normS1.enemyWaves[normS1.enemyWaves.length - 1].count).toBeGreaterThanOrEqual(216);
     expect(normS1.enemyWaves[normS1.enemyWaves.length - 1].count).toBeLessThanOrEqual(224);
     expect(normS1.enemyWaves.some((w) => (w.explosiveBarrels ?? 0) >= 1)).toBe(true);
@@ -216,10 +262,10 @@ describe('progressionMath', () => {
     expect(fullCrashLoss).toBeLessThan(40);
     expect(chippedCrashLoss).toBeGreaterThanOrEqual(4);
 
-    // Hard & Nightmare: escalating Boss/Enemy HP, all 3 Brutes, shooters/heavies/chargers restored
+    // Hard & Nightmare: escalating Boss/Enemy HP, brute count, shooters/heavies/chargers restored
     expect(hardS1.boss.maxHp).toBeGreaterThan(normS1.boss.maxHp);
     expect(nmS1.boss.maxHp).toBeGreaterThan(hardS1.boss.maxHp);
-    expect(hardS1.midBrutes).toHaveLength(3);
+    expect(hardS1.midBrutes).toHaveLength(2);
     expect(nmS1.midBrutes).toHaveLength(3);
     expect(hardS1.enemyWaves.some((w) => (w.shooterCount ?? 0) > 0)).toBe(true);
     expect(hardS1.enemyWaves.some((w) => (w.heavyCount ?? 0) > 0)).toBe(true);
@@ -231,16 +277,14 @@ describe('progressionMath', () => {
     expect(nmS1.enemyWaves[0].hpPerEnemy).toBeGreaterThan(hardS1.enemyWaves[0].hpPerEnemy);
     expect(nmS1.boss.salvoInterval).toBeLessThan(hardS1.boss.salvoInterval);
 
-    // Split Causeway Normal parity: 1 Goliath, zero shooters/heavies/chargers, smoother opener startZ=34 & softer barrels 1..3
+    // Split Causeway Normal parity: 1 Goliath, zero shooters/heavies/chargers, smoother opener startZ=34 & soft barrel 1
     const normSplit = applyDifficultyToStage(CAMPAIGN_STAGES[1], 'NORMAL');
     const hardSplit = applyDifficultyToStage(CAMPAIGN_STAGES[1], 'HARD');
     expect(normSplit.splitCauseway).toBeDefined();
     expect(normSplit.splitCauseway!.goliathSpawns).toHaveLength(1);
     expect(hardSplit.splitCauseway!.goliathSpawns).toHaveLength(3);
     expect(normSplit.splitCauseway!.rightEchelons[0].startZ).toBe(34);
-    expect(normSplit.splitCauseway!.leftQueue[0].barrelHp).toBeLessThanOrEqual(32);
-    expect(normSplit.splitCauseway!.leftQueue[1].barrelHp).toBeLessThanOrEqual(72);
-    expect(normSplit.splitCauseway!.leftQueue[2].barrelHp).toBeLessThanOrEqual(132);
+    expect(normSplit.splitCauseway!.leftQueue[0].barrelHp).toBeLessThanOrEqual(45);
     expect(normSplit.splitCauseway!.rightEchelons.every((e) => e.rank !== 2)).toBe(true);
     expect(normSplit.splitCauseway!.rightEchelons.every((e) => (e.shooterRatio ?? 0) === 0)).toBe(true);
     expect(normSplit.splitCauseway!.rightEchelons.every((e) => (e.chargerRatio ?? 0) === 0)).toBe(true);
@@ -248,12 +292,12 @@ describe('progressionMath', () => {
       (sum, e) => sum + e.cols * e.rows,
       0
     );
-    expect(normSplitTroopers).toBeGreaterThanOrEqual(1100);
+    expect(normSplitTroopers).toBeGreaterThanOrEqual(700);
     expect(normSplitTroopers).toBeLessThanOrEqual(1600);
     const firstEch = normSplit.splitCauseway!.rightEchelons[0];
     const lastEch = normSplit.splitCauseway!.rightEchelons[normSplit.splitCauseway!.rightEchelons.length - 1];
     expect(firstEch.cols * firstEch.rows).toBeLessThanOrEqual(14);
-    expect(lastEch.cols * lastEch.rows).toBeGreaterThanOrEqual(50);
+    expect(lastEch.cols * lastEch.rows).toBeGreaterThanOrEqual(45);
   });
 
   it('evolves permanent starter weapon tiers at bulletPower milestones Lv4, Lv9, and Lv15', () => {

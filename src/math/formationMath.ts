@@ -6,9 +6,9 @@ export interface FormationSlot {
   readonly radius: number;
 }
 
-export const EARLY_RANK_SPACING_X = 1.12;
-export const ELITE_SLOT_SPACING_X = 0.84;
-export const ELITE_ROW_SPACING_Z = 0.78;
+export const EARLY_RANK_SPACING_X = 1.16;
+export const ELITE_SLOT_SPACING_X = 0.92;
+export const ELITE_ROW_SPACING_Z = 0.86;
 export const MAX_FRONT_RANK_WIDTH = 7;
 export const SOLDIER_BODY_RADIUS = 0.28;
 export const BRIDGE_PLAYABLE_HALF_WIDTH = 6.12;
@@ -41,9 +41,8 @@ export const SPLIT_RIGHT_DIVIDER_X = 2.04;
 export const SPLIT_DIVIDER_X = SPLIT_LEFT_DIVIDER_X;
 
 /**
- * Deterministic compact circular/oval concentric honeycomb crowd slots for 1..40 soldiers:
- * Spans ~1.30–1.45 lanes wide (~5.3m–5.8m) at full 40-unit squad so single-lane targets melt cleanly
- * while straddling a lane line (or Split Causeway divider) naturally splits parallel fire across two lanes!
+ * Deterministic compact circular/oval concentric honeycomb crowd slots for 1..40 visual soldiers:
+ * Staggered hex rows keep right-hand weapons from clipping through heads in the rank ahead.
  */
 export function buildHoneycombSlots(
   maxCount = MAX_VISUAL_SOLDIERS,
@@ -53,10 +52,10 @@ export function buildHoneycombSlots(
   const candidates: FormationSlot[] = [];
 
   for (let row = -5; row <= 5; row++) {
-    const stagger = (Math.abs(row) % 2) * 0.5;
+    const stagger = Math.abs(row) % 2 === 1 ? 0.5 : 0;
     for (let col = -5; col <= 5; col++) {
-      const baseX = (col + stagger - (stagger > 0 ? 0.5 : 0)) * spacingX;
-      if (Math.abs(baseX) > 2.62) {
+      const baseX = (col + stagger) * spacingX;
+      if (Math.abs(baseX) > 2.78) {
         continue;
       }
       const baseZ = row * spacingZ;

@@ -1,3 +1,5 @@
+import type { SkinThemeId } from '../core/types';
+
 const ROYGBIV_HEX = [
   '#ff295c', // Red-Rose
   '#ff8a1e', // Vivid Orange
@@ -6,6 +8,15 @@ const ROYGBIV_HEX = [
   '#1ec8ff', // Sky Cyan
   '#3f68ff', // Royal Blue
   '#d23cff', // Electric Violet
+] as const;
+
+const TACTICAL_FIREWORK_HEX = [
+  '#38f6ff', // Tactical Cyan
+  '#ffd84d', // Medal Gold
+  '#ff9632', // Flare Amber
+  '#60a5fa', // Steel Blue
+  '#ffffff', // Starlight White
+  '#4bf59b', // Emerald Tracer
 ] as const;
 
 interface FireworkRocket {
@@ -19,7 +30,7 @@ interface FireworkRocket {
   age: number;
   fuseTime: number;
   colorIndex: number;
-  style: 0 | 1 | 2; // 0 = Full ROYGBIV Ring, 1 = Starburst + Gold Willow, 2 = Double Peony
+  style: 0 | 1 | 2; // 0 = Full Ring, 1 = Starburst + Gold Willow, 2 = Double Peony
 }
 
 interface FireworkSpark {
@@ -69,6 +80,7 @@ export class UnicornCelebrationOverlay {
 
   private mode: 'INACTIVE' | 'VICTORY_SPLASH' | 'VICTORY_CARD_BG' | 'ENDLESS_FLYBY' =
     'INACTIVE';
+  private theme: SkinThemeId = 'UNICORN';
   private elapsed = 0;
   private nextLaunchTimer = 0;
   private launchCount = 0;
@@ -176,6 +188,10 @@ export class UnicornCelebrationOverlay {
     return this.mode !== 'INACTIVE';
   }
 
+  private get palette(): ReadonlyArray<string> {
+    return this.theme === 'TACTICAL' ? TACTICAL_FIREWORK_HEX : ROYGBIV_HEX;
+  }
+
   private readonly handleResize = (): void => {
     const rect = this.rootEl.parentElement?.getBoundingClientRect();
     this.viewW = Math.max(1, Math.round(rect?.width || window.innerWidth || 412));
@@ -194,10 +210,12 @@ export class UnicornCelebrationOverlay {
   public startVictoryFinale(
     kickerText: string,
     titleText: string,
-    onRevealCard: () => void
+    onRevealCard: () => void,
+    theme: SkinThemeId = 'UNICORN'
   ): void {
     this.handleResize();
     this.clearPools();
+    this.theme = theme;
     this.mode = 'VICTORY_SPLASH';
     this.elapsed = 0;
     this.nextLaunchTimer = 0.08;
@@ -211,12 +229,14 @@ export class UnicornCelebrationOverlay {
     this.bannerEl.classList.remove('is-hidden');
 
     this.rootEl.classList.remove('is-hidden', 'is-behind-card', 'is-flyby');
+    this.rootEl.classList.toggle('is-tactical', theme === 'TACTICAL');
     this.rootEl.classList.add('is-splash-interactive');
   }
 
-  public playEndlessWaveFlyby(waveCleared: number): void {
+  public playEndlessWaveFlyby(waveCleared: number, theme: SkinThemeId = 'UNICORN'): void {
     this.handleResize();
     this.clearPools();
+    this.theme = theme;
     this.mode = 'ENDLESS_FLYBY';
     this.elapsed = 0;
     this.nextLaunchTimer = 0.06;
@@ -226,10 +246,12 @@ export class UnicornCelebrationOverlay {
     this.revealCallback = null;
 
     this.kickerEl.textContent = `ENDLESS WAVE ${waveCleared} CLEARED!`;
-    this.titleEl.textContent = 'UNICORN FIREWORKS!';
+    this.titleEl.textContent =
+      theme === 'TACTICAL' ? 'TACTICAL SALUTE!' : 'UNICORN FIREWORKS!';
     this.bannerEl.classList.remove('is-hidden');
 
     this.rootEl.classList.remove('is-hidden', 'is-splash-interactive', 'is-behind-card');
+    this.rootEl.classList.toggle('is-tactical', theme === 'TACTICAL');
     this.rootEl.classList.add('is-flyby');
   }
 
@@ -259,7 +281,7 @@ export class UnicornCelebrationOverlay {
     this.clearPools();
     this.bannerEl.classList.add('is-hidden');
     this.rootEl.classList.add('is-hidden');
-    this.rootEl.classList.remove('is-splash-interactive', 'is-behind-card', 'is-flyby');
+    this.rootEl.classList.remove('is-splash-interactive', 'is-behind-card', 'is-flyby', 'is-tactical');
     this.ctx.clearRect(0, 0, this.canvas.width, this.canvas.height);
   }
 
@@ -294,10 +316,14 @@ export class UnicornCelebrationOverlay {
         ? Math.min(1, Math.max(0, (this.elapsed - UNICORN_SPLASH_PRE_CARD_DURATION) / 0.35))
         : 0;
 
-    const fullLen =
+    // Keep horn tip safely below top victory banner & firework burst zone across desktop/mobile heights
+    const safeMinTipY = this.mode === 'VICTORY_SPLASH' ? Math.max(255, h * 0.44) : Math.max(195, h * 0.34);
+    const maxLenBelowBanner = Math.max(145, h + 18 - safeMinTipY);
+    const targetLen =
       this.mode === 'ENDLESS_FLYBY'
-        ? Math.min(250, h * 0.29)
-        : Math.min(355, h * (0.39 - settleFactor * 0.13));
+        ? Math.min(240, h * 0.28)
+        : Math.min(340, h * (0.37 - settleFactor * 0.12));
+    const fullLen = Math.min(targetLen, maxLenBelowBanner);
 
     const recoilPx = this.hornRecoil * 16;
     const slideOffset = (1 - popProgress) * (fullLen + 70);
@@ -306,8 +332,8 @@ export class UnicornCelebrationOverlay {
     const baseX = w * 0.5;
     const baseY = h + 18 + slideOffset + recoilPx;
     const tipX = baseX + Math.sin(tiltAngle) * fullLen;
-    const tipY = baseY - Math.cos(tiltAngle) * fullLen;
-    const baseHalfWidth = Math.max(30, Math.min(54, fullLen * 0.165));
+    const tipY = Math.max(safeMinTipY - 24, baseY - Math.cos(tiltAngle) * fullLen);
+    const baseHalfWidth = Math.max(28, Math.min(52, fullLen * 0.165));
 
     return {
       baseX,
@@ -323,6 +349,7 @@ export class UnicornCelebrationOverlay {
   private spawnRocketVolley(tipX: number, tipY: number): void {
     const w = this.viewW;
     const h = this.viewH;
+    const colors = this.palette;
 
     // Initial grand 3-shell fan on first launch in VICTORY_SPLASH!
     const count =
@@ -331,6 +358,8 @@ export class UnicornCelebrationOverlay {
         : this.mode === 'VICTORY_SPLASH' && this.launchCount === 2
           ? 2
           : 1;
+
+    const bannerFloorY = this.mode === 'VICTORY_SPLASH' ? Math.max(175, h * 0.25) : h * 0.16;
 
     for (let k = 0; k < count; k++) {
       const slot = this.rockets.find((r) => !r.active);
@@ -349,15 +378,15 @@ export class UnicornCelebrationOverlay {
           : w * (0.86 - ((idx * 13) % 16) * 0.01);
         targetY = h * (0.15 + ((idx * 19) % 24) * 0.01);
       } else if (count === 3) {
-        const lanes = [0.22, 0.50, 0.78];
-        const heights = [0.32, 0.21, 0.30];
+        const lanes = [0.20, 0.50, 0.80];
+        const heights = [0.34, 0.27, 0.33];
         targetX = w * lanes[k];
-        targetY = h * heights[k];
+        targetY = Math.max(bannerFloorY, h * heights[k]);
       } else {
         const presetsX = [0.50, 0.24, 0.76, 0.34, 0.66, 0.20, 0.80];
-        const presetsY = [0.23, 0.31, 0.28, 0.20, 0.22, 0.36, 0.34];
+        const presetsY = [0.28, 0.34, 0.31, 0.26, 0.28, 0.38, 0.36];
         targetX = w * presetsX[idx % presetsX.length];
-        targetY = h * presetsY[idx % presetsY.length];
+        targetY = Math.max(bannerFloorY, h * presetsY[idx % presetsY.length]);
       }
 
       const fuse = this.mode === 'VICTORY_CARD_BG' ? 0.34 : 0.25 + (k % 2) * 0.05;
@@ -374,7 +403,7 @@ export class UnicornCelebrationOverlay {
       slot.vy = vy;
       slot.age = 0;
       slot.fuseTime = fuse;
-      slot.colorIndex = idx % ROYGBIV_HEX.length;
+      slot.colorIndex = idx % colors.length;
       slot.style = (idx % 3) as 0 | 1 | 2;
     }
 
@@ -383,7 +412,7 @@ export class UnicornCelebrationOverlay {
     this.callbacks.onFireworkLaunchSound(this.launchCount);
     this.launchCount += count;
 
-    // Muzzle star sparks right out of the Unicorn Horn tip!
+    // Muzzle star sparks right out of the launcher tip!
     for (let m = 0; m < 10; m++) {
       const sp = this.sparks.find((s) => !s.active);
       if (!sp) break;
@@ -399,13 +428,14 @@ export class UnicornCelebrationOverlay {
       sp.age = 0;
       sp.maxAge = 0.28;
       sp.size = 3.2;
-      sp.color = m % 2 === 0 ? '#fff59e' : ROYGBIV_HEX[m % ROYGBIV_HEX.length];
+      sp.color = m % 2 === 0 ? '#fff59e' : colors[m % colors.length];
       sp.twinklePhase = m * 0.9;
       sp.isStar = m % 3 === 0;
     }
   }
 
   private detonateRocket(r: FireworkRocket): void {
+    const colors = this.palette;
     const ring = this.rings.find((fl) => !fl.active);
     if (ring) {
       ring.active = true;
@@ -414,7 +444,7 @@ export class UnicornCelebrationOverlay {
       ring.age = 0;
       ring.maxAge = 0.44;
       ring.maxRadius = this.mode === 'VICTORY_CARD_BG' ? 86 : 112;
-      ring.color = ROYGBIV_HEX[r.colorIndex];
+      ring.color = colors[r.colorIndex % colors.length];
     }
 
     const outerCount = this.mode === 'VICTORY_CARD_BG' ? 34 : 46;
@@ -440,10 +470,10 @@ export class UnicornCelebrationOverlay {
       sp.size = i % 4 === 0 ? 4.4 : 3.1;
       sp.color =
         r.style === 0
-          ? ROYGBIV_HEX[i % ROYGBIV_HEX.length]
+          ? colors[i % colors.length]
           : i % 3 === 0
             ? '#fff7ad'
-            : ROYGBIV_HEX[(r.colorIndex + (i % 3)) % ROYGBIV_HEX.length];
+            : colors[(r.colorIndex + (i % 3)) % colors.length];
       sp.twinklePhase = i * 0.7;
       sp.isStar = i % 5 === 0;
     }
@@ -463,7 +493,14 @@ export class UnicornCelebrationOverlay {
       sp.age = 0;
       sp.maxAge = 0.62 + (j % 3) * 0.10;
       sp.size = 3.4;
-      sp.color = j % 2 === 0 ? '#ffffff' : '#ffe82e';
+      sp.color =
+        this.theme === 'TACTICAL'
+          ? j % 2 === 0
+            ? '#38f6ff'
+            : '#ffd84d'
+          : j % 2 === 0
+            ? '#ffffff'
+            : '#ffe82e';
       sp.twinklePhase = j * 1.1;
       sp.isStar = j % 2 === 0;
     }
@@ -540,7 +577,7 @@ export class UnicornCelebrationOverlay {
           trail.age = 0;
           trail.maxAge = 0.22;
           trail.size = 2.6;
-          trail.color = '#ffe97d';
+          trail.color = this.theme === 'TACTICAL' ? '#38f6ff' : '#ffe97d';
           trail.twinklePhase = r.age * 12;
           trail.isStar = false;
         }
@@ -562,7 +599,7 @@ export class UnicornCelebrationOverlay {
       }
     }
 
-    // Update ROYGBIV firework sparks
+    // Update firework sparks
     const drag = Math.pow(0.26, clampedDt);
     for (let i = 0; i < MAX_SPARKS; i++) {
       const sp = this.sparks[i];
@@ -594,12 +631,13 @@ export class UnicornCelebrationOverlay {
     const ctx = this.ctx;
     const w = this.viewW;
     const h = this.viewH;
+    const colors = this.palette;
 
     ctx.save();
     ctx.setTransform(this.dpr, 0, 0, this.dpr, 0, 0);
     ctx.clearRect(0, 0, w, h);
 
-    // 1. Subtle magical twilight starlight backdrop during VICTORY_SPLASH / VICTORY_CARD_BG
+    // 1. Victory sky glow backdrop during VICTORY_SPLASH / VICTORY_CARD_BG
     if (this.mode !== 'ENDLESS_FLYBY') {
       const bgAlpha = this.mode === 'VICTORY_SPLASH' ? 0.56 : 0.34;
       const skyGrad = ctx.createRadialGradient(
@@ -610,9 +648,15 @@ export class UnicornCelebrationOverlay {
         h * 0.5,
         Math.max(w, h) * 0.85
       );
-      skyGrad.addColorStop(0, `rgba(72, 26, 128, ${(bgAlpha * 0.85).toFixed(3)})`);
-      skyGrad.addColorStop(0.55, `rgba(18, 16, 48, ${bgAlpha.toFixed(3)})`);
-      skyGrad.addColorStop(1, `rgba(7, 10, 24, ${(bgAlpha * 1.18).toFixed(3)})`);
+      if (this.theme === 'TACTICAL') {
+        skyGrad.addColorStop(0, `rgba(22, 82, 118, ${(bgAlpha * 0.85).toFixed(3)})`);
+        skyGrad.addColorStop(0.55, `rgba(12, 24, 40, ${bgAlpha.toFixed(3)})`);
+        skyGrad.addColorStop(1, `rgba(6, 12, 22, ${(bgAlpha * 1.18).toFixed(3)})`);
+      } else {
+        skyGrad.addColorStop(0, `rgba(72, 26, 128, ${(bgAlpha * 0.85).toFixed(3)})`);
+        skyGrad.addColorStop(0.55, `rgba(18, 16, 48, ${bgAlpha.toFixed(3)})`);
+        skyGrad.addColorStop(1, `rgba(7, 10, 24, ${(bgAlpha * 1.18).toFixed(3)})`);
+      }
       ctx.fillStyle = skyGrad;
       ctx.fillRect(0, 0, w, h);
     }
@@ -650,7 +694,7 @@ export class UnicornCelebrationOverlay {
     for (let i = 0; i < MAX_ROCKETS; i++) {
       const r = this.rockets[i];
       if (!r.active) continue;
-      const col = ROYGBIV_HEX[r.colorIndex];
+      const col = colors[r.colorIndex % colors.length];
       ctx.strokeStyle = col;
       ctx.lineWidth = 5.2;
       ctx.lineCap = 'round';
@@ -665,7 +709,7 @@ export class UnicornCelebrationOverlay {
       ctx.fill();
     }
 
-    // 4. Render Multi-Burst ROYGBIV Firework Sparks & 4-Point Stars
+    // 4. Render Multi-Burst Firework Sparks & 4-Point Stars
     ctx.lineCap = 'round';
     for (let i = 0; i < MAX_SPARKS; i++) {
       const sp = this.sparks[i];
@@ -706,15 +750,95 @@ export class UnicornCelebrationOverlay {
     ctx.globalAlpha = 1;
     ctx.restore();
 
-    // 5. Render the Giant Sculpted 3D-Shaded Unicorn Horn Rising from Bottom-Center!
-    this.drawGiantUnicornHorn(
-      ctx,
-      horn.baseX,
-      horn.baseY,
-      horn.hornLength,
-      horn.baseHalfWidth,
-      horn.tiltAngle
-    );
+    // 5. Render Launcher Crest from Bottom-Center (Tactical Ops Beacon or Giant Unicorn Horn)
+    if (this.theme === 'TACTICAL') {
+      this.drawTacticalSaluteCrest(
+        ctx,
+        horn.baseX,
+        horn.baseY,
+        horn.hornLength,
+        horn.baseHalfWidth,
+        horn.tiltAngle
+      );
+    } else {
+      this.drawGiantUnicornHorn(
+        ctx,
+        horn.baseX,
+        horn.baseY,
+        horn.hornLength,
+        horn.baseHalfWidth,
+        horn.tiltAngle
+      );
+    }
+
+    ctx.restore();
+  }
+
+  private drawTacticalSaluteCrest(
+    ctx: CanvasRenderingContext2D,
+    baseX: number,
+    baseY: number,
+    len: number,
+    baseHalfW: number,
+    tiltAngle: number
+  ): void {
+    ctx.save();
+    ctx.translate(baseX, baseY);
+    ctx.rotate(tiltAngle * 0.55);
+
+    const aura = ctx.createRadialGradient(0, -len * 0.45, 10, 0, -len * 0.45, len * 0.72);
+    aura.addColorStop(0, 'rgba(56, 246, 255, 0.36)');
+    aura.addColorStop(0.5, 'rgba(255, 216, 77, 0.18)');
+    aura.addColorStop(1, 'rgba(12, 24, 42, 0)');
+    ctx.fillStyle = aura;
+    ctx.beginPath();
+    ctx.arc(0, -len * 0.45, len * 0.72, 0, Math.PI * 2);
+    ctx.fill();
+
+    // Armored steel obelisk spire + gold rank chevrons
+    const spireW = baseHalfW * 0.96;
+    const spireGrad = ctx.createLinearGradient(-spireW, 0, spireW, 0);
+    spireGrad.addColorStop(0, '#162738');
+    spireGrad.addColorStop(0.45, '#3b5b7a');
+    spireGrad.addColorStop(1, '#101b27');
+    ctx.fillStyle = spireGrad;
+    ctx.strokeStyle = '#070e18';
+    ctx.lineWidth = 3.2;
+    ctx.beginPath();
+    ctx.moveTo(-spireW, 6);
+    ctx.lineTo(-spireW * 0.32, -len * 0.92);
+    ctx.lineTo(0, -len);
+    ctx.lineTo(spireW * 0.32, -len * 0.92);
+    ctx.lineTo(spireW, 6);
+    ctx.closePath();
+    ctx.fill();
+    ctx.stroke();
+
+    // Gold command chevrons along the tactical flare spire
+    for (let c = 0; c < 3; c++) {
+      const cy = -len * (0.28 + c * 0.20);
+      const cw = spireW * (0.64 - c * 0.12);
+      ctx.strokeStyle = c === 2 ? '#38f6ff' : '#ffd84d';
+      ctx.lineWidth = 5;
+      ctx.lineCap = 'round';
+      ctx.beginPath();
+      ctx.moveTo(-cw, cy + 12);
+      ctx.lineTo(0, cy - 8);
+      ctx.lineTo(cw, cy + 12);
+      ctx.stroke();
+    }
+
+    // Cyan-gold muzzle flare at spire tip
+    const tipR = 11 + this.muzzleFlash * 16;
+    const tipGlow = ctx.createRadialGradient(0, -len, 0, 0, -len, tipR * 2.5);
+    tipGlow.addColorStop(0, '#ffffff');
+    tipGlow.addColorStop(0.35, 'rgba(56, 246, 255, 0.9)');
+    tipGlow.addColorStop(0.7, 'rgba(255, 216, 77, 0.45)');
+    tipGlow.addColorStop(1, 'rgba(56, 246, 255, 0)');
+    ctx.fillStyle = tipGlow;
+    ctx.beginPath();
+    ctx.arc(0, -len, tipR * 2.5, 0, Math.PI * 2);
+    ctx.fill();
 
     ctx.restore();
   }

@@ -29,27 +29,28 @@ describe('weaponMath', () => {
     expect(lowerPickup.bannerText).toContain('WEAPON LOCKED: +25 COINS');
   });
 
-  it('scales crowd DPS smoothly across 1..40 commandos while capping emitters at MAX_ACTIVE_VOLLEY_EMITTERS', () => {
-    expect(MAX_SQUAD_COUNT).toBe(40);
+  it('scales crowd DPS smoothly across 1..60 commandos while capping emitters at MAX_ACTIVE_VOLLEY_EMITTERS', () => {
+    expect(MAX_SQUAD_COUNT).toBe(60);
     expect(computeEffectiveFiringSquad(1)).toBe(1);
     expect(computeEffectiveFiringSquad(6)).toBe(6);
     expect(computeEffectiveFiringSquad(16)).toBeCloseTo(6 + 10 * 0.70, 4);
     expect(computeEffectiveFiringSquad(40)).toBeCloseTo(6 + 12 * 0.70 + 22 * 0.48, 4);
+    expect(computeEffectiveFiringSquad(60)).toBeGreaterThan(computeEffectiveFiringSquad(40));
 
     const plan1 = computeSquadVolleyPlan(1, 2, 1.0, 1.0);
-    const plan40 = computeSquadVolleyPlan(40, 2, 1.0, 1.0);
+    const plan60 = computeSquadVolleyPlan(60, 2, 1.0, 1.0);
 
-    expect(plan40.visualSoldiers).toBe(40);
-    expect(plan40.activeEmitters).toBe(MAX_ACTIVE_VOLLEY_EMITTERS);
+    expect(plan60.visualSoldiers).toBe(40);
+    expect(plan60.activeEmitters).toBe(MAX_ACTIVE_VOLLEY_EMITTERS);
 
     const dps1 =
       (plan1.activeEmitters * plan1.projectilesPerEmitter * plan1.damagePerProjectile) /
       plan1.intervalSeconds;
-    const dps40 =
-      (plan40.activeEmitters * plan40.projectilesPerEmitter * plan40.damagePerProjectile) /
-      plan40.intervalSeconds;
+    const dps60 =
+      (plan60.activeEmitters * plan60.projectilesPerEmitter * plan60.damagePerProjectile) /
+      plan60.intervalSeconds;
 
-    expect(dps40 / dps1).toBeCloseTo(computeEffectiveFiringSquad(40), 4);
+    expect(dps60 / dps1).toBeCloseTo(computeEffectiveFiringSquad(60), 4);
   });
 
   it('fires strictly parallel vx = 0 staggered bullets and clamps off-curb flanking shots onto the outer-lane playable rail', async () => {
@@ -74,9 +75,9 @@ describe('weaponMath', () => {
     expect(traj.vz).toBe(-40);
     expect(traj.maxAge).toBeCloseTo(PARALLEL_SHOT_RANGE / 40, 4);
 
-    // Full 40-soldier squad emits staggered parallel shots over multiple 1/60s ticks (no synchronized horizontal bars!)
+    // Full 60-soldier squad emits staggered parallel shots over multiple 1/60s ticks (no synchronized horizontal bars!)
     const squad = new SquadController();
-    squad.resetForRun(40);
+    squad.resetForRun(60);
     squad.weaponTier = 3;
     const pool = new BulletPool(512);
     let ticksWithShots = 0;
@@ -98,7 +99,7 @@ describe('weaponMath', () => {
       expect(pool.vz[i]).toBeLessThan(0);
     }
 
-    // Push full 40-soldier squad to far-right outer lane: flanking soldiers overhang curb, yet 100% of bullets clamp inside ±BULLET_PLAYABLE_RAIL_X
+    // Push full 60-soldier squad to far-right outer lane: flanking soldiers overhang curb, yet 100% of bullets clamp inside ±BULLET_PLAYABLE_RAIL_X
     pool.clear();
     squad.x = SQUAD_CENTER_BOUNDARY_X;
     squad.updateMovement(0, 0, false, true);
@@ -120,6 +121,7 @@ describe('weaponMath', () => {
 
   it('exposes Unicorn Magic Horns & Wands specs in UNICORN skin while preserving exact combat DPS parity', async () => {
     const {
+      getArmoryWeaponMetrics,
       getWeaponDisplaySpec,
       UNICORN_WEAPON_SPECS,
       WEAPON_SPECS,
@@ -131,11 +133,16 @@ describe('weaponMath', () => {
 
       expect(tactical).toBe(WEAPON_SPECS[tier]);
       expect(unicorn).toBe(UNICORN_WEAPON_SPECS[tier]);
-      expect(unicorn.damage).toBe(tactical.damage);
-      expect(unicorn.fireInterval).toBe(tactical.fireInterval);
-      expect(unicorn.projectilesPerVolley).toBe(tactical.projectilesPerVolley);
-      expect(unicorn.pierce).toBe(tactical.pierce);
+      expect(unicorn.damageMultiplier).toBe(tactical.damageMultiplier);
+      expect(unicorn.fireRate).toBe(tactical.fireRate);
+      expect(unicorn.pattern).toBe(tactical.pattern);
+      expect(unicorn.projectileSpeed).toBe(tactical.projectileSpeed);
+      expect(unicorn.pierceCount).toBe(tactical.pierceCount);
       expect(unicorn.bossArmorFactor).toBe(tactical.bossArmorFactor);
+      expect(getArmoryWeaponMetrics(unicorn).sustainedDps).toBeCloseTo(
+        getArmoryWeaponMetrics(tactical).sustainedDps,
+        4
+      );
       expect(unicorn.name).not.toBe(tactical.name);
       expect(unicorn.shortBadge).not.toBe(tactical.shortBadge);
     }

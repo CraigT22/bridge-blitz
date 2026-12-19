@@ -362,7 +362,7 @@ function applyCommandoShader(
             ? `
         if (vHitFlash > 0.05) {
           float flashMask = smoothstep(0.08, 0.35, vHitFlash);
-          gl_FragColor.rgb = mix(gl_FragColor.rgb, vec3(1.52, 1.52, 1.52), flashMask);
+          gl_FragColor.rgb = mix(gl_FragColor.rgb, vec3(1.0, 0.88, 0.62), clamp(flashMask * 0.56, 0.0, 0.56));
         }
         `
             : ''
@@ -650,6 +650,7 @@ export class InstancedBatchRenderer {
   public readonly squadWeaponMeshes: Readonly<Record<WeaponTierId, THREE.InstancedMesh>>;
   public readonly squadWeaponOutlineMeshes: Readonly<Record<WeaponTierId, THREE.InstancedMesh>>;
   public readonly playerRagdollMesh: THREE.InstancedMesh;
+  public readonly playerRagdollOutlineMesh: THREE.InstancedMesh;
   public readonly enemyRagdollMesh: THREE.InstancedMesh;
   public readonly enemyRagdollOutlineMesh: THREE.InstancedMesh;
   /** Tier-1 slender glowing streaks (Unicorn ROYGBIV / Tactical peach-orange) */
@@ -1012,6 +1013,10 @@ export class InstancedBatchRenderer {
       roughness: 0.44,
       metalness: 0.16,
     });
+    const ragdollOutlineMat = createStaticCelOutlineMaterial(
+      0.020,
+      'ragdoll-outline-v81'
+    );
     this.playerRagdollMesh = new THREE.InstancedMesh(
       this.ragdollPlayerGeos.TACTICAL,
       ragdollPlayerMat,
@@ -1021,6 +1026,16 @@ export class InstancedBatchRenderer {
     this.playerRagdollMesh.frustumCulled = false;
     this.playerRagdollMesh.count = 0;
     scene.add(this.playerRagdollMesh);
+
+    this.playerRagdollOutlineMesh = new THREE.InstancedMesh(
+      this.ragdollPlayerGeos.TACTICAL,
+      ragdollOutlineMat,
+      MAX_RAGDOLL_INSTANCES
+    );
+    this.playerRagdollOutlineMesh.instanceMatrix = this.playerRagdollMesh.instanceMatrix;
+    this.playerRagdollOutlineMesh.frustumCulled = false;
+    this.playerRagdollOutlineMesh.count = 0;
+    scene.add(this.playerRagdollOutlineMesh);
 
     const ragEnemyTac = createEnemySoldierGeometry();
     desaturateGeometryToAshGrey(ragEnemyTac);
@@ -1045,13 +1060,9 @@ export class InstancedBatchRenderer {
     this.enemyRagdollMesh.count = 0;
     scene.add(this.enemyRagdollMesh);
 
-    const ragdollEnemyOutlineMat = createStaticCelOutlineMaterial(
-      0.022,
-      'ragdoll-enemy-outline-v71'
-    );
     this.enemyRagdollOutlineMesh = new THREE.InstancedMesh(
       this.ragdollEnemyGeos.TACTICAL,
-      ragdollEnemyOutlineMat,
+      ragdollOutlineMat,
       MAX_RAGDOLL_INSTANCES
     );
     this.enemyRagdollOutlineMesh.instanceMatrix = this.enemyRagdollMesh.instanceMatrix;
@@ -1154,6 +1165,7 @@ export class InstancedBatchRenderer {
     this.heavyEnemyOutlineMesh.geometry = this.heavyGeos[theme];
 
     this.playerRagdollMesh.geometry = this.ragdollPlayerGeos[theme];
+    this.playerRagdollOutlineMesh.geometry = this.ragdollPlayerGeos[theme];
     this.enemyRagdollMesh.geometry = this.ragdollEnemyGeos[theme];
     this.enemyRagdollOutlineMesh.geometry = this.ragdollEnemyGeos[theme];
 
@@ -1404,18 +1416,27 @@ export class InstancedBatchRenderer {
 
   public finishEnemyFrame(): void {
     for (let arch = 0; arch < 3; arch++) {
-      this.enemyArchetypeMeshes[arch].instanceMatrix.needsUpdate = true;
-      this.enemyArchetypeHitFlash[arch].needsUpdate = true;
-      this.enemyArchetypeStrideScale[arch].needsUpdate = true;
-      this.enemyArchetypePalette[arch].needsUpdate = true;
+      const archMesh = this.enemyArchetypeMeshes[arch];
+      if (archMesh.count > 0) {
+        archMesh.instanceMatrix.needsUpdate = true;
+        this.enemyArchetypeHitFlash[arch].needsUpdate = true;
+        this.enemyArchetypeStrideScale[arch].needsUpdate = true;
+        this.enemyArchetypePalette[arch].needsUpdate = true;
+      }
     }
-    this.heavyEnemyMesh.instanceMatrix.needsUpdate = true;
-    this.heavyHitFlashAttr.needsUpdate = true;
-    this.heavyStrideScaleAttr.needsUpdate = true;
-    this.waveBarrelMesh.instanceMatrix.needsUpdate = true;
-    this.waveBarrelGlowMesh.instanceMatrix.needsUpdate = true;
+    if (this.heavyEnemyMesh.count > 0) {
+      this.heavyEnemyMesh.instanceMatrix.needsUpdate = true;
+      this.heavyHitFlashAttr.needsUpdate = true;
+      this.heavyStrideScaleAttr.needsUpdate = true;
+    }
+    if (this.waveBarrelMesh.count > 0) {
+      this.waveBarrelMesh.instanceMatrix.needsUpdate = true;
+      this.waveBarrelGlowMesh.instanceMatrix.needsUpdate = true;
+    }
     this.shadowDiscMesh.count = this.shadowDiscCursor;
-    this.shadowDiscMesh.instanceMatrix.needsUpdate = true;
+    if (this.shadowDiscCursor > 0) {
+      this.shadowDiscMesh.instanceMatrix.needsUpdate = true;
+    }
   }
 
   public syncRagdolls(pool: RagdollPool): void {
@@ -1502,11 +1523,11 @@ export class InstancedBatchRenderer {
             const hue = (((px * 0.22 - pz * 0.045 + pool.age[i] * 1.65) % 1) + 1) % 1;
             _color.setHSL(hue, 1.0, 0.54, THREE.SRGBColorSpace);
           } else {
-            // Lv5: Wide royal iridescent magenta-gold piercing star-wave (1.65x wider X!)
-            _scale.set(s * 1.65, s * 0.98, s * 1.12);
+            // Lv5: Wide royal iridescent magenta-gold piercing star-wave
+            _scale.set(s * 1.28, s * 0.98, s * 1.12);
             const irid = 0.5 + 0.5 * Math.sin(px * 1.15 - pz * 0.28 + pool.age[i] * 9.0);
             _colorAlt.copy(UNI_LV5_MAGENTA).lerp(UNI_LV5_GOLD, irid * 0.58);
-            _color.setRGB(_colorAlt.r * 1.14, _colorAlt.g * 1.14, _colorAlt.b * 1.14);
+            _color.setRGB(_colorAlt.r * 1.02, _colorAlt.g * 1.02, _colorAlt.b * 1.02);
           }
         } else {
           if (tier === 2) {
@@ -1522,12 +1543,12 @@ export class InstancedBatchRenderer {
             _scale.set(s * 0.76, s * 0.80, s * 1.28);
             _color.copy(TAC_LV4_COLOR);
           } else {
-            // Lv5: Wide blazing turquoise-white piercing plasma crescent (1.65x wider X!)
-            _scale.set(s * 1.65, s * 0.98, s * 1.12);
+            // Lv5: Wide blazing turquoise-cyan piercing plasma crescent
+            _scale.set(s * 1.28, s * 0.98, s * 1.12);
             _color.setRGB(
-              TAC_LV5_COLOR.r * 1.18,
-              TAC_LV5_COLOR.g * 1.18,
-              TAC_LV5_COLOR.b * 1.18
+              TAC_LV5_COLOR.r * 1.02,
+              TAC_LV5_COLOR.g * 1.02,
+              TAC_LV5_COLOR.b * 1.02
             );
           }
         }
@@ -1575,9 +1596,11 @@ export class InstancedBatchRenderer {
       _color.setRGB(r * hdr, g * hdr, b * hdr);
       this.particleMesh.setColorAt(i, _color);
     }
-    this.particleMesh.instanceMatrix.needsUpdate = true;
-    if (this.particleMesh.instanceColor) {
-      this.particleMesh.instanceColor.needsUpdate = true;
+    if (n > 0) {
+      this.particleMesh.instanceMatrix.needsUpdate = true;
+      if (this.particleMesh.instanceColor) {
+        this.particleMesh.instanceColor.needsUpdate = true;
+      }
     }
   }
 }

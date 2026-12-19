@@ -23,6 +23,7 @@ interface SingleGateSlot {
   readonly group: THREE.Group;
   readonly panelMesh: THREE.Mesh;
   readonly padlockGroup: THREE.Group;
+  readonly lockBarMesh: THREE.Mesh;
   readonly labelTex: EditableGateTexture;
   active: boolean;
   operator: GateOperator;
@@ -31,6 +32,8 @@ interface SingleGateSlot {
   hitAccumulator: number;
   damagePerIncrement: number;
   isLocked: boolean;
+  isMystery: boolean;
+  mysteryRevealed: boolean;
   ringProgress: number;
   flashTimer: number;
   flashCooldown: number;
@@ -84,6 +87,9 @@ export class GatePairSlot {
   public lastStepDecayX = 0;
 
   private appliedSplitX = Number.NaN;
+  private oscillateAmp = 0;
+  private oscillateSpeed = 0;
+  private oscillatePhase = 0;
   private readonly centerPostGroup = new THREE.Group();
   private readonly innerLeftPostGroup = new THREE.Group();
   private readonly innerRightPostGroup = new THREE.Group();
@@ -200,6 +206,20 @@ export class GatePairSlot {
     padlockGroup.position.set(0, 3.15, 0.10);
     group.add(padlockGroup);
 
+    const lockBarMesh = new THREE.Mesh(
+      new THREE.BoxGeometry(1.0, 0.14, 0.18),
+      new THREE.MeshStandardMaterial({
+        color: 0xffc838,
+        emissive: 0x5c2c00,
+        roughness: 0.35,
+        metalness: 0.45,
+      })
+    );
+    lockBarMesh.scale.x = width;
+    lockBarMesh.position.set(0, 2.94, 0.04);
+    lockBarMesh.visible = false;
+    group.add(lockBarMesh);
+
     this.root.add(group);
 
     return {
@@ -212,6 +232,7 @@ export class GatePairSlot {
       group,
       panelMesh,
       padlockGroup,
+      lockBarMesh,
       labelTex,
       active: false,
       operator: 'ADD',
@@ -220,6 +241,8 @@ export class GatePairSlot {
       hitAccumulator: 0,
       damagePerIncrement: 1,
       isLocked: false,
+      isMystery: false,
+      mysteryRevealed: true,
       ringProgress: 0,
       flashTimer: 0,
       flashCooldown: 0,
@@ -239,6 +262,7 @@ export class GatePairSlot {
     slot.panelWidth = width;
     slot.group.position.x = centerX;
     slot.panelMesh.scale.x = width;
+    slot.lockBarMesh.scale.x = width;
   }
 
   private recomputeTargetSplitX(): void {
@@ -265,8 +289,15 @@ export class GatePairSlot {
     this.applySlotGeometry(this.rightSlot, splitX + CENTER_POST_GAP, SPLIT_SPAN_MAX_X);
   }
 
-  private applyPylonPolarity(mat: THREE.MeshStandardMaterial, isNeg: boolean): void {
-    if (isNeg) {
+  private applyPylonPolarity(
+    mat: THREE.MeshStandardMaterial,
+    isNeg: boolean,
+    isMystery = false
+  ): void {
+    if (isMystery) {
+      mat.color.setHex(0xb464ff);
+      mat.emissive.setHex(0x3a1072);
+    } else if (isNeg) {
       mat.color.setHex(0xff245c);
       mat.emissive.setHex(0x5c0822);
     } else {
@@ -277,15 +308,18 @@ export class GatePairSlot {
 
   private syncPylonColors(): void {
     if (this.isFullSpan) {
+      const fullMystery = this.fullSlot.isMystery && !this.fullSlot.mysteryRevealed;
       const neg = isNegativeGateState(
         this.fullSlot.operator,
         this.fullSlot.value,
         this.fullSlot.isLocked
       );
-      this.applyPylonPolarity(this.leftPylonMat, neg);
-      this.applyPylonPolarity(this.rightPylonMat, neg);
+      this.applyPylonPolarity(this.leftPylonMat, neg, fullMystery);
+      this.applyPylonPolarity(this.rightPylonMat, neg, fullMystery);
       return;
     }
+    const leftMystery = this.leftSlot.active && this.leftSlot.isMystery && !this.leftSlot.mysteryRevealed;
+    const rightMystery = this.rightSlot.active && this.rightSlot.isMystery && !this.rightSlot.mysteryRevealed;
     const leftNeg = this.leftSlot.active
       ? isNegativeGateState(this.leftSlot.operator, this.leftSlot.value, this.leftSlot.isLocked)
       : false;
@@ -293,6 +327,8 @@ export class GatePairSlot {
       ? isNegativeGateState(this.rightSlot.operator, this.rightSlot.value, this.rightSlot.isLocked)
       : false;
     if (this.isTripleSpan) {
+      const centerMystery =
+        this.centerSlot.active && this.centerSlot.isMystery && !this.centerSlot.mysteryRevealed;
       const centerNeg = this.centerSlot.active
         ? isNegativeGateState(
             this.centerSlot.operator,
@@ -300,15 +336,27 @@ export class GatePairSlot {
             this.centerSlot.isLocked
           )
         : false;
-      this.applyPylonPolarity(this.leftPylonMat, leftNeg);
-      this.applyPylonPolarity(this.innerLeftPylonMat, leftNeg && centerNeg ? true : !leftNeg ? false : centerNeg);
-      this.applyPylonPolarity(this.innerRightPylonMat, centerNeg && rightNeg ? true : !rightNeg ? false : centerNeg);
-      this.applyPylonPolarity(this.rightPylonMat, rightNeg);
+      this.applyPylonPolarity(this.leftPylonMat, leftNeg, leftMystery);
+      this.applyPylonPolarity(
+        this.innerLeftPylonMat,
+        leftNeg && centerNeg ? true : !leftNeg ? false : centerNeg,
+        leftMystery || centerMystery
+      );
+      this.applyPylonPolarity(
+        this.innerRightPylonMat,
+        centerNeg && rightNeg ? true : !rightNeg ? false : centerNeg,
+        centerMystery || rightMystery
+      );
+      this.applyPylonPolarity(this.rightPylonMat, rightNeg, rightMystery);
       return;
     }
-    this.applyPylonPolarity(this.leftPylonMat, leftNeg);
-    this.applyPylonPolarity(this.rightPylonMat, rightNeg);
-    this.applyPylonPolarity(this.centerPylonMat, leftNeg && rightNeg ? true : rightNeg);
+    this.applyPylonPolarity(this.leftPylonMat, leftNeg, leftMystery);
+    this.applyPylonPolarity(this.rightPylonMat, rightNeg, rightMystery);
+    this.applyPylonPolarity(
+      this.centerPylonMat,
+      leftNeg && rightNeg ? true : rightNeg,
+      leftMystery || rightMystery
+    );
   }
 
   public configure(def: GatePairDefinition): void {
@@ -317,6 +365,17 @@ export class GatePairSlot {
     this.triggered = false;
     this.root.position.set(0, 0, def.z);
     this.root.visible = true;
+    this.oscillateAmp = Math.max(
+      def.left?.oscillateAmp ?? 0,
+      def.right?.oscillateAmp ?? 0,
+      def.full?.oscillateAmp ?? 0
+    );
+    this.oscillateSpeed = Math.max(
+      def.left?.oscillateSpeed ?? 0,
+      def.right?.oscillateSpeed ?? 0,
+      def.full?.oscillateSpeed ?? 0
+    );
+    this.oscillatePhase = 0;
 
     if (def.full) {
       this.isFullSpan = true;
@@ -371,7 +430,10 @@ export class GatePairSlot {
           this.leftSlot.isLocked,
           0,
           0,
-          this.leftSlot.panelWidth
+          this.leftSlot.panelWidth,
+          0,
+          'DEFAULT',
+          this.leftSlot.isMystery && !this.leftSlot.mysteryRevealed
         );
       }
       if (this.rightSlot.active) {
@@ -381,7 +443,10 @@ export class GatePairSlot {
           this.rightSlot.isLocked,
           0,
           0,
-          this.rightSlot.panelWidth
+          this.rightSlot.panelWidth,
+          0,
+          'DEFAULT',
+          this.rightSlot.isMystery && !this.rightSlot.mysteryRevealed
         );
       }
     }
@@ -401,6 +466,8 @@ export class GatePairSlot {
     slot.hitAccumulator = 0;
     slot.damagePerIncrement = def.damagePerIncrement;
     slot.isLocked = def.isLocked;
+    slot.isMystery = Boolean(def.isMystery);
+    slot.mysteryRevealed = !slot.isMystery;
     slot.ringProgress = 0;
     slot.flashTimer = 0;
     slot.flashCooldown = 0;
@@ -409,8 +476,9 @@ export class GatePairSlot {
     slot.decayAccumulator = 0;
     slot.decayPulseTimer = 0;
     slot.panelMesh.scale.y = 1.0;
-    slot.panelMesh.position.y = 1.28;
+    slot.panelMesh.position.y = 1.48;
     slot.padlockGroup.visible = def.isLocked;
+    slot.lockBarMesh.visible = def.isLocked;
     slot.labelTex.redrawIfDirty(
       def.operator,
       def.initialValue,
@@ -418,7 +486,9 @@ export class GatePairSlot {
       0,
       0,
       slot.panelWidth,
-      0
+      0,
+      'DEFAULT',
+      slot.isMystery && !slot.mysteryRevealed
     );
   }
 
@@ -456,6 +526,24 @@ export class GatePairSlot {
     };
   }
 
+  private revealMysteryOnApproach(squadZ: number): void {
+    if (squadZ - this.z > 14.0) {
+      return;
+    }
+    let revealedAny = false;
+    for (const slot of [this.leftSlot, this.centerSlot, this.rightSlot, this.fullSlot]) {
+      if (slot.active && slot.isMystery && !slot.mysteryRevealed) {
+        slot.mysteryRevealed = true;
+        slot.popTimer = 0.85;
+        slot.flashTimer = 0.85;
+        revealedAny = true;
+      }
+    }
+    if (revealedAny) {
+      this.syncPylonColors();
+    }
+  }
+
   public updateVisuals(dt: number, squadZ: number, decayGraceSeconds?: number): void {
     this.lastStepDecayTicks = 0;
     this.lastStepFlippedBackToRed = false;
@@ -467,6 +555,7 @@ export class GatePairSlot {
       return;
     }
     this.root.visible = true;
+    this.revealMysteryOnApproach(squadZ);
     if (this.triggered || squadZ < this.z - 2.0) {
       this.triggered = true;
       this.root.position.y -= dt * 18.0;
@@ -481,8 +570,14 @@ export class GatePairSlot {
       if (Math.abs(this.targetSplitX - this.currentSplitX) < 0.002) {
         this.currentSplitX = this.targetSplitX;
       }
-      if (Math.abs(this.currentSplitX - this.appliedSplitX) > 0.001) {
-        this.applySplitLayout(this.currentSplitX);
+      let nextSplitX = this.currentSplitX;
+      if (this.oscillateAmp > 0.01 && !this.triggered && squadZ > this.z - 2.0) {
+        this.oscillatePhase += dt * this.oscillateSpeed;
+        const shifted = this.currentSplitX + Math.sin(this.oscillatePhase) * this.oscillateAmp;
+        nextSplitX = Math.max(SPLIT_SPAN_MIN_X + 1.35, Math.min(SPLIT_SPAN_MAX_X - 1.35, shifted));
+      }
+      if (Math.abs(nextSplitX - this.appliedSplitX) > 0.001) {
+        this.applySplitLayout(nextSplitX);
       }
     }
     this.tickSide(this.leftSlot, dt, decayGraceSeconds);
@@ -551,15 +646,15 @@ export class GatePairSlot {
       slot.popTimer = Math.max(0, slot.popTimer - dt * 9.5);
       const pop = Math.sin(slot.popTimer * Math.PI) * 0.055;
       slot.panelMesh.scale.y = 1 + pop;
-      slot.panelMesh.position.y = 1.28 + pop * (PANEL_HEIGHT * 0.5);
+      slot.panelMesh.position.y = 1.48 + pop * (PANEL_HEIGHT * 0.5);
     } else if (slot.decayPulseTimer > 0) {
       // Crisp downward tick-down pulse when value decays back toward spawn
       const dip = Math.sin(slot.decayPulseTimer * Math.PI) * 0.068;
       slot.panelMesh.scale.y = 1 - dip;
-      slot.panelMesh.position.y = 1.28 - dip * (PANEL_HEIGHT * 0.5);
+      slot.panelMesh.position.y = 1.48 - dip * (PANEL_HEIGHT * 0.5);
     } else {
       slot.panelMesh.scale.y = 1.0;
-      slot.panelMesh.position.y = 1.28;
+      slot.panelMesh.position.y = 1.48;
     }
 
     slot.labelTex.redrawIfDirty(
@@ -569,7 +664,9 @@ export class GatePairSlot {
       slot.ringProgress,
       slot.flashTimer,
       slot.panelWidth,
-      slot.decayPulseTimer
+      slot.decayPulseTimer,
+      'DEFAULT',
+      slot.isMystery && !slot.mysteryRevealed
     );
   }
 
@@ -616,6 +713,10 @@ export class GatePairSlot {
       return null;
     }
 
+    if (targetSlot.isMystery && !targetSlot.mysteryRevealed) {
+      targetSlot.mysteryRevealed = true;
+    }
+
     // Active fire resets passive decay grace timer & accumulator immediately!
     targetSlot.timeSinceLastHit = 0;
     targetSlot.decayAccumulator = 0;
@@ -654,7 +755,9 @@ export class GatePairSlot {
       targetSlot.ringProgress,
       targetSlot.flashTimer,
       targetSlot.panelWidth,
-      0
+      0,
+      'DEFAULT',
+      targetSlot.isMystery && !targetSlot.mysteryRevealed
     );
 
     return {
@@ -697,8 +800,9 @@ export class GatePairSlot {
         chosen = this.leftSlot.active ? this.leftSlot : this.rightSlot;
       }
     } else {
+      const dividerX = Number.isFinite(this.appliedSplitX) ? this.appliedSplitX : this.currentSplitX;
       const chooseLeft =
-        (squadX < this.currentSplitX && this.leftSlot.active) || !this.rightSlot.active;
+        (squadX < dividerX && this.leftSlot.active) || !this.rightSlot.active;
       chosen = chooseLeft ? this.leftSlot : this.rightSlot;
     }
 
@@ -706,6 +810,7 @@ export class GatePairSlot {
       return null;
     }
 
+    chosen.mysteryRevealed = true;
     this.triggered = true;
     chosen.active = false;
     chosen.group.visible = false;

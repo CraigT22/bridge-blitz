@@ -555,7 +555,7 @@ export class CombatVfxRenderer {
     this.fbScale[idx] = scale;
   }
 
-  public spawnTireDebris(x: number, z: number, count = 5): void {
+  public spawnArmorDebris(x: number, z: number, count = 5, metallic = true): void {
     for (let k = 0; k < count; k++) {
       if (this.activeTires >= MAX_TIRE_DEBRIS) {
         return;
@@ -577,7 +577,20 @@ export class CombatVfxRenderer {
       this.tireSpinY[idx] = (s % 2 === 0 ? -1 : 1) * (5.2 + (s % 4) * 1.1);
       this.tireAge[idx] = 0;
       this.tireMaxAge[idx] = 0.88 + (k % 3) * 0.08;
+      if (metallic) {
+        const shade = 0.72 + (k % 3) * 0.14;
+        this.tireMesh.setColorAt(idx, _color.setRGB(shade * 0.86, shade * 0.94, shade * 1.05));
+      } else {
+        this.tireMesh.setColorAt(idx, _color.setRGB(1, 1, 1));
+      }
     }
+    if (this.tireMesh.instanceColor) {
+      this.tireMesh.instanceColor.needsUpdate = true;
+    }
+  }
+
+  public spawnTireDebris(x: number, z: number, count = 5): void {
+    this.spawnArmorDebris(x, z, count, true);
   }
 
   /**
@@ -953,7 +966,7 @@ export class CombatVfxRenderer {
         // Phase 2: Accelerating magnetized arc straight into the top-right HUD coin pill!
         const u = Math.min(1, (nextAge - popDur) / Math.max(0.05, this.coinMaxAge[c] - popDur));
         const ease = u * u * (2.2 - 1.2 * u);
-        const arcLift = Math.sin(u * Math.PI) * 1.85;
+        const arcLift = Math.sin(u * Math.PI) * 1.05;
         cx = this.coinStartX[c] + (_coinTargetWorld.x - this.coinStartX[c]) * ease;
         cy = this.coinStartY[c] + (_coinTargetWorld.y - this.coinStartY[c]) * ease + arcLift;
         cz = this.coinStartZ[c] + (_coinTargetWorld.z - this.coinStartZ[c]) * ease;

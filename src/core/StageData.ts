@@ -208,9 +208,9 @@ function buildSplitCausewayDefinition(
   bruteCoins: number
 ): SplitCausewayDefinition {
   const d = DIFFICULTY_MULTIPLIER_V6;
-  const siegeColumnSpan = Math.round((352 + (stageIdx - 1) * 9) * 1.30);
-  const baseMarchSpeed = Math.min(6.45, Math.max(5.55, enemyBaseSpeed * 1.92 + stageIdx * 0.09));
-  const marchSpeed = baseMarchSpeed * 1.30;
+  // Balanced Split Causeway pacing: 34m initial runway gives players ~5.5–6.5s to breach Left Queue Node 0 even on Nightmare.
+  const siegeColumnSpan = Math.round(320 + (stageIdx - 1) * 10);
+  const marchSpeed = Math.min(5.45, Math.max(4.45, enemyBaseSpeed * 1.42 + stageIdx * 0.08));
 
   // Earned incremental tactical progression across all 28 Left-Lane Ordnance Nodes
   const rewardPattern: ReadonlyArray<SplitNodeReward> = [
@@ -220,42 +220,42 @@ function buildSplitCausewayDefinition(
     { kind: 'GATE', operator: 'MUL', value: 1.4 },
     { kind: 'GATE', operator: 'ADD', value: 2 },
     { kind: 'WEAPON', weaponTier: 3 },
-    { kind: 'COINS', coins: Math.round(80 * hpScale) },
+    { kind: 'COINS', coins: Math.round(75 * hpScale) },
     { kind: 'GATE', operator: 'ADD', value: 3 },
     { kind: 'GATE', operator: 'MUL', value: 1.4 },
     { kind: 'GATE', operator: 'ADD', value: 3 },
     { kind: 'WEAPON', weaponTier: 4 },
-    { kind: 'COINS', coins: Math.round(135 * hpScale) },
+    { kind: 'COINS', coins: Math.round(125 * hpScale) },
     { kind: 'GATE', operator: 'ADD', value: 3 },
     { kind: 'GATE', operator: 'MUL', value: 1.5 },
     { kind: 'GATE', operator: 'ADD', value: 4 },
     { kind: 'WEAPON', weaponTier: 5 },
-    { kind: 'COINS', coins: Math.round(195 * hpScale) },
+    { kind: 'COINS', coins: Math.round(180 * hpScale) },
     { kind: 'GATE', operator: 'MUL', value: 1.5 },
     { kind: 'GATE', operator: 'ADD', value: 4 },
     { kind: 'GATE', operator: 'MUL', value: 1.5 },
-    { kind: 'COINS', coins: Math.round(260 * hpScale) },
+    { kind: 'COINS', coins: Math.round(240 * hpScale) },
     { kind: 'GATE', operator: 'ADD', value: 5 },
     { kind: 'GATE', operator: 'MUL', value: 1.5 },
     { kind: 'GATE', operator: 'ADD', value: 5 },
-    { kind: 'COINS', coins: Math.round(330 * hpScale) },
+    { kind: 'COINS', coins: Math.round(310 * hpScale) },
     { kind: 'GATE', operator: 'MUL', value: 2 },
     { kind: 'GATE', operator: 'ADD', value: 6 },
     { kind: 'GATE', operator: 'MUL', value: 2 },
   ];
 
-  // Calibrated to v8.2 weapon DPS curve so every node demands sharp left/right straddling & timing!
+  // Calibrated to revised weapon DPS curve so early nodes break crisply and late vaults demand straddling!
   const baseQueueHps = [
     18, 34, 62, 108, 175, 265, 380, 535, 740, 1010, 1360, 1820, 2400, 3150,
     4080, 5250, 6700, 8450, 10600, 13200, 16300, 20000, 24400, 29600, 35800, 43200, 52000, 62500,
   ];
 
-  const powerUpEarnFactor = 1.65;
+  const powerUpEarnFactor = 1.45;
   const leftQueue: SplitBarrelNodeDefinition[] = [];
   for (let i = 0; i < rewardPattern.length; i++) {
-    const stageFactor = i === 0 ? Math.pow(hpScale, 0.62) : Math.pow(hpScale, 0.88);
+    const stageFactor = i === 0 ? Math.pow(hpScale, 0.58) : Math.pow(hpScale, 0.84);
     const barrelHp = Math.max(
-      42,
+      36,
       Math.round(baseQueueHps[i] * d * stageFactor * powerUpEarnFactor)
     );
     leftQueue.push({
@@ -264,46 +264,46 @@ function buildSplitCausewayDefinition(
     });
   }
 
-  // v8.8.0 High-Stakes Right-Lane Mega-Jackpot Vault Queue (+15 / x2.0 / +30 / +50 / Lv4-5 Weapons / Mega Coins)
+  // High-Stakes Right-Lane Mega-Jackpot Vault Queue (+15 / x2.0 / +30 / +50 / Lv4-5 Weapons / Mega Coins)
   const rightJackpotPattern: ReadonlyArray<{ hp: number; reward: SplitNodeReward }> = [
-    { hp: 820, reward: { kind: 'GATE', operator: 'ADD', value: 15 } },
-    { hp: 1950, reward: { kind: 'GATE', operator: 'MUL', value: 2 } },
-    { hp: 3400, reward: { kind: 'WEAPON', weaponTier: 4 } },
-    { hp: 5600, reward: { kind: 'GATE', operator: 'ADD', value: 30 } },
-    { hp: 8500, reward: { kind: 'COINS', coins: Math.round(480 * hpScale) } },
-    { hp: 12200, reward: { kind: 'WEAPON', weaponTier: 5 } },
-    { hp: 16800, reward: { kind: 'GATE', operator: 'ADD', value: 50 } },
-    { hp: 23500, reward: { kind: 'GATE', operator: 'MUL', value: 2.5 } },
-    { hp: 33000, reward: { kind: 'COINS', coins: Math.round(980 * hpScale) } },
-    { hp: 46000, reward: { kind: 'GATE', operator: 'ADD', value: 50 } },
-    { hp: 64000, reward: { kind: 'GATE', operator: 'MUL', value: 3 } },
-    { hp: 88000, reward: { kind: 'COINS', coins: Math.round(1850 * hpScale) } },
+    { hp: 780, reward: { kind: 'GATE', operator: 'ADD', value: 15 } },
+    { hp: 1850, reward: { kind: 'GATE', operator: 'MUL', value: 2 } },
+    { hp: 3200, reward: { kind: 'WEAPON', weaponTier: 4 } },
+    { hp: 5200, reward: { kind: 'GATE', operator: 'ADD', value: 30 } },
+    { hp: 7900, reward: { kind: 'COINS', coins: Math.round(450 * hpScale) } },
+    { hp: 11200, reward: { kind: 'WEAPON', weaponTier: 5 } },
+    { hp: 15400, reward: { kind: 'GATE', operator: 'ADD', value: 50 } },
+    { hp: 21500, reward: { kind: 'GATE', operator: 'MUL', value: 2.5 } },
+    { hp: 30000, reward: { kind: 'COINS', coins: Math.round(920 * hpScale) } },
+    { hp: 41000, reward: { kind: 'GATE', operator: 'ADD', value: 50 } },
+    { hp: 56000, reward: { kind: 'GATE', operator: 'MUL', value: 3 } },
+    { hp: 75000, reward: { kind: 'COINS', coins: Math.round(1650 * hpScale) } },
   ];
   const rightQueue: SplitBarrelNodeDefinition[] = rightJackpotPattern.map((entry) => ({
-    barrelHp: Math.max(450, Math.round(entry.hp * Math.pow(hpScale, 0.85))),
+    barrelHp: Math.max(420, Math.round(entry.hp * Math.pow(hpScale, 0.82))),
     reward: entry.reward,
   }));
 
-  // 32 Escalating Right-Lane Echelons: sparse opening scouts -> rhythmic variance -> long streaming siege columns!
+  // 28 Escalating Right-Lane Echelons (~650-850 troopers): crisp opener at 34m -> steady siege climax
   const rightEchelons: SplitHordeEchelonDefinition[] = [];
-  let cursorZ = 22.0;
-  const totalEchelons = 32;
+  let cursorZ = 34.0;
+  const totalEchelons = 28;
   const rhythmCurve = [0.78, 1.08, 0.86, 1.24] as const;
   for (let e = 0; e < totalEchelons; e++) {
     const progress = e / (totalEchelons - 1);
     const rhythm = rhythmCurve[e % 4];
     let rank: EnemyVisualRank = 1;
-    if (e === 0 || (e >= 3 && e % 4 === 3 && e < 29)) {
+    if (e === 0 || (e >= 3 && e % 4 === 3 && e < 25)) {
       rank = 0; // Fast Horned Volt-Trim Vanguard Raiders
-    } else if (e === 2 || (e >= 6 && e % 4 === 2) || e >= 29) {
-      rank = 2; // Towering 1.65x Horned Ironclad Enforcers (Armored Chargers on Hard/Nightmare)
+    } else if (e === 2 || (e >= 6 && e % 4 === 2) || e >= 25) {
+      rank = 2; // Towering 1.65x Horned Ironclad Enforcers
     }
 
     const baseCols =
       rank === 2
         ? e < 8
           ? 4
-          : 6
+          : 5
         : e === 0
           ? 3
           : e <= 4
@@ -316,24 +316,25 @@ function buildSplitCausewayDefinition(
         ? e < 8
           ? 2
           : 3
-        : Math.max(2, Math.min(7, Math.round((2.4 + progress * 4.2) * rhythm)));
+        : Math.max(2, Math.min(6, Math.round((2.2 + progress * 3.8) * rhythm)));
     const rowSpacingZ =
       rank === 2
         ? 1.48
-        : Number((1.58 - progress * 0.30).toFixed(2));
-    const echelonGrowth = 1 + Math.pow(progress, 1.38) * 2.55;
+        : Number((1.58 - progress * 0.28).toFixed(2));
+    const echelonGrowth = 1 + Math.pow(progress, 1.32) * 2.15;
     const rankHpMul =
-      rank === 2 ? 2.45 : rank === 0 ? (e === 0 ? 0.65 : 0.88) : 1.0;
+      rank === 2 ? 2.25 : rank === 0 ? (e === 0 ? 0.62 : 0.88) : 1.0;
     const hpPerUnit = Math.max(
-      12,
-      Math.round(enemyBaseHp * d * 1.18 * echelonGrowth * rankHpMul)
+      10,
+      Math.round(enemyBaseHp * d * 1.12 * echelonGrowth * rankHpMul)
     );
     const unitSpeed =
-      rank === 2 ? marchSpeed * 0.98 : rank === 0 ? marchSpeed * 1.12 : marchSpeed;
+      rank === 2 ? marchSpeed * 0.98 : rank === 0 ? marchSpeed * 1.10 : marchSpeed;
+    // Balanced coin yield per kill (prevents Stage 2 farming 3x Stages 1 & 3)
     const coinPerKill =
       rank === 2
-        ? Math.round((coinBase + 2) * 3.0)
-        : Math.max(3, coinBase + Math.floor(progress * 4));
+        ? Math.max(5, Math.round((coinBase + 2) * 1.35))
+        : Math.max(2, Math.round(coinBase * 0.65) + Math.floor(progress * 2));
 
     rightEchelons.push({
       startZ: Number(cursorZ.toFixed(1)),
@@ -344,42 +345,42 @@ function buildSplitCausewayDefinition(
       speed: Number(unitSpeed.toFixed(2)),
       coinPerKill,
       rowSpacingZ,
-      shooterRatio: rank === 2 ? 0 : 0.28,
-      chargerRatio: rank === 2 ? 0.62 : 0,
+      shooterRatio: rank === 2 ? 0 : 0.24,
+      chargerRatio: rank === 2 ? 0.54 : 0,
     });
 
     const depthSpan = baseRows * rowSpacingZ;
-    const gapZ = e <= 2 ? 10.2 : 8.8 + (stageIdx - 1) * 0.18;
+    const gapZ = e <= 2 ? 10.6 : 9.2 + (stageIdx - 1) * 0.16;
     cursorZ += depthSpan + gapZ;
   }
 
   const effectiveSiegeSpan = Math.max(siegeColumnSpan, Math.round(cursorZ * 0.92));
 
-  const fastBruteSpeed = Math.min(4.75, Math.max(3.95, bruteSpeed * 1.72)) * 1.30;
+  const fastBruteSpeed = Math.min(4.85, Math.max(3.85, bruteSpeed * 1.52));
   const goliathSpawns: MidBridgeBruteDefinition[] = [
     {
       z: -Math.round(effectiveSiegeSpan * 0.34),
       name: `${bruteName} Alpha`,
       maxHp: Math.round(bruteMaxHp * 0.30),
       speed: Number(fastBruteSpeed.toFixed(2)),
-      clubDamage: Math.max(10, bruteDamage),
+      clubDamage: Math.max(8, bruteDamage),
       coinReward: Math.round(bruteCoins * 0.8),
     },
     {
       z: -Math.round(effectiveSiegeSpan * 0.64),
       name: bruteName,
-      maxHp: Math.round(bruteMaxHp * 0.50),
-      speed: Number(Math.min(6.25, fastBruteSpeed + 0.22).toFixed(2)),
+      maxHp: Math.round(bruteMaxHp * 0.48),
+      speed: Number(Math.min(5.35, fastBruteSpeed + 0.18).toFixed(2)),
       clubDamage: bruteDamage + 1,
       coinReward: bruteCoins,
     },
     {
       z: -Math.round(effectiveSiegeSpan * 0.88),
       name: `${bruteName} Prime`,
-      maxHp: Math.round(bruteMaxHp * 0.72),
-      speed: Number(Math.min(6.45, fastBruteSpeed + 0.40).toFixed(2)),
-      clubDamage: bruteDamage + 3,
-      coinReward: Math.round(bruteCoins * 1.25),
+      maxHp: Math.round(bruteMaxHp * 0.68),
+      speed: Number(Math.min(5.65, fastBruteSpeed + 0.34).toFixed(2)),
+      clubDamage: bruteDamage + 2,
+      coinReward: Math.round(bruteCoins * 1.2),
     },
   ];
 
@@ -396,14 +397,14 @@ function buildSplitCausewayDefinition(
 }
 
 /**
- * Builds a 400%-length (`1,120m..1,368m`) 4-Act Midnight Storm Viaduct Sector
- * with v8.2 Dilemma & Trap Gates, 2-Lane Spiked Barrel Gauntlets, Ranged Shooters & Armored Chargers,
- * while strictly preserving v7.4 `>= 42m` gate-to-wave clearance!
+ * Builds a punchy, commercial-length (`650m–820m`, ~65–90s) 2-Act Viaduct Sector
+ * with an immediate 1.8s opening engagement, Dilemma & Oscillating/Mystery Holo-Gates,
+ * 2-Lane Spiked Barrel Gauntlets, Collectible Wildcard Orbs, and Boss Arena finale.
  */
 function buildMarathonSector(seed: MarathonSectorSeed): StageDefinition {
   const d = DIFFICULTY_MULTIPLIER_V6;
-  const actSpan = Math.max(380, Math.round(seed.baseSpan * 1.36));
-  const trackLength = Math.round(actSpan * BOARD_LENGTH_MULTIPLIER_V6) + 38;
+  const actSpan = Math.min(410, Math.round(360 + (seed.stageNumber - 1) * 6));
+  const trackLength = Math.round(actSpan * 2) + 36;
 
   const supplyDrums: SupplyDrumDefinition[] = [];
   const gatePairs: GatePairDefinition[] = [];
@@ -413,22 +414,19 @@ function buildMarathonSector(seed: MarathonSectorSeed): StageDefinition {
   const offCenterCycle: ReadonlyArray<'LEFT' | 'RIGHT'> = ['LEFT', 'RIGHT'];
   const laneCycle: ReadonlyArray<'LEFT' | 'CENTER' | 'RIGHT'> = ['LEFT', 'RIGHT', 'CENTER', 'LEFT'];
 
-  for (let act = 0; act < 4; act++) {
+  for (let act = 0; act < 2; act++) {
     const actBaseZ = -act * actSpan;
-    const actMul = 1 + act * 0.48;
+    const actMul = 1 + act * 0.45;
     const s = seed.hpScale * d * actMul;
-    const k = seed.gateK * d * (1 + act * 0.36);
+    const k = seed.gateK * d * (1 + act * 0.34);
 
     const earlyWeapon = Math.min(
       5,
-      2 + Math.floor((seed.stageNumber - 1) / 3) + Math.floor(act / 2)
+      2 + Math.floor((seed.stageNumber - 1) / 3) + act
     ) as WeaponTierId;
     const midWeapon = Math.min(5, earlyWeapon + 1) as WeaponTierId;
-    const lateWeapon = Math.min(5, midWeapon + (act >= 1 ? 1 : 0)) as WeaponTierId;
+    const lateWeapon = Math.min(5, midWeapon + 1) as WeaponTierId;
 
-    // 3 V-Trio Rolling Barrel Formations + 3 Two-Lane Spiked Rolling Gauntlets per Act
-    // (15 rolling barrels/Act = 60 rolling barrels total in strictly monotonic -Z order!)
-    // Preserves v7.4 >= 42m gate-to-wave clearance untouched.
     const shieldLeftFirst = (seed.stageNumber + act) % 2 === 0;
     const wave1ShieldLanes: readonly ['LEFT' | 'CENTER' | 'RIGHT', 'LEFT' | 'CENTER' | 'RIGHT'] =
       shieldLeftFirst ? ['LEFT', 'RIGHT'] : ['CENTER', 'LEFT'];
@@ -439,66 +437,63 @@ function buildMarathonSector(seed: MarathonSectorSeed): StageDefinition {
 
     if (act === 0) {
       supplyDrums.push(
-        // Opening V-trio: fresh 1-girl starter can focus one flank (+1) while dodging center Spiked Hazard Drum!
+        // Opening V-trio right behind the 14m opener gate for immediate 3.5s gratification
         ...drumV3(
-          actBaseZ - 18.0,
-          12 * Math.pow(seed.hpScale, 0.65),
-          68 * s,
-          13 * Math.pow(seed.hpScale, 0.65),
-          { type: 'RECRUIT', val: 1 },
-          { type: 'COINS', val: 12, isHazard: true },
-          { type: 'RECRUIT', val: 1 },
-          3.0
+          actBaseZ - 28.0,
+          14 * Math.pow(seed.hpScale, 0.65),
+          64 * s,
+          15 * Math.pow(seed.hpScale, 0.65),
+          { type: 'RECRUIT', val: 2 },
+          { type: 'COINS', val: 14, isHazard: true },
+          { type: 'RECRUIT', val: 2 },
+          2.9
         ),
         ...drumV3(
-          actBaseZ - Math.round(actSpan * 0.115),
-          22 * Math.pow(seed.hpScale, 0.78),
-          170 * s,
+          actBaseZ - Math.round(actSpan * 0.14),
           24 * Math.pow(seed.hpScale, 0.78),
+          145 * s,
+          26 * Math.pow(seed.hpScale, 0.78),
           { type: 'RECRUIT', val: 1 },
-          { type: 'COINS', val: Math.round(52 + seed.stageNumber * 18) },
+          { type: 'COINS', val: Math.round(55 + seed.stageNumber * 18) },
           { type: 'WEAPON', val: earlyWeapon },
-          3.45
+          3.4
         ),
-        // 2-Lane Rolling Gauntlet ahead of Wave 1 (0.310): Spiked Hazard + Recruit!
         ...rollingShieldPair(
           actBaseZ - Math.round(actSpan * 0.268),
           wave1ShieldLanes[0],
           wave1ShieldLanes[1],
-          92 * s,
-          22 * s,
-          { type: 'COINS', val: 15, isHazard: true },
+          88 * s,
+          24 * s,
+          { type: 'COINS', val: 16, isHazard: true },
           { type: 'RECRUIT', val: 2 },
-          3.85
+          3.8
         ),
-        // 2-Lane Rolling Gauntlet ahead of Gate 2 (0.468): Spiked Hazard + Coin Cache!
         ...rollingShieldPair(
-          actBaseZ - Math.round(actSpan * 0.432),
+          actBaseZ - Math.round(actSpan * 0.42),
           gate2ShieldLanes[0],
           gate2ShieldLanes[1],
-          118 * s,
-          78 * s,
+          112 * s,
+          76 * s,
           { type: 'COINS', val: 18, isHazard: true },
-          { type: 'COINS', val: Math.round(64 + seed.stageNumber * 20) },
-          4.05
+          { type: 'COINS', val: Math.round(68 + seed.stageNumber * 20) },
+          4.0
         ),
-        // 2-Lane Rolling Gauntlet ahead of Wave 2 (0.585): Recruit + Spiked Hazard!
         ...rollingShieldPair(
           actBaseZ - Math.round(actSpan * 0.545),
           wave2ShieldLanes[0],
           wave2ShieldLanes[1],
-          90 * s,
-          136 * s,
+          86 * s,
+          128 * s,
           { type: 'RECRUIT', val: 2 },
           { type: 'COINS', val: 20, isHazard: true },
-          4.15
+          4.1
         ),
         ...drumV3(
           actBaseZ - Math.round(actSpan * 0.795),
-          155 * s,
-          130 * s,
-          145 * s,
-          { type: 'COINS', val: Math.round(85 + seed.stageNumber * 28) },
+          140 * s,
+          118 * s,
+          135 * s,
+          { type: 'COINS', val: Math.round(90 + seed.stageNumber * 28) },
           { type: 'RECRUIT', val: 2 },
           { type: 'WEAPON', val: midWeapon },
           3.85
@@ -508,9 +503,9 @@ function buildMarathonSector(seed: MarathonSectorSeed): StageDefinition {
       supplyDrums.push(
         ...drumV3(
           actBaseZ - Math.round(actSpan * 0.065),
-          115 * s,
-          185 * s,
-          120 * s,
+          105 * s,
+          165 * s,
+          112 * s,
           { type: 'WEAPON', val: earlyWeapon },
           { type: 'COINS', val: 24, isHazard: true },
           { type: 'RECRUIT', val: 2 },
@@ -518,152 +513,141 @@ function buildMarathonSector(seed: MarathonSectorSeed): StageDefinition {
         ),
         ...drumV3(
           actBaseZ - Math.round(actSpan * 0.125),
-          118 * s,
-          245 * s,
-          132 * s,
+          112 * s,
+          215 * s,
+          122 * s,
           { type: 'RECRUIT', val: 2 },
-          { type: 'COINS', val: Math.round((52 + seed.stageNumber * 18) * (1 + act * 0.35)) },
+          { type: 'COINS', val: Math.round((64 + seed.stageNumber * 20) * 1.35) },
           { type: 'WEAPON', val: midWeapon },
           3.8
         ),
-        // 2-Lane Rolling Gauntlet ahead of Wave 1 (0.310)
         ...rollingShieldPair(
           actBaseZ - Math.round(actSpan * 0.268),
           wave1ShieldLanes[0],
           wave1ShieldLanes[1],
-          175 * s,
-          142 * s,
+          158 * s,
+          130 * s,
           { type: 'COINS', val: 25, isHazard: true },
           { type: 'RECRUIT', val: 2 },
           4.15
         ),
-        // 2-Lane Double-Hazard / High-Stakes Gauntlet ahead of Gate 2 (0.468)
         ...rollingShieldPair(
-          actBaseZ - Math.round(actSpan * 0.432),
+          actBaseZ - Math.round(actSpan * 0.42),
           gate2ShieldLanes[0],
           gate2ShieldLanes[1],
-          195 * s,
-          act >= 2 ? 215 * s : 165 * s,
+          175 * s,
+          155 * s,
           { type: 'COINS', val: 28, isHazard: true },
-          act >= 2
-            ? { type: 'COINS', val: 28, isHazard: true }
-            : { type: 'RECRUIT', val: 2 },
-          4.35
+          { type: 'RECRUIT', val: 3 },
+          4.3
         ),
-        // 2-Lane Rolling Gauntlet ahead of Wave 2 (0.585)
         ...rollingShieldPair(
           actBaseZ - Math.round(actSpan * 0.545),
           wave2ShieldLanes[0],
           wave2ShieldLanes[1],
-          178 * s,
-          225 * s,
+          160 * s,
+          195 * s,
           { type: 'RECRUIT', val: 2 },
           { type: 'COINS', val: 30, isHazard: true },
-          4.45
+          4.4
         ),
         ...drumV3(
           actBaseZ - Math.round(actSpan * 0.795),
-          165 * s,
-          135 * s,
-          175 * s,
-          { type: 'COINS', val: Math.round((88 + seed.stageNumber * 28) * (1 + act * 0.4)) },
-          { type: 'RECRUIT', val: act >= 3 ? 3 : 2 },
+          155 * s,
+          130 * s,
+          162 * s,
+          { type: 'COINS', val: Math.round((95 + seed.stageNumber * 28) * 1.4) },
+          { type: 'RECRUIT', val: 3 },
           { type: 'WEAPON', val: lateWeapon },
           4.05
         )
       );
     }
 
-    // 3 Dilemma & Trap Holo-Gate Pairs per Act (12 Gate Pairs total, >= 42m away from all waves!)
-    // - Act 0 Gate 1: Full-span red shootable MUL (X0.70) requiring sustained focus-fire to rescue above X1.0!
-    // - Acts 1-3 Gate 1: Locked Red ÷2 Trap vs. Tough Shootable MUL (X0.30)!
-    // - All Acts Gate 2: Locked Red Penalty (-7..-16) vs. Shootable Negative ADD (-4..-8) — neither side is free!
-    // - All Acts Gate 3: Locked Red ÷2 Trap vs. Tough Shootable MUL (X0.40)!
     const startFrac = Math.max(
-      0.40,
-      Number((0.70 - (seed.stageNumber - 1) * 0.015).toFixed(2))
+      0.50,
+      Number((0.75 - (seed.stageNumber - 1) * 0.015).toFixed(2))
     );
-    const lockedPenalty = 7 + Math.floor(seed.stageNumber * 0.6) + act * 2;
-    const shootableStartNeg = -(4 + act + Math.floor((seed.stageNumber - 1) / 3));
+    const lockedPenalty = 6 + Math.floor(seed.stageNumber * 0.5) + act * 2;
+    const shootableStartNeg = -(3 + act + Math.floor((seed.stageNumber - 1) / 3));
     const swapSides = (seed.stageNumber + act) % 2 === 0;
 
+    // Immediate opening choice gate at 14m in Act 0; >=45m clear from all waves in both acts!
     const gate1Pair: GatePairDefinition =
       act === 0
         ? {
-            z: actBaseZ - Math.round(actSpan * 0.195),
-            left: null,
-            right: null,
-            full: shootMulGate(startFrac, 5.5 * k),
+            z: actBaseZ - 14,
+            left: {
+              operator: 'ADD',
+              initialValue: 3 + Math.floor((seed.stageNumber - 1) / 3),
+              damagePerIncrement: 10,
+              isLocked: true,
+            },
+            right: shootMulGate(startFrac, 4.8 * k),
           }
         : {
-            z: actBaseZ - Math.round(actSpan * 0.195),
-            left: swapSides ? lockedDivGate(2) : shootMulGate(0.30, 16.5 * k),
-            right: swapSides ? shootMulGate(0.30, 16.5 * k) : lockedDivGate(2),
+            z: actBaseZ - Math.round(actSpan * 0.165),
+            left: swapSides ? lockedDivGate(2) : { ...shootMulGate(0.35, 14.5 * k), isMystery: seed.stageNumber >= 2 },
+            right: swapSides ? { ...shootMulGate(0.35, 14.5 * k), isMystery: seed.stageNumber >= 2 } : lockedDivGate(2),
           };
 
-    const gate2Cost = (act === 0 ? 13 : 18.5) * k;
+    const gate2Cost = (act === 0 ? 11 : 16) * k;
     gatePairs.push(
       gate1Pair,
       {
-        z: actBaseZ - Math.round(actSpan * 0.468),
+        z: actBaseZ - Math.round(actSpan * 0.455),
         left: swapSides
           ? lockedPenaltyAddGate(lockedPenalty)
-          : addGate(shootableStartNeg, gate2Cost),
+          : { ...addGate(shootableStartNeg, gate2Cost), oscillateAmp: seed.stageNumber >= 3 ? 0.85 : 0, oscillateSpeed: 1.5 },
         right: swapSides
-          ? addGate(shootableStartNeg, gate2Cost)
+          ? { ...addGate(shootableStartNeg, gate2Cost), oscillateAmp: seed.stageNumber >= 3 ? 0.85 : 0, oscillateSpeed: 1.5 }
           : lockedPenaltyAddGate(lockedPenalty),
       },
       {
-        z: actBaseZ - Math.round(actSpan * 0.865),
-        left: swapSides ? shootMulGate(0.50, 15 * k) : lockedDivGate(2),
-        right: swapSides ? lockedDivGate(2) : shootMulGate(0.50, 15 * k),
+        z: actBaseZ - Math.round(actSpan * 0.860),
+        left: swapSides ? shootMulGate(0.55, 13.5 * k) : lockedDivGate(2),
+        right: swapSides ? lockedDivGate(2) : shootMulGate(0.55, 13.5 * k),
       }
     );
 
-    // 2 Three-Lane Modular Hex-Chevron Blast Barricades per Act (8 Walls = 24 Barricades total!)
     const wLaneA =
       act === 0
         ? offCenterCycle[seed.stageNumber % 2]
         : laneCycle[(seed.stageNumber + act) % 4];
     const wLaneB = laneCycle[(seed.stageNumber + act + 1) % 4];
-    const wallHpA = (act === 0 ? 70 : 255) * s;
-    const wallHpB = (act === 0 ? 130 : 355) * s;
+    const wallHpA = (act === 0 ? 68 : 220) * s;
+    const wallHpB = (act === 0 ? 120 : 310) * s;
 
     tireStacks.push(
       ...tireWall3(
         actBaseZ - Math.round(actSpan * 0.390),
-        wLaneA === 'LEFT' ? wallHpA : wallHpA * 1.48,
-        wLaneA === 'CENTER' ? wallHpA : wallHpA * 1.52,
-        wLaneA === 'RIGHT' ? wallHpA : wallHpA * 1.48,
+        wLaneA === 'LEFT' ? wallHpA : wallHpA * 1.45,
+        wLaneA === 'CENTER' ? wallHpA : wallHpA * 1.48,
+        wLaneA === 'RIGHT' ? wallHpA : wallHpA * 1.45,
         wLaneA,
         midWeapon,
         Math.round((95 + seed.stageNumber * 28) * (1 + act * 0.3))
       ),
       ...tireWall3(
         actBaseZ - Math.round(actSpan * 0.665),
-        wLaneB === 'LEFT' ? wallHpB : wallHpB * 1.28,
-        wLaneB === 'CENTER' ? wallHpB : wallHpB * 1.32,
-        wLaneB === 'RIGHT' ? wallHpB : wallHpB * 1.28,
+        wLaneB === 'LEFT' ? wallHpB : wallHpB * 1.26,
+        wLaneB === 'CENTER' ? wallHpB : wallHpB * 1.30,
+        wLaneB === 'RIGHT' ? wallHpB : wallHpB * 1.26,
         wLaneB,
         lateWeapon,
         Math.round((135 + seed.stageNumber * 38) * (1 + act * 0.35))
       )
     );
 
-    // 16 Open-Road Escalating Waves per Sector (sparse opening scouts -> rhythmic ebb & flow -> massive long tidal rivers!):
-    // Strictly >= 42m clear of every GatePair and cleanly bounded ahead of trailing Tire Walls & Mid-Bridge Brutes!
-    // Cycles all 5 formations: WEDGE_BLITZ, SHIELD_PHALANX, PINCER_FLANK, FIRING_SQUAD, HORDE_TIDAL_WAVE!
-    const waveSpeed = Math.min(4.25, seed.enemyBaseSpeed + act * 0.16);
-    const waveActMul = 1 + act * 0.44;
+    const waveSpeed = Math.min(4.15, seed.enemyBaseSpeed + act * 0.16);
+    const waveActMul = 1 + act * 0.42;
     const waveHp = seed.enemyBaseHp * d * waveActMul;
-    const stageExtraUnits = Math.floor((seed.stageNumber - 1) * 1.4);
+    const stageExtraUnits = Math.floor((seed.stageNumber - 1) * 1.6);
     const stageHeavyExtra = Math.floor(seed.stageNumber / 2);
 
     const actBaseCounts: readonly [number, number, number, number][] = [
-      [14, 28, 20, 48],  // Act 0: sparse scouts -> skirmish -> quick dip -> Act 0 surge
-      [32, 64, 44, 88],  // Act 1: brisk vanguard -> deep phalanx -> flank breather -> Act 1 river
-      [52, 96, 68, 118], // Act 2: dual-flank stream -> big phalanx -> agile dip -> Act 2 tidal wave
-      [76, 122, 92, 144], // Act 3: heavy assault -> huge column -> flank push -> colossal Act 3 finale
+      [14, 34, 24, 62],
+      [48, 86, 68, 144],
     ];
     const [b1, b2, b3, b4] = actBaseCounts[act];
     const w1Count = Math.min(144, b1 + Math.floor(stageExtraUnits * 0.6));
@@ -675,66 +659,66 @@ function buildMarathonSector(seed: MarathonSectorSeed): StageDefinition {
       {
         z: actBaseZ - Math.round(actSpan * 0.310),
         lane: 'CENTER',
-        formation: act === 2 ? 'PINCER_FLANK' : 'WEDGE_BLITZ',
+        formation: act === 1 ? 'PINCER_FLANK' : 'WEDGE_BLITZ',
         count: w1Count,
-        hpPerEnemy: Math.max(11, Math.round(waveHp * (act === 0 ? 0.54 : act === 1 ? 0.82 : act === 2 ? 0.88 : 0.96))),
-        heavyCount: Math.min(Math.floor(w1Count * 0.24), (act === 0 ? 3 : 7) + stageHeavyExtra + act * 3),
+        hpPerEnemy: Math.max(10, Math.round(waveHp * (act === 0 ? 0.54 : 0.86))),
+        heavyCount: Math.min(Math.floor(w1Count * 0.24), (act === 0 ? 3 : 8) + stageHeavyExtra),
         vanguardRatio: 0.44,
         speed: Number((waveSpeed + 0.14).toFixed(2)),
         coinPerKill: seed.coinBase + act,
-        shooterCount: Math.min(Math.floor(w1Count * 0.35), 4 + act * 4),
+        shooterCount: Math.min(Math.floor(w1Count * 0.34), 4 + act * 5),
         chargerCount: 2 + act,
-        maxDepthMeters: 26,
+        maxDepthMeters: 24,
       },
       {
-        z: actBaseZ - Math.round(actSpan * 0.582),
+        z: actBaseZ - Math.round(actSpan * 0.585),
         lane: 'CENTER',
         formation: 'SHIELD_PHALANX',
         count: w2Count,
-        hpPerEnemy: Math.max(15, Math.round(waveHp * (act === 0 ? 0.72 : act === 1 ? 0.92 : act === 2 ? 0.98 : 1.05))),
+        hpPerEnemy: Math.max(14, Math.round(waveHp * (act === 0 ? 0.72 : 0.96))),
         heavyCount: Math.min(Math.floor(w2Count * 0.28), 6 + stageHeavyExtra + act * 4),
         vanguardRatio: 0.32,
         speed: Number((waveSpeed + 0.08).toFixed(2)),
         coinPerKill: seed.coinBase + act + 1,
-        shooterCount: Math.min(Math.floor(w2Count * 0.35), 8 + act * 4),
+        shooterCount: Math.min(Math.floor(w2Count * 0.34), 8 + act * 5),
         chargerCount: 3 + act,
-        maxDepthMeters: act === 1 ? 20 : 26,
+        maxDepthMeters: 24,
       },
       {
-        z: actBaseZ - Math.round(actSpan * 0.745),
+        z: actBaseZ - Math.round(actSpan * 0.735),
         lane: 'CENTER',
         formation: act === 0 ? 'PINCER_FLANK' : 'FIRING_SQUAD',
         count: w3Count,
-        hpPerEnemy: Math.max(18, Math.round(waveHp * (act === 0 ? 0.84 : act === 1 ? 1.00 : act === 2 ? 1.04 : 1.10))),
+        hpPerEnemy: Math.max(17, Math.round(waveHp * (act === 0 ? 0.82 : 1.04))),
         heavyCount: Math.min(Math.floor(w3Count * 0.26), 6 + stageHeavyExtra + act * 4),
         vanguardRatio: 0.34,
-        speed: Number((waveSpeed + 0.20).toFixed(2)),
+        speed: Number((waveSpeed + 0.18).toFixed(2)),
         coinPerKill: seed.coinBase + act + 2,
         shooterCount: Math.min(Math.floor(w3Count * 0.38), (act === 0 ? 6 : 14) + act * 4),
         chargerCount: 3 + act,
-        maxDepthMeters: 32,
+        maxDepthMeters: 28,
       },
       {
-        z: actBaseZ - Math.round(actSpan * 0.978),
+        z: actBaseZ - Math.round(actSpan * 0.985),
         lane: 'CENTER',
         formation: 'HORDE_TIDAL_WAVE',
         count: w4Count,
-        hpPerEnemy: Math.max(21, Math.round(waveHp * (act === 0 ? 0.96 : act === 1 ? 1.12 : act === 2 ? 1.16 : 1.22))),
+        hpPerEnemy: Math.max(20, Math.round(waveHp * (act === 0 ? 0.94 : 1.14))),
         heavyCount: Math.min(Math.floor(w4Count * 0.26), 10 + stageHeavyExtra + act * 4),
         vanguardRatio: 0.30,
-        speed: Number((waveSpeed + 0.24).toFixed(2)),
+        speed: Number((waveSpeed + 0.22).toFixed(2)),
         coinPerKill: seed.coinBase + act + 3,
         shooterCount: Math.min(Math.floor(w4Count * 0.35), 12 + act * 4),
         chargerCount: 4 + act,
-        maxDepthMeters: act >= 2 ? 38 : 30,
+        maxDepthMeters: 34,
       }
     );
   }
 
   const primaryBrute: MidBridgeBruteDefinition = {
-    z: -Math.round(actSpan * 1.625),
+    z: -Math.round(actSpan * 1.12),
     name: seed.bruteName,
-    maxHp: seed.bruteMaxHp,
+    maxHp: Math.round(seed.bruteMaxHp * 0.85),
     speed: seed.bruteSpeed,
     clubDamage: seed.bruteDamage,
     coinReward: seed.bruteCoins,
@@ -744,19 +728,29 @@ function buildMarathonSector(seed: MarathonSectorSeed): StageDefinition {
     {
       z: -Math.round(actSpan * 0.625),
       name: `${seed.bruteName} Vanguard`,
-      maxHp: Math.round(seed.bruteMaxHp * 0.43),
+      maxHp: Math.round(seed.bruteMaxHp * 0.45),
       speed: Math.max(2.35, seed.bruteSpeed - 0.05),
       clubDamage: Math.max(8, seed.bruteDamage - 1),
       coinReward: Math.round(seed.bruteCoins * 0.75),
     },
     primaryBrute,
     {
-      z: -Math.round(actSpan * 3.625),
+      z: -Math.round(actSpan * 1.625),
       name: `${seed.bruteName} Warden`,
-      maxHp: Math.round(seed.bruteMaxHp * 1.30),
-      speed: Math.min(3.25, seed.bruteSpeed + 0.18),
+      maxHp: Math.round(seed.bruteMaxHp * 1.10),
+      speed: Math.min(3.15, seed.bruteSpeed + 0.14),
       clubDamage: seed.bruteDamage + 2,
-      coinReward: Math.round(seed.bruteCoins * 1.3),
+      coinReward: Math.round(seed.bruteCoins * 1.25),
+    },
+  ];
+
+  const wildcardOrbs = [
+    { z: -Math.round(actSpan * 0.34), lane: 'LEFT' as const, modifier: 'SHIELD_AEGIS' as const },
+    { z: -Math.round(actSpan * 0.92), lane: 'RIGHT' as const, modifier: 'SPREAD_FAN' as const },
+    {
+      z: -Math.round(actSpan * 1.50),
+      lane: seed.stageNumber % 2 === 0 ? ('LEFT' as const) : ('RIGHT' as const),
+      modifier: seed.stageNumber % 2 === 0 ? ('AIR_STRIKE' as const) : ('BLAST_BOLTS' as const),
     },
   ];
 
@@ -785,6 +779,7 @@ function buildMarathonSector(seed: MarathonSectorSeed): StageDefinition {
     gatePairs,
     tireStacks,
     enemyWaves,
+    wildcardOrbs,
     midBrute: primaryBrute,
     midBrutes,
     splitCauseway,
@@ -810,7 +805,7 @@ export function applyDifficultyToStage(
   const prof = getDifficultyProfile(difficulty);
   const isNormal = prof.id === 'NORMAL';
   const isStandardMarathon =
-    isNormal && stage.boardLayout === 'STANDARD_BRIDGE' && stage.enemyWaves.length >= 16;
+    isNormal && stage.boardLayout === 'STANDARD_BRIDGE' && stage.enemyWaves.length >= 8;
 
   const scaleGate = (g: GateDefinition | null | undefined): GateDefinition | null | undefined => {
     if (!g) return g;
@@ -837,6 +832,7 @@ export function applyDifficultyToStage(
     }
     if (g.operator === 'MUL') {
       return {
+        ...g,
         operator: 'MUL',
         initialValue: Math.max(0.55, g.initialValue),
         damagePerIncrement: Math.max(5, Math.round(g.damagePerIncrement * prof.gateCostMult * 0.78)),
@@ -844,6 +840,7 @@ export function applyDifficultyToStage(
       };
     }
     return {
+      ...g,
       operator: 'ADD',
       initialValue: g.initialValue < 0 ? Math.max(-3 - actIdx, g.initialValue) : g.initialValue,
       damagePerIncrement: Math.max(5, Math.round(g.damagePerIncrement * prof.gateCostMult * 0.80)),
@@ -917,15 +914,31 @@ export function applyDifficultyToStage(
 
     const lateWallWeapon: WeaponTierId = sNum >= 3 ? 5 : 4;
     const normalGates: GatePairDefinition[] = [
-      // Beat 1 (~00:00-00:05): Unobstructed opening full-span -8 surge gate (zero decay -> rockets to +12..+22!)
+      // Beat 1 (~00:01.8): Immediate binary choice (+3 locked vs shootable -2/+X) — teaches shooting red gates immediately!
       {
-        z: zAt(38),
+        z: zAt(14),
+        left: {
+          operator: 'ADD',
+          initialValue: 3,
+          damagePerIncrement: 10,
+          isLocked: true,
+        },
+        right: {
+          operator: 'ADD',
+          initialValue: -2,
+          damagePerIncrement: Math.max(1.2, Number((1.4 * gateScale).toFixed(2))),
+          isLocked: false,
+        },
+      },
+      // Beat 1c (~00:06): Full-span -6 surge gate ahead of opening horde
+      {
+        z: zAt(46),
         left: null,
         right: null,
         full: {
           operator: 'ADD',
-          initialValue: -8,
-          damagePerIncrement: Math.max(1.2, Number((1.25 * gateScale).toFixed(2))),
+          initialValue: -6,
+          damagePerIncrement: Math.max(1.2, Number((1.35 * gateScale).toFixed(2))),
           isLocked: false,
         },
       },
@@ -951,16 +964,21 @@ export function applyDifficultyToStage(
           isLocked: false,
         },
       },
-      // Beat 7 (~00:48): Full-span dramatic red X0.10 rescue multiplier gate waiting right behind Twin Brutes!
+      // Beat 7 (~00:48): Split Risk/Reward Rescue Gate behind Twin Brutes (+6 safe vs shootable X0.65)
       {
         z: zAt(302),
-        left: null,
-        right: null,
-        full: {
+        left: {
+          operator: 'ADD',
+          initialValue: 6,
+          damagePerIncrement: 10,
+          isLocked: true,
+        },
+        right: {
           operator: 'MUL',
-          initialValue: 0.1,
-          damagePerIncrement: Math.max(16.0, Number((20.0 * gateScale).toFixed(2))),
+          initialValue: 0.65,
+          damagePerIncrement: Math.max(10.0, Number((11.5 * gateScale).toFixed(2))),
           isLocked: false,
+          isMystery: sNum >= 2,
         },
       },
       // Beat 9 (~01:02): Risk/Reward Blue vs Shootable Multiplier Split Gate
@@ -974,8 +992,8 @@ export function applyDifficultyToStage(
         },
         right: {
           operator: 'MUL',
-          initialValue: 0.55,
-          damagePerIncrement: Math.max(14.0, Number((18.0 * gateScale).toFixed(2))),
+          initialValue: 0.60,
+          damagePerIncrement: Math.max(12.0, Number((14.5 * gateScale).toFixed(2))),
           isLocked: false,
         },
       },
@@ -993,6 +1011,8 @@ export function applyDifficultyToStage(
           initialValue: -14,
           damagePerIncrement: Math.max(7.5, Number((9.0 * gateScale).toFixed(2))),
           isLocked: false,
+          oscillateAmp: sNum >= 3 ? 0.65 : 0,
+          oscillateSpeed: 1.4,
         },
         right: {
           operator: 'ADD',
@@ -1027,6 +1047,16 @@ export function applyDifficultyToStage(
     ];
 
     const normalDrums: SupplyDrumDefinition[] = [
+      // Beat 1b: Fragile +2 recruit pod right after Beat 1 for immediate 3s burst
+      {
+        z: zAt(28),
+        lane: 'CENTER',
+        hp: Math.max(10, Math.round(12 * stageMul)),
+        rewardType: 'RECRUIT',
+        rewardValue: 2,
+        rollSpeed: 2.2,
+        isHazard: false,
+      },
       // Beat 2: Soft center recruit barrel right behind opening scout horde
       {
         z: zAt(76),
@@ -1096,9 +1126,9 @@ export function applyDifficultyToStage(
 
     const climaxCount = Math.min(224, 218 + Math.min(6, sNum - 1));
     const normalWaves: EnemyWaveDefinition[] = [
-      // Wave 1: Crisp opening scout pack right after the -8 surge gate
+      // Wave 1: Crisp opening scout pack right after the -6 surge gate
       {
-        z: zAt(62),
+        z: zAt(66),
         lane: 'CENTER',
         formation: 'WEDGE_BLITZ',
         count: 18,
@@ -1147,7 +1177,7 @@ export function applyDifficultyToStage(
         explosiveBarrels: 1,
         goldenRunners: 1,
       },
-      // Wave 4: Colossal post-X0.10 tidal horde with 3 rolling barrels plowing straight through!
+      // Wave 4: Post-Twin-Brute tidal horde with 3 rolling barrels plowing straight through!
       {
         z: zAt(336),
         lane: 'CENTER',
@@ -1200,6 +1230,13 @@ export function applyDifficultyToStage(
       },
     ];
 
+    const normalOrbs = [
+      { z: zAt(118), lane: 'LEFT' as const, modifier: 'SHIELD_AEGIS' as const },
+      { z: zAt(242), lane: 'RIGHT' as const, modifier: 'SPREAD_FAN' as const },
+      { z: zAt(374), lane: 'LEFT' as const, modifier: 'AIR_STRIKE' as const },
+      { z: zAt(476), lane: 'RIGHT' as const, modifier: 'COIN_FRENZY' as const },
+    ];
+
     return {
       ...stage,
       trackLength: trackLen,
@@ -1207,6 +1244,7 @@ export function applyDifficultyToStage(
       gatePairs: normalGates,
       tireStacks: normalTires,
       enemyWaves: normalWaves,
+      wildcardOrbs: normalOrbs,
       midBrute: twinBrutes[0],
       midBrutes: twinBrutes,
       boss: {
@@ -1258,14 +1296,14 @@ export function applyDifficultyToStage(
     const sc = stage.splitCauseway;
     const totalEch = Math.max(1, sc.rightEchelons.length);
     const swarmRhythm = [0.76, 1.12, 0.84, 1.28] as const;
-    let reflowCursorZ = isNormal ? 34.0 : (sc.rightEchelons[0]?.startZ ?? 22.0);
+    let reflowCursorZ = isNormal ? 34.0 : (sc.rightEchelons[0]?.startZ ?? 34.0);
 
     const scaledEchelons: SplitHordeEchelonDefinition[] = sc.rightEchelons.map((ech, idx) => {
       if (!prof.enableWaveHeavies) {
         const progress = totalEch > 1 ? idx / (totalEch - 1) : 1;
         const rhythm = swarmRhythm[idx % 4];
         const wasHeavy = ech.rank === 2;
-        const normalizedHp = wasHeavy ? ech.hpPerUnit / 2.45 : ech.hpPerUnit;
+        const normalizedHp = wasHeavy ? ech.hpPerUnit / 2.25 : ech.hpPerUnit;
         const nextCols =
           idx <= 1
             ? 3
@@ -1278,11 +1316,11 @@ export function applyDifficultyToStage(
                   : 7 + (idx % 2);
         const nextRows = Math.max(
           2,
-          Math.min(11, Math.round((2.6 + progress * 6.8) * rhythm))
+          Math.min(10, Math.round((2.4 + progress * 6.2) * rhythm))
         );
-        const rowSpacingZ = Number((1.62 - progress * 0.34).toFixed(2));
+        const rowSpacingZ = Number((1.62 - progress * 0.32).toFixed(2));
         const startZ = Number(reflowCursorZ.toFixed(1));
-        const gapZ = idx <= 3 ? 10.6 : idx <= 12 ? 9.4 : 8.4;
+        const gapZ = idx <= 3 ? 10.6 : idx <= 12 ? 9.4 : 8.6;
         reflowCursorZ += nextRows * rowSpacingZ + gapZ;
 
         return {
@@ -1293,9 +1331,9 @@ export function applyDifficultyToStage(
           rows: nextRows,
           rowSpacingZ,
           hpPerUnit: Math.max(6, Math.round(normalizedHp * prof.enemyHpMult)),
-          speed: Number((ech.speed * (isNormal ? 0.64 : prof.enemySpeedMult)).toFixed(2)),
+          speed: Number((ech.speed * (isNormal ? 0.72 : prof.enemySpeedMult)).toFixed(2)),
           coinPerKill: wasHeavy
-            ? Math.max(3, Math.round(ech.coinPerKill / 2.4))
+            ? Math.max(3, Math.round(ech.coinPerKill * 0.75))
             : ech.coinPerKill,
           shooterRatio: 0,
           chargerRatio: 0,
@@ -1310,16 +1348,16 @@ export function applyDifficultyToStage(
             ? 0
             : Number(
                 Math.min(
-                  0.42,
-                  (ech.shooterRatio ?? 0.28) * Math.sqrt(prof.threatCadenceMult)
+                  0.40,
+                  (ech.shooterRatio ?? 0.24) * Math.sqrt(prof.threatCadenceMult)
                 ).toFixed(2)
               ),
         chargerRatio:
           prof.enableWaveChargers && ech.rank === 2
             ? Number(
                 Math.min(
-                  0.85,
-                  (ech.chargerRatio ?? 0.62) * Math.sqrt(prof.threatCadenceMult)
+                  0.80,
+                  (ech.chargerRatio ?? 0.54) * Math.sqrt(prof.threatCadenceMult)
                 ).toFixed(2)
               )
             : 0,
@@ -1333,8 +1371,8 @@ export function applyDifficultyToStage(
     const stageMul = Math.max(1, 1 + (stage.stageNumber - 1) * 0.08);
 
     const normalSplitSpeed = Math.min(
-      5.15,
-      Number((sc.marchSpeed * 0.64 + (stage.stageNumber - 1) * 0.08).toFixed(2))
+      4.95,
+      Number((sc.marchSpeed * 0.72 + (stage.stageNumber - 1) * 0.08).toFixed(2))
     );
     scaledSplitCauseway = {
       ...sc,
@@ -1498,13 +1536,13 @@ export const CAMPAIGN_STAGES: ReadonlyArray<StageDefinition> = [
       primaryHex: 0x243448,
       accentHex: 0xe62454,
       trimHex: 0x28f8dc,
-      maxHp: 18000,
+      maxHp: 16000,
       segments: 6,
-      advanceSpeed: 1.56,
+      advanceSpeed: 1.50,
       salvoLanes: 2,
-      salvoInterval: 1.22,
+      salvoInterval: 1.24,
       salvoDamage: 10,
-      rewardCoins: 360,
+      rewardCoins: 420,
     },
   }),
   buildMarathonSector({
@@ -1512,16 +1550,16 @@ export const CAMPAIGN_STAGES: ReadonlyArray<StageDefinition> = [
     title: 'Stormwall Split Causeway',
     boardLayout: 'SPLIT_CAUSEWAY',
     baseSpan: 288,
-    hpScale: 1.24,
-    gateK: 1.18,
+    hpScale: 1.22,
+    gateK: 1.16,
     negGateBase: -26,
     posGateBase: 2,
-    enemyBaseHp: 19.0,
-    enemyBaseSpeed: 3.14,
+    enemyBaseHp: 18.5,
+    enemyBaseSpeed: 3.12,
     coinBase: 4,
     bruteName: 'Breacher Goliath',
-    bruteMaxHp: 14500,
-    bruteSpeed: 2.56,
+    bruteMaxHp: 13800,
+    bruteSpeed: 2.54,
     bruteDamage: 11,
     bruteCoins: 360,
     boss: {
@@ -1530,13 +1568,13 @@ export const CAMPAIGN_STAGES: ReadonlyArray<StageDefinition> = [
       primaryHex: 0x1e2d3e,
       accentHex: 0xff3b5c,
       trimHex: 0x28f8dc,
-      maxHp: 24000,
+      maxHp: 19500,
       segments: 6,
-      advanceSpeed: 1.62,
+      advanceSpeed: 1.55,
       salvoLanes: 2,
-      salvoInterval: 1.18,
+      salvoInterval: 1.20,
       salvoDamage: 11,
-      rewardCoins: 460,
+      rewardCoins: 540,
     },
   }),
   buildMarathonSector({
@@ -1544,16 +1582,16 @@ export const CAMPAIGN_STAGES: ReadonlyArray<StageDefinition> = [
     title: 'Obsidian Truss Marathon',
     boardLayout: 'STANDARD_BRIDGE',
     baseSpan: 296,
-    hpScale: 1.52,
-    gateK: 1.40,
+    hpScale: 1.46,
+    gateK: 1.35,
     negGateBase: -28,
     posGateBase: 3,
-    enemyBaseHp: 24.0,
-    enemyBaseSpeed: 3.22,
-    coinBase: 5,
+    enemyBaseHp: 22.5,
+    enemyBaseSpeed: 3.18,
+    coinBase: 4,
     bruteName: 'Crimson Goliath',
-    bruteMaxHp: 18500,
-    bruteSpeed: 2.64,
+    bruteMaxHp: 17000,
+    bruteSpeed: 2.60,
     bruteDamage: 12,
     bruteCoins: 440,
     boss: {
@@ -1562,13 +1600,13 @@ export const CAMPAIGN_STAGES: ReadonlyArray<StageDefinition> = [
       primaryHex: 0x5c1428,
       accentHex: 0x1c2736,
       trimHex: 0xffb830,
-      maxHp: 30500,
+      maxHp: 23000,
       segments: 7,
-      advanceSpeed: 1.67,
+      advanceSpeed: 1.60,
       salvoLanes: 2,
-      salvoInterval: 1.14,
+      salvoInterval: 1.16,
       salvoDamage: 12,
-      rewardCoins: 580,
+      rewardCoins: 680,
     },
   }),
   buildMarathonSector({
@@ -1576,16 +1614,16 @@ export const CAMPAIGN_STAGES: ReadonlyArray<StageDefinition> = [
     title: 'Thunderhead Divide',
     boardLayout: 'SPLIT_CAUSEWAY',
     baseSpan: 304,
-    hpScale: 1.84,
-    gateK: 1.64,
+    hpScale: 1.72,
+    gateK: 1.56,
     negGateBase: -30,
     posGateBase: 3,
-    enemyBaseHp: 29.5,
-    enemyBaseSpeed: 3.30,
-    coinBase: 6,
+    enemyBaseHp: 27.0,
+    enemyBaseSpeed: 3.26,
+    coinBase: 5,
     bruteName: 'Ironclad Goliath',
-    bruteMaxHp: 23000,
-    bruteSpeed: 2.72,
+    bruteMaxHp: 20500,
+    bruteSpeed: 2.68,
     bruteDamage: 13,
     bruteCoins: 540,
     boss: {
@@ -1594,13 +1632,13 @@ export const CAMPAIGN_STAGES: ReadonlyArray<StageDefinition> = [
       primaryHex: 0x1e2838,
       accentHex: 0xff2e58,
       trimHex: 0xffc938,
-      maxHp: 37500,
+      maxHp: 26500,
       segments: 7,
-      advanceSpeed: 1.72,
+      advanceSpeed: 1.64,
       salvoLanes: 2,
-      salvoInterval: 1.10,
+      salvoInterval: 1.12,
       salvoDamage: 13,
-      rewardCoins: 720,
+      rewardCoins: 840,
     },
   }),
   buildMarathonSector({
@@ -1608,16 +1646,16 @@ export const CAMPAIGN_STAGES: ReadonlyArray<StageDefinition> = [
     title: 'Tempest Cable Viaduct',
     boardLayout: 'STANDARD_BRIDGE',
     baseSpan: 312,
-    hpScale: 2.20,
-    gateK: 1.92,
+    hpScale: 2.02,
+    gateK: 1.80,
     negGateBase: -32,
     posGateBase: 3,
-    enemyBaseHp: 36.0,
-    enemyBaseSpeed: 3.39,
-    coinBase: 7,
+    enemyBaseHp: 32.0,
+    enemyBaseSpeed: 3.34,
+    coinBase: 6,
     bruteName: 'Tempest Goliath',
-    bruteMaxHp: 28000,
-    bruteSpeed: 2.80,
+    bruteMaxHp: 24500,
+    bruteSpeed: 2.74,
     bruteDamage: 14,
     bruteCoins: 660,
     boss: {
@@ -1626,13 +1664,13 @@ export const CAMPAIGN_STAGES: ReadonlyArray<StageDefinition> = [
       primaryHex: 0x1a2c42,
       accentHex: 0x28f8dc,
       trimHex: 0xff3b5c,
-      maxHp: 46000,
+      maxHp: 30500,
       segments: 8,
-      advanceSpeed: 1.78,
+      advanceSpeed: 1.68,
       salvoLanes: 2,
-      salvoInterval: 1.06,
+      salvoInterval: 1.08,
       salvoDamage: 14,
-      rewardCoins: 900,
+      rewardCoins: 1020,
     },
   }),
   buildMarathonSector({
@@ -1640,16 +1678,16 @@ export const CAMPAIGN_STAGES: ReadonlyArray<StageDefinition> = [
     title: 'Twin-Bulkhead Overwatch',
     boardLayout: 'SPLIT_CAUSEWAY',
     baseSpan: 318,
-    hpScale: 2.60,
-    gateK: 2.22,
+    hpScale: 2.34,
+    gateK: 2.06,
     negGateBase: -34,
     posGateBase: 3,
-    enemyBaseHp: 43.5,
-    enemyBaseSpeed: 3.48,
-    coinBase: 8,
+    enemyBaseHp: 38.0,
+    enemyBaseSpeed: 3.42,
+    coinBase: 6,
     bruteName: 'Overwatch Goliath',
-    bruteMaxHp: 33500,
-    bruteSpeed: 2.88,
+    bruteMaxHp: 29000,
+    bruteSpeed: 2.80,
     bruteDamage: 14,
     bruteCoins: 800,
     boss: {
@@ -1658,13 +1696,13 @@ export const CAMPAIGN_STAGES: ReadonlyArray<StageDefinition> = [
       primaryHex: 0x223246,
       accentHex: 0xe62454,
       trimHex: 0x38f6ff,
-      maxHp: 54500,
+      maxHp: 34500,
       segments: 8,
-      advanceSpeed: 1.83,
+      advanceSpeed: 1.72,
       salvoLanes: 2,
-      salvoInterval: 1.02,
+      salvoInterval: 1.04,
       salvoDamage: 14,
-      rewardCoins: 1120,
+      rewardCoins: 1240,
     },
   }),
   buildMarathonSector({
@@ -1672,16 +1710,16 @@ export const CAMPAIGN_STAGES: ReadonlyArray<StageDefinition> = [
     title: 'Abyssal Strait Span',
     boardLayout: 'STANDARD_BRIDGE',
     baseSpan: 324,
-    hpScale: 3.05,
-    gateK: 2.55,
+    hpScale: 2.70,
+    gateK: 2.35,
     negGateBase: -36,
     posGateBase: 4,
-    enemyBaseHp: 52.0,
-    enemyBaseSpeed: 3.57,
-    coinBase: 10,
+    enemyBaseHp: 44.5,
+    enemyBaseSpeed: 3.50,
+    coinBase: 7,
     bruteName: 'Abyssal Goliath',
-    bruteMaxHp: 39500,
-    bruteSpeed: 2.96,
+    bruteMaxHp: 34000,
+    bruteSpeed: 2.86,
     bruteDamage: 15,
     bruteCoins: 960,
     boss: {
@@ -1690,13 +1728,13 @@ export const CAMPAIGN_STAGES: ReadonlyArray<StageDefinition> = [
       primaryHex: 0x162030,
       accentHex: 0xff2854,
       trimHex: 0x28f8dc,
-      maxHp: 63500,
+      maxHp: 38500,
       segments: 9,
-      advanceSpeed: 1.88,
+      advanceSpeed: 1.76,
       salvoLanes: 2,
-      salvoInterval: 0.98,
+      salvoInterval: 1.00,
       salvoDamage: 15,
-      rewardCoins: 1380,
+      rewardCoins: 1480,
     },
   }),
   buildMarathonSector({
@@ -1704,16 +1742,16 @@ export const CAMPAIGN_STAGES: ReadonlyArray<StageDefinition> = [
     title: 'Vortex Partition Causeway',
     boardLayout: 'SPLIT_CAUSEWAY',
     baseSpan: 330,
-    hpScale: 3.55,
-    gateK: 2.92,
+    hpScale: 3.10,
+    gateK: 2.66,
     negGateBase: -38,
     posGateBase: 4,
-    enemyBaseHp: 61.5,
-    enemyBaseSpeed: 3.66,
-    coinBase: 12,
+    enemyBaseHp: 52.0,
+    enemyBaseSpeed: 3.58,
+    coinBase: 8,
     bruteName: 'Vortex Goliath',
-    bruteMaxHp: 46500,
-    bruteSpeed: 3.04,
+    bruteMaxHp: 39500,
+    bruteSpeed: 2.94,
     bruteDamage: 16,
     bruteCoins: 1140,
     boss: {
@@ -1722,13 +1760,13 @@ export const CAMPAIGN_STAGES: ReadonlyArray<StageDefinition> = [
       primaryHex: 0x181c28,
       accentHex: 0xe62048,
       trimHex: 0xffb830,
-      maxHp: 72500,
+      maxHp: 42500,
       segments: 9,
-      advanceSpeed: 1.94,
+      advanceSpeed: 1.80,
       salvoLanes: 2,
-      salvoInterval: 0.95,
+      salvoInterval: 0.96,
       salvoDamage: 16,
-      rewardCoins: 1700,
+      rewardCoins: 1800,
     },
   }),
   buildMarathonSector({
@@ -1736,16 +1774,16 @@ export const CAMPAIGN_STAGES: ReadonlyArray<StageDefinition> = [
     title: 'Plasma Horizon Viaduct',
     boardLayout: 'STANDARD_BRIDGE',
     baseSpan: 336,
-    hpScale: 4.12,
-    gateK: 3.34,
+    hpScale: 3.54,
+    gateK: 3.00,
     negGateBase: -40,
     posGateBase: 4,
-    enemyBaseHp: 72.0,
-    enemyBaseSpeed: 3.74,
-    coinBase: 14,
+    enemyBaseHp: 60.0,
+    enemyBaseSpeed: 3.66,
+    coinBase: 9,
     bruteName: 'Horizon Goliath',
-    bruteMaxHp: 54000,
-    bruteSpeed: 3.12,
+    bruteMaxHp: 45500,
+    bruteSpeed: 3.02,
     bruteDamage: 17,
     bruteCoins: 1360,
     boss: {
@@ -1754,13 +1792,13 @@ export const CAMPAIGN_STAGES: ReadonlyArray<StageDefinition> = [
       primaryHex: 0x1e2c42,
       accentHex: 0x28f8dc,
       trimHex: 0xffc845,
-      maxHp: 82000,
+      maxHp: 46500,
       segments: 10,
-      advanceSpeed: 2.00,
+      advanceSpeed: 1.84,
       salvoLanes: 2,
-      salvoInterval: 0.91,
+      salvoInterval: 0.93,
       salvoDamage: 17,
-      rewardCoins: 2050,
+      rewardCoins: 2200,
     },
   }),
   buildMarathonSector({
@@ -1768,16 +1806,16 @@ export const CAMPAIGN_STAGES: ReadonlyArray<StageDefinition> = [
     title: 'Omega Stormwall Citadel',
     boardLayout: 'SPLIT_CAUSEWAY',
     baseSpan: 342,
-    hpScale: 4.78,
-    gateK: 3.80,
+    hpScale: 4.02,
+    gateK: 3.38,
     negGateBase: -42,
     posGateBase: 4,
-    enemyBaseHp: 84.0,
-    enemyBaseSpeed: 3.84,
-    coinBase: 17,
+    enemyBaseHp: 69.0,
+    enemyBaseSpeed: 3.74,
+    coinBase: 10,
     bruteName: 'Omega Goliath',
-    bruteMaxHp: 62000,
-    bruteSpeed: 3.20,
+    bruteMaxHp: 52000,
+    bruteSpeed: 3.10,
     bruteDamage: 18,
     bruteCoins: 1650,
     boss: {
@@ -1786,13 +1824,13 @@ export const CAMPAIGN_STAGES: ReadonlyArray<StageDefinition> = [
       primaryHex: 0x2c1c38,
       accentHex: 0xff2858,
       trimHex: 0x28f8dc,
-      maxHp: 92000,
+      maxHp: 50000,
       segments: 10,
-      advanceSpeed: 2.06,
+      advanceSpeed: 1.88,
       salvoLanes: 2,
-      salvoInterval: 0.88,
+      salvoInterval: 0.90,
       salvoDamage: 18,
-      rewardCoins: 2600,
+      rewardCoins: 2800,
     },
   }),
 ];
@@ -1836,7 +1874,7 @@ const SPLIT_CAUSEWAY_TITLES: ReadonlyArray<string> = [
  */
 export function generateSplitCausewayStage(stageNumber: number): StageDefinition {
   const sNum = Math.max(1, Math.floor(stageNumber));
-  const scale = Math.pow(1.22, sNum - 1);
+  const scale = Math.pow(1.20, sNum - 1);
   const archetype = ENDLESS_CHASSIS_ROTATION[(sNum - 1) % ENDLESS_CHASSIS_ROTATION.length];
   const titleName = SPLIT_CAUSEWAY_TITLES[(sNum - 1) % SPLIT_CAUSEWAY_TITLES.length];
 
@@ -1850,11 +1888,11 @@ export function generateSplitCausewayStage(stageNumber: number): StageDefinition
     negGateBase: -(22 + sNum * 2),
     posGateBase: Math.min(5, 2 + Math.floor(sNum / 3)),
     enemyBaseHp: 15.5 * scale,
-    enemyBaseSpeed: Math.min(3.85, 3.05 + sNum * 0.08),
-    coinBase: 3 + sNum * 2,
+    enemyBaseSpeed: Math.min(3.75, 3.05 + sNum * 0.07),
+    coinBase: 3 + sNum,
     bruteName: `Causeway-${sNum} Goliath`,
-    bruteMaxHp: Math.round(11800 * Math.pow(1.22, sNum - 1)),
-    bruteSpeed: Math.min(3.18, 2.48 + sNum * 0.06),
+    bruteMaxHp: Math.round(11500 * scale),
+    bruteSpeed: Math.min(3.10, 2.48 + sNum * 0.06),
     bruteDamage: Math.min(18, 10 + Math.floor(sNum / 2)),
     bruteCoins: Math.round(310 * scale),
     boss: {
@@ -1863,24 +1901,24 @@ export function generateSplitCausewayStage(stageNumber: number): StageDefinition
       primaryHex: archetype.primaryHex,
       accentHex: archetype.accentHex,
       trimHex: archetype.trimHex,
-      maxHp: Math.round(19000 * Math.pow(1.24, sNum - 1)),
+      maxHp: Math.round(16500 * Math.pow(1.18, sNum - 1)),
       segments: Math.min(10, 6 + Math.floor(sNum / 2)),
-      advanceSpeed: Math.min(2.08, 1.58 + sNum * 0.045),
+      advanceSpeed: Math.min(1.96, 1.52 + sNum * 0.04),
       salvoLanes: 2,
       salvoInterval: Math.max(0.86, 1.22 - (sNum - 1) * 0.04),
       salvoDamage: Math.min(18, 10 + Math.floor(sNum / 2)),
-      rewardCoins: Math.round(360 + sNum * 115 * scale),
+      rewardCoins: Math.round(420 + sNum * 125 * scale),
     },
   });
 }
 
 /**
- * Generates deterministic 400%-length escalating sectors for Endless Viaduct Mode,
+ * Generates deterministic 2-Act escalating sectors for Endless Viaduct Mode,
  * alternating Standard Midnight Viaduct (odd waves) & Split Causeway (even waves)!
  */
 export function generateEndlessWaveStage(waveNumber: number): StageDefinition {
   const w = Math.max(1, Math.floor(waveNumber));
-  const scale = Math.pow(1.22, w - 1);
+  const scale = Math.pow(1.20, w - 1);
   const archetype = ENDLESS_CHASSIS_ROTATION[(w - 1) % ENDLESS_CHASSIS_ROTATION.length];
   const boardLayout: BoardLayout = w % 2 === 0 ? 'SPLIT_CAUSEWAY' : 'STANDARD_BRIDGE';
 
@@ -1894,11 +1932,11 @@ export function generateEndlessWaveStage(waveNumber: number): StageDefinition {
     negGateBase: -(22 + w * 2),
     posGateBase: Math.min(5, 2 + Math.floor(w / 3)),
     enemyBaseHp: 15.0 * scale,
-    enemyBaseSpeed: Math.min(3.85, 3.05 + w * 0.075),
-    coinBase: 3 + w * 2,
+    enemyBaseSpeed: Math.min(3.75, 3.05 + w * 0.07),
+    coinBase: 3 + w,
     bruteName: `Wave-${w} Goliath`,
-    bruteMaxHp: Math.round(11400 * scale),
-    bruteSpeed: Math.min(3.18, 2.46 + w * 0.06),
+    bruteMaxHp: Math.round(11200 * scale),
+    bruteSpeed: Math.min(3.10, 2.46 + w * 0.055),
     bruteDamage: Math.min(18, 10 + Math.floor(w / 2)),
     bruteCoins: Math.round(290 * scale),
     boss: {
@@ -1907,13 +1945,13 @@ export function generateEndlessWaveStage(waveNumber: number): StageDefinition {
       primaryHex: archetype.primaryHex,
       accentHex: archetype.accentHex,
       trimHex: archetype.trimHex,
-      maxHp: Math.round(18500 * Math.pow(1.24, w - 1)),
+      maxHp: Math.round(16000 * Math.pow(1.18, w - 1)),
       segments: Math.min(10, 6 + Math.floor(w / 2)),
-      advanceSpeed: Math.min(2.08, 1.56 + w * 0.045),
+      advanceSpeed: Math.min(1.96, 1.50 + w * 0.04),
       salvoLanes: 2,
       salvoInterval: Math.max(0.86, 1.22 - (w - 1) * 0.04),
       salvoDamage: Math.min(18, 10 + Math.floor(w / 2)),
-      rewardCoins: Math.round(350 + w * 110 * scale),
+      rewardCoins: Math.round(410 + w * 120 * scale),
     },
   });
 }

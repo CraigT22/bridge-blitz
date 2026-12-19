@@ -992,10 +992,10 @@ export function createPinkGirlSoldierGeometry(): THREE.BufferGeometry {
     hairBow.translate(sideSign * 0.148, 0.845, 0.135);
     parts.push(tagPartGeometry(hairBow, deepRose, 0));
 
-    const ponytailUpper = new THREE.ConeGeometry(0.064, 0.22, 6);
-    ponytailUpper.rotateX(-0.72);
-    ponytailUpper.rotateZ(-sideSign * 0.34);
-    ponytailUpper.translate(sideSign * 0.185, 0.775, 0.205);
+    const ponytailUpper = new THREE.ConeGeometry(0.056, 0.24, 6);
+    ponytailUpper.rotateX(Math.PI - 0.36);
+    ponytailUpper.rotateZ(sideSign * 0.16);
+    ponytailUpper.translate(sideSign * 0.155, 0.745, 0.185);
     parts.push(tagPartGeometry(ponytailUpper, blondeHair, 0));
   }
 
@@ -1943,20 +1943,19 @@ export function createPoppingTireGeometry(): THREE.BufferGeometry {
 }
 
 /**
- * Radiant Chunky Spinning 3D Gold Coin Geometry (~1.44x enlarged for high arcade pop!)
- * for magnetized coins arcing into the top-right HUD counter!
+ * Crisp Chunky Spinning 3D Gold Coin Geometry for magnetized coins arcing into the HUD counter.
  */
 export function createSpinningCoinGeometry(): THREE.BufferGeometry {
   const parts: THREE.BufferGeometry[] = [];
 
-  const disc = new THREE.CylinderGeometry(0.46, 0.46, 0.13, 12);
+  const disc = new THREE.CylinderGeometry(0.27, 0.27, 0.085, 12);
   disc.rotateX(Math.PI / 2);
   parts.push(tagPartGeometry(disc, 0xffca28, 0));
 
-  const rim = new THREE.TorusGeometry(0.43, 0.068, 6, 12);
+  const rim = new THREE.TorusGeometry(0.25, 0.044, 6, 12);
   parts.push(tagPartGeometry(rim, 0xfff199, 0));
 
-  const centerStar = new THREE.OctahedronGeometry(0.19, 0);
+  const centerStar = new THREE.OctahedronGeometry(0.115, 0);
   centerStar.scale(1.0, 1.0, 0.55);
   parts.push(tagPartGeometry(centerStar, 0x28f8dc, 0));
 

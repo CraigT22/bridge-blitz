@@ -243,7 +243,7 @@ button {
 /* Boss Segmented Armored Health Bar */
 .boss-hud {
   position: absolute;
-  top: calc(var(--safe-top) + 78px);
+  top: calc(var(--safe-top-pad) + 92px);
   left: 50%;
   transform: translateX(-50%);
   width: min(392px, calc(100vw - 24px));
@@ -482,10 +482,10 @@ button {
   pointer-events: none;
   display: inline-flex;
   align-items: center;
-  gap: 5px;
-  margin-top: 20px;
-  height: 25px;
-  padding: 0 8px;
+  gap: 4px;
+  margin-top: 0;
+  height: 20px;
+  padding: 0 7px;
   border-radius: 4px;
   border: 1.5px solid rgba(40, 248, 220, 0.72);
   background: linear-gradient(135deg, rgba(10, 24, 42, 0.94), rgba(6, 14, 26, 0.96));
@@ -497,7 +497,7 @@ button {
 
 .combo-badge__count {
   font-family: var(--font-display);
-  font-size: 14px;
+  font-size: 11.5px;
   font-weight: 900;
   color: #ffe264;
   text-shadow: 0 1.5px 0 #050a12;
@@ -505,7 +505,7 @@ button {
 
 .combo-badge__label {
   font-family: var(--font-display);
-  font-size: 9.5px;
+  font-size: 9px;
   font-weight: 900;
   letter-spacing: 0.08em;
   color: #7afff0;
@@ -532,7 +532,7 @@ button {
 
 .combo-badge.is-fever .combo-badge__count {
   color: #ffffff;
-  font-size: 15px;
+  font-size: 12px;
 }
 
 .combo-badge.is-fever .combo-badge__label {
@@ -1122,7 +1122,7 @@ button {
   position: absolute;
   top: calc(var(--safe-top) + 48px);
   left: var(--safe-left);
-  z-index: 28;
+  z-index: 36;
   width: min(292px, calc(100vw - 20px));
   padding: 14px;
   border-radius: 6px;
@@ -1149,11 +1149,16 @@ button {
 }
 
 .settings-drawer__close {
-  width: 28px;
-  height: 28px;
+  width: 44px;
+  height: 44px;
+  min-width: 44px;
+  min-height: 44px;
   border-radius: 4px;
   background: rgba(34, 50, 72, 0.92);
-  font-size: 14px;
+  font-size: 16px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
 }
 
 .settings-drawer__list,
@@ -2488,7 +2493,7 @@ button {
 
 .unicorn-splash-banner {
   position: absolute;
-  top: calc(env(safe-area-inset-top, 0px) + 56px);
+  top: calc(var(--safe-top-pad) + 46px);
   left: 50%;
   transform: translateX(-50%);
   width: min(376px, 92%);
@@ -3405,3 +3410,389 @@ button {
 
 
 
+
+/* ==========================================================================
+   Commercial Revamp Polish, Fever/Shield HUD, Unlock Cues, FTUE & Comeback
+   ========================================================================== */
+
+:root {
+  --safe-top-pad: max(12px, env(safe-area-inset-top, 12px));
+  --safe-bot-pad: max(12px, env(safe-area-inset-bottom, 12px));
+}
+
+.is-native-webview {
+  --safe-top-pad: max(env(safe-area-inset-top, 0px), 24px);
+}
+
+.top-hud {
+  padding-top: max(10px, var(--safe-top-pad));
+}
+
+.command-hub {
+  padding-bottom: max(12px, var(--safe-bot-pad));
+}
+
+/* Fix mobile #run-progress-pill width to avoid colliding with #coin-pill */
+.run-progress-pill {
+  width: min(244px, calc(100vw - 220px));
+}
+
+@media (min-width: 640px) {
+  .run-progress-pill {
+    width: min(320px, calc(100vw - 260px));
+  }
+}
+
+/* Prevent Split Causeway / long sector titles wrapping onto side buttons */
+.sky-stage-banner__kicker {
+  max-width: calc(100vw - 140px);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+@media (max-width: 480px) {
+  .sky-stage-banner__title {
+    max-width: calc(100vw - 124px);
+    line-height: 1.08;
+  }
+}
+
+/* Equal-height upgrade cards & wider recruit floating button */
+.tactical-upgrade-row {
+  align-items: stretch;
+}
+
+.tactical-upg-card {
+  flex: 1 1 0;
+  min-width: 0;
+  height: auto;
+}
+
+.recruit-float-btn {
+  width: 84px;
+}
+
+/* Fix #summary-best-marker / .summary-progress__best-flag top overlap with percentage header */
+.summary-progress__head {
+  margin-bottom: 8px;
+}
+
+#summary-best-marker {
+  top: 0;
+}
+
+.summary-progress__best-flag {
+  top: -11px;
+}
+
+/* Smooth Modal & Drawer Transitions */
+.summary-backdrop:not(.is-hidden) .summary-card,
+.settings-drawer:not(.is-hidden),
+.hub-tab-panel:not(.is-hidden) {
+  animation: panelFadeSlideIn 150ms cubic-bezier(0.2, 0.9, 0.3, 1) both;
+}
+
+@keyframes panelFadeSlideIn {
+  from {
+    opacity: 0.92;
+    transform: translateY(6px) scale(0.985);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
+/* Fever Charge Bar & Shield Status Badges */
+.top-run-badges {
+  margin-top: 14px;
+  flex-wrap: wrap;
+  justify-content: center;
+}
+
+.fever-meter-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 3px 9px;
+  border-radius: 4px;
+  background: rgba(8, 18, 32, 0.92);
+  border: 1px solid rgba(56, 246, 255, 0.55);
+  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.45);
+}
+
+.fever-meter-pill__label {
+  font-family: var(--font-display);
+  font-size: 9.5px;
+  font-weight: 900;
+  letter-spacing: 0.06em;
+  color: #8df8ff;
+  white-space: nowrap;
+}
+
+.fever-meter-pill__track {
+  width: 48px;
+  height: 6px;
+  border-radius: 99px;
+  background: rgba(255, 255, 255, 0.14);
+  overflow: hidden;
+}
+
+.fever-meter-pill__fill {
+  height: 100%;
+  background: linear-gradient(90deg, #28f8dc 0%, #ffe259 100%);
+  transition: width 80ms linear;
+}
+
+.fever-meter-pill.is-fever {
+  border-color: #ffe259;
+  background: rgba(44, 24, 6, 0.95);
+  box-shadow: 0 0 14px rgba(255, 216, 77, 0.55);
+}
+
+.fever-meter-pill.is-fever .fever-meter-pill__label {
+  color: #ffe878;
+}
+
+.fever-meter-pill.is-fever .fever-meter-pill__fill {
+  background: linear-gradient(90deg, #ff4fa8 0%, #ffe259 50%, #38f6ff 100%);
+}
+
+.shield-pill {
+  display: inline-flex;
+  align-items: center;
+  padding: 3px 9px;
+  border-radius: 4px;
+  background: rgba(12, 42, 38, 0.94);
+  border: 1.5px solid #52ff9a;
+  box-shadow: 0 0 12px rgba(82, 255, 154, 0.42);
+}
+
+.shield-pill__label {
+  font-family: var(--font-display);
+  font-size: 9.5px;
+  font-weight: 900;
+  letter-spacing: 0.06em;
+  color: #8effbe;
+}
+
+.boss-hud__aegis {
+  padding: 2px 7px;
+  border-radius: 4px;
+  background: rgba(14, 52, 74, 0.96);
+  border: 1px solid #38f6ff;
+  font-family: var(--font-display);
+  font-size: 9px;
+  font-weight: 900;
+  letter-spacing: 0.06em;
+  color: #70f8ff;
+}
+
+.boss-hud.is-aegis .boss-hud__fill {
+  box-shadow: 0 0 14px rgba(56, 246, 255, 0.72);
+}
+
+/* Locked Pills & Upgrade/Reset Safety States */
+.hub-mode-pill.is-locked,
+.hub-diff-pill.is-locked,
+.hub-skin-toggle.is-locked,
+.settings-row.is-locked {
+  opacity: 0.62;
+  filter: grayscale(0.35);
+}
+
+.hub-mode-pill.is-locked::after,
+.hub-diff-pill.is-locked::after {
+  content: ' 🔒';
+  font-size: 0.85em;
+  opacity: 0.92;
+}
+
+.settings-row--danger.is-confirm-armed {
+  background: rgba(190, 24, 56, 0.92);
+  border-color: #ff94ad;
+  color: #ffffff;
+}
+
+/* Tactical Victory Splash & Summary Defeat Hierarchy */
+.unicorn-celebration-overlay.is-tactical .unicorn-splash-banner {
+  border-color: #38f6ff;
+  background: linear-gradient(180deg, rgba(14, 34, 54, 0.92), rgba(7, 15, 28, 0.96));
+  box-shadow:
+    0 0 28px rgba(56, 246, 255, 0.55),
+    0 10px 28px rgba(0, 0, 0, 0.75);
+}
+
+.unicorn-celebration-overlay.is-tactical .unicorn-splash-banner__kicker {
+  color: #70f8ff;
+}
+
+.unicorn-celebration-overlay.is-tactical .unicorn-splash-banner__title {
+  color: #ffe878;
+}
+
+#run-summary-modal.is-compact-defeat .summary-actions {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.summary-continue-btn--shield {
+  background: linear-gradient(180deg, #32f2db 0%, #0d9488 100%);
+  border: 2px solid #b5fff5;
+  color: #031d1a;
+  box-shadow: 0 4px 16px rgba(40, 248, 220, 0.45);
+  animation: evolveCardPulse 1.3s ease-in-out infinite;
+}
+
+#run-summary-modal.is-compact-defeat .summary-continue-btn--retry {
+  order: 1;
+  background: linear-gradient(180deg, #2ee884 0%, #0f9d58 100%);
+  border-color: #a4ffcf;
+  color: #031a0d;
+  font-size: 14px;
+}
+
+#run-summary-modal.is-compact-defeat .summary-continue-btn--secondary {
+  order: 2;
+  background: rgba(18, 32, 50, 0.92);
+  border: 1.5px solid rgba(130, 186, 235, 0.36);
+  color: #d6ebff;
+}
+
+.summary-continue-btn--shield {
+  order: 0;
+}
+
+/* Lightweight Non-Blocking 3-Step FTUE Coach Tooltip & Locked Toast */
+.ftue-tooltip {
+  position: absolute;
+  top: calc(var(--safe-top-pad) + 184px);
+  left: 0;
+  right: 0;
+  margin-inline: auto;
+  z-index: 28;
+  width: min(332px, calc(100vw - 28px));
+  padding: 9px 12px;
+  border-radius: 10px;
+  background: rgba(8, 18, 32, 0.94);
+  border: 1.5px solid rgba(56, 246, 255, 0.72);
+  box-shadow:
+    0 6px 22px rgba(0, 0, 0, 0.62),
+    0 0 18px rgba(40, 248, 220, 0.25);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  pointer-events: auto;
+  animation: panelFadeSlideIn 180ms ease;
+}
+
+@media (min-width: 900px) {
+  .ftue-tooltip {
+    top: calc(var(--safe-top-pad) + 98px);
+  }
+}
+
+.ftue-tooltip__copy {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+.ftue-tooltip__kicker {
+  font-family: var(--font-display);
+  font-size: 9px;
+  font-weight: 900;
+  letter-spacing: 0.1em;
+  color: #5cf8e4;
+}
+
+.ftue-tooltip__text {
+  margin: 0;
+  font-size: 12px;
+  font-weight: 700;
+  line-height: 1.25;
+  color: #eef7ff;
+}
+
+.ftue-tooltip__btn {
+  flex-shrink: 0;
+  padding: 6px 10px;
+  border-radius: 6px;
+  border: 1px solid #96fff0;
+  background: linear-gradient(180deg, #28f2d4 0%, #0ea89e 100%);
+  font-family: var(--font-display);
+  font-size: 10px;
+  font-weight: 900;
+  color: #05161e;
+  cursor: pointer;
+}
+
+.hud-toast {
+  position: absolute;
+  top: calc(var(--safe-top-pad) + 102px);
+  left: 0;
+  right: 0;
+  margin-inline: auto;
+  z-index: 42;
+  max-width: min(340px, calc(100vw - 32px));
+  padding: 8px 14px;
+  border-radius: 8px;
+  background: rgba(14, 24, 38, 0.96);
+  border: 1.5px solid #ffd84d;
+  box-shadow: 0 6px 20px rgba(0, 0, 0, 0.68);
+  font-family: var(--font-display);
+  font-size: 11px;
+  font-weight: 800;
+  letter-spacing: 0.04em;
+  color: #ffe878;
+  text-align: center;
+  pointer-events: none;
+  animation: panelFadeSlideIn 180ms ease;
+}
+
+.settings-backdrop {
+  position: absolute;
+  inset: 0;
+  z-index: 35;
+  background: rgba(4, 10, 18, 0.56);
+  backdrop-filter: blur(2px);
+  pointer-events: auto;
+}
+
+.boss-hud__enrage-notch {
+  position: absolute;
+  left: 50%;
+  top: -1px;
+  bottom: -1px;
+  width: 2.5px;
+  transform: translateX(-50%);
+  background: #fff08a;
+  box-shadow: 0 0 8px rgba(255, 224, 96, 0.9);
+  z-index: 3;
+  pointer-events: none;
+}
+
+.boss-hud.is-enraged .boss-hud__enrage-notch {
+  background: #ff5670;
+}
+
+@keyframes cardDeniedShake {
+  0%, 100% { transform: translateX(0); }
+  25% { transform: translateX(-4px); }
+  50% { transform: translateX(4px); }
+  75% { transform: translateX(-3px); }
+}
+
+.tactical-upg-card.is-denied-shake,
+.recruit-float-btn.is-denied-shake {
+  animation: cardDeniedShake 240ms ease;
+  border-color: #ff4f73 !important;
+}
+
+.tactical-upg-card:not(.is-affordable) .tactical-upg-card__cta {
+  opacity: 0.72;
+}

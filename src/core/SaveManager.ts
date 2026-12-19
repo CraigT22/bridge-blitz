@@ -12,6 +12,8 @@ export function createDefaultSaveData(): SaveDataV1 {
     difficulty: 'NORMAL',
     splitCausewayStage: 1,
     bestSplitStage: 1,
+    unicornUnlocked: false,
+    ftueStep: 0,
     upgrades: {
       fireRate: 0,
       bulletPower: 0,
@@ -23,7 +25,7 @@ export function createDefaultSaveData(): SaveDataV1 {
     settings: {
       muted: false,
       haptics: true,
-      skinTheme: 'UNICORN',
+      skinTheme: 'TACTICAL',
       skinDefaultV72Applied: true,
     },
   };
@@ -75,12 +77,28 @@ export function sanitizeSaveData(raw: unknown): SaveDataV1 {
         ? 'HARD'
         : 'NORMAL';
 
+  const bestEndlessDistance = clampNonNegativeInt(obj.bestEndlessDistance, 0);
+  const unicornUnlocked =
+    typeof obj.unicornUnlocked === 'boolean'
+      ? obj.unicornUnlocked || unlockedStage >= 2 || bestSplitStage > 1 || bestEndlessDistance > 0
+      : unlockedStage >= 2 ||
+        bestSplitStage > 1 ||
+        bestEndlessDistance > 0 ||
+        rawSettings.skinTheme === 'UNICORN';
+
   const sanitizedSkinTheme =
-    rawSettings.skinTheme === 'TACTICAL'
-      ? 'TACTICAL'
-      : rawSettings.skinTheme === 'UNICORN'
-        ? 'UNICORN'
+    rawSettings.skinTheme === 'UNICORN' && unicornUnlocked
+      ? 'UNICORN'
+      : rawSettings.skinTheme === 'TACTICAL'
+        ? 'TACTICAL'
         : defaults.settings.skinTheme;
+
+  const ftueStep =
+    typeof obj.ftueStep === 'number' && Number.isFinite(obj.ftueStep)
+      ? Math.max(0, Math.min(3, Math.floor(obj.ftueStep)))
+      : unlockedStage >= 2
+        ? 3
+        : 0;
 
   return {
     version: 1,
@@ -91,6 +109,8 @@ export function sanitizeSaveData(raw: unknown): SaveDataV1 {
     difficulty,
     splitCausewayStage,
     bestSplitStage,
+    unicornUnlocked,
+    ftueStep,
     upgrades: {
       fireRate: clampNonNegativeInt(rawUpgrades.fireRate, 0),
       bulletPower: clampNonNegativeInt(rawUpgrades.bulletPower, 0),
@@ -98,7 +118,7 @@ export function sanitizeSaveData(raw: unknown): SaveDataV1 {
       warChest: clampNonNegativeInt(rawUpgrades.warChest, 0),
     },
     highScoreSquad: Math.max(1, clampNonNegativeInt(obj.highScoreSquad, 1)),
-    bestEndlessDistance: clampNonNegativeInt(obj.bestEndlessDistance, 0),
+    bestEndlessDistance,
     settings: {
       muted: typeof rawSettings.muted === 'boolean' ? rawSettings.muted : defaults.settings.muted,
       haptics:
@@ -107,16 +127,27 @@ export function sanitizeSaveData(raw: unknown): SaveDataV1 {
       skinDefaultV72Applied:
         typeof rawSettings.skinDefaultV72Applied === 'boolean'
           ? rawSettings.skinDefaultV72Applied
-          : false,
+          : true,
     },
   };
 }
 
 export class SaveManager {
   private data: SaveDataV1;
+  private dirty = false;
 
   constructor() {
     this.data = this.load();
+    if (typeof window !== 'undefined') {
+      window.addEventListener('beforeunload', () => this.flush());
+    }
+    if (typeof document !== 'undefined') {
+      document.addEventListener('visibilitychange', () => {
+        if (document.visibilityState === 'hidden') {
+          this.flush();
+        }
+      });
+    }
   }
 
   public getData(): SaveDataV1 {
@@ -130,17 +161,7 @@ export class SaveManager {
         return createDefaultSaveData();
       }
       const parsed: unknown = JSON.parse(serialized);
-      const clean = sanitizeSaveData(parsed);
-      if (!clean.settings.skinDefaultV72Applied) {
-        clean.settings.skinTheme = 'UNICORN';
-        clean.settings.skinDefaultV72Applied = true;
-        try {
-          window.localStorage.setItem(SAVE_STORAGE_KEY, JSON.stringify(clean));
-        } catch {
-          // Ignore storage quota issues
-        }
-      }
-      return clean;
+      return sanitizeSaveData(parsed);
     } catch {
       return createDefaultSaveData();
     }
@@ -156,11 +177,34 @@ export class SaveManager {
         },
       });
     }
+    this.dirty = false;
     try {
       window.localStorage.setItem(SAVE_STORAGE_KEY, JSON.stringify(this.data));
     } catch {
       // Ignore storage quota issues in restricted environments
     }
+  }
+
+  public flush(): void {
+    if (this.dirty) {
+      this.save();
+    }
+  }
+
+  /**
+   * Mutates in-memory save data cleanly without synchronous localStorage serialization on hot paths
+   * (e.g., per-kill live coins). Caller flushes at wave end, pause, or run summary.
+   */
+  public updateDeferred(mutator: (draft: SaveDataV1) => void): SaveDataV1 {
+    const clone: SaveDataV1 = {
+      ...this.data,
+      upgrades: { ...this.data.upgrades },
+      settings: { ...this.data.settings, skinDefaultV72Applied: true },
+    };
+    mutator(clone);
+    this.data = sanitizeSaveData(clone);
+    this.dirty = true;
+    return this.data;
   }
 
   public update(mutator: (draft: SaveDataV1) => void): SaveDataV1 {
@@ -175,6 +219,7 @@ export class SaveManager {
   }
 
   public exportJson(): string {
+    this.flush();
     return JSON.stringify(this.data, null, 2);
   }
 

@@ -1,4 +1,11 @@
-import type { DifficultyTier, UpgradeKey, UpgradeLevels, WeaponTierId } from '../core/types';
+import type {
+  DifficultyTier,
+  SaveDataV1,
+  SkinThemeId,
+  UpgradeKey,
+  UpgradeLevels,
+  WeaponTierId,
+} from '../core/types';
 
 export interface DifficultyProfile {
   readonly id: DifficultyTier;
@@ -66,21 +73,21 @@ export const DIFFICULTY_PROFILES: Readonly<Record<DifficultyTier, DifficultyProf
     label: 'Hard',
     shortBadge: 'HARD 1.5×',
     coinMultiplier: 1.5,
-    enemyHpMult: 1.15,
-    enemySpeedMult: 1.12,
+    enemyHpMult: 1.12,
+    enemySpeedMult: 1.10,
     waveCountMult: 1.15,
-    drumHpMult: 1.18,
-    gateCostMult: 1.16,
-    bossHpMult: 1.20,
-    bossTempoMult: 1.16,
-    threatCadenceMult: 1.20,
+    drumHpMult: 1.15,
+    gateCostMult: 1.12,
+    bossHpMult: 1.12,
+    bossTempoMult: 1.14,
+    threatCadenceMult: 1.18,
     enemyBoltDamage: 2,
     chargerDamageBonus: 2,
     enableWaveShooters: true,
     enableWaveHeavies: true,
     enableWaveChargers: true,
     enableBruteAmbush: true,
-    midBruteCount: 3,
+    midBruteCount: 2,
     gateDecayGraceSec: 0.65,
     lethalBarricadeCrash: true,
   },
@@ -89,28 +96,57 @@ export const DIFFICULTY_PROFILES: Readonly<Record<DifficultyTier, DifficultyProf
     label: 'Nightmare',
     shortBadge: 'NIGHTMARE 2.25×',
     coinMultiplier: 2.25,
-    enemyHpMult: 1.95,
-    enemySpeedMult: 1.26,
-    waveCountMult: 1.30,
-    drumHpMult: 1.65,
-    gateCostMult: 1.55,
-    bossHpMult: 1.90,
-    bossTempoMult: 1.36,
-    threatCadenceMult: 1.65,
-    enemyBoltDamage: 4,
-    chargerDamageBonus: 4,
+    enemyHpMult: 1.65,
+    enemySpeedMult: 1.22,
+    waveCountMult: 1.28,
+    drumHpMult: 1.45,
+    gateCostMult: 1.40,
+    bossHpMult: 1.36,
+    bossTempoMult: 1.30,
+    threatCadenceMult: 1.52,
+    enemyBoltDamage: 3,
+    chargerDamageBonus: 3,
     enableWaveShooters: true,
     enableWaveHeavies: true,
     enableWaveChargers: true,
     enableBruteAmbush: true,
     midBruteCount: 3,
-    gateDecayGraceSec: 0.42,
+    gateDecayGraceSec: 0.48,
     lethalBarricadeCrash: true,
   },
 };
 
 export function getDifficultyProfile(tier: DifficultyTier = 'NORMAL'): DifficultyProfile {
   return DIFFICULTY_PROFILES[tier] ?? DIFFICULTY_PROFILES.NORMAL;
+}
+
+export function isSplitModeUnlocked(save: Pick<SaveDataV1, 'unlockedStage' | 'bestSplitStage'>): boolean {
+  return save.unlockedStage >= 2 || save.bestSplitStage > 1;
+}
+
+export function isEndlessModeUnlocked(
+  save: Pick<SaveDataV1, 'unlockedStage' | 'bestEndlessDistance'>
+): boolean {
+  return save.unlockedStage >= 2 || save.bestEndlessDistance > 0;
+}
+
+export function isDifficultyUnlocked(
+  save: Pick<SaveDataV1, 'unlockedStage'>,
+  tier: DifficultyTier
+): boolean {
+  if (tier === 'NORMAL') {
+    return true;
+  }
+  if (tier === 'HARD') {
+    return save.unlockedStage >= 2;
+  }
+  return save.unlockedStage >= 3;
+}
+
+export function isUnicornSkinUnlocked(
+  save: Pick<SaveDataV1, 'unicornUnlocked' | 'unlockedStage'>
+): boolean {
+  return save.unicornUnlocked || save.unlockedStage >= 2;
 }
 
 export interface UpgradeSpec {
@@ -165,6 +201,34 @@ export const UPGRADE_SPECS: Readonly<Record<UpgradeKey, UpgradeSpec>> = {
   },
 };
 
+export function getUpgradeDisplayTitle(
+  key: UpgradeKey,
+  skinTheme: SkinThemeId = 'TACTICAL'
+): string {
+  if (skinTheme === 'UNICORN') {
+    switch (key) {
+      case 'fireRate':
+        return 'STAR RATE';
+      case 'bulletPower':
+        return 'MAGIC POWER';
+      case 'warChest':
+        return 'TREASURE';
+      case 'startingSquad':
+        return 'PINK GIRL';
+    }
+  }
+  switch (key) {
+    case 'fireRate':
+      return 'FIRE RATE';
+    case 'bulletPower':
+      return 'ORDNANCE';
+    case 'warChest':
+      return 'BOUNTY';
+    case 'startingSquad':
+      return 'VANGUARD';
+  }
+}
+
 export const UPGRADE_ORDER: ReadonlyArray<UpgradeKey> = [
   'fireRate',
   'bulletPower',
@@ -182,21 +246,21 @@ export function computeUpgradeCost(key: UpgradeKey, currentLevel: number): numbe
 }
 
 /**
- * v8.2 Smooth Diminishing-Returns Fire Rate Multiplier:
- * Punchy early upgrades (+5%/lv) tapering smoothly toward a disciplined ceiling so late-level saves stay exciting.
+ * Disciplined early fire-rate scaling (+6%/lv tapering smoothly) with an unbounded late linear tail
+ * past Lv10 so Nightmare sectors remain mathematically winnable without hitting a hard ceiling.
  */
 export function getFireRateMultiplier(level: number): number {
   const l = Math.max(0, level);
-  return 1 + (0.055 * l) / (1 + 0.045 * l);
+  return 1 + (0.06 * l) / (1 + 0.032 * l) + Math.max(0, l - 10) * 0.018;
 }
 
 /**
- * v8.2 Smooth Diminishing-Returns Ordnance Multiplier:
- * Meaningful per-level punch (+8%/lv early) without runaway 10x steamrolling at high levels.
+ * Ordnance damage scaling (+9.5%/lv early tapering) plus an unbounded linear tail past Lv10
+ * so high-tier investments meaningfully scale into late Campaign and Endless Nightmare sectors.
  */
 export function getBulletPowerMultiplier(level: number): number {
   const l = Math.max(0, level);
-  return 1 + (0.085 * l) / (1 + 0.038 * l);
+  return 1 + (0.095 * l) / (1 + 0.025 * l) + Math.max(0, l - 10) * 0.045;
 }
 
 export function getStartingSquadCount(level: number): number {
@@ -261,13 +325,16 @@ export interface RunPayoutBreakdown {
 
 /**
  * Computes end-of-run completion & distance bonus coins on top of live coins earned mid-bridge.
+ * Stage Clear / Boss Chests contribute a meaningful ~45–55% clear spike so beating the Boss feels decisive.
  */
 export function computeRunCoinPayout(input: RunPayoutInput): RunPayoutBreakdown {
   const clampedProgress = Math.max(0, input.progressRatio);
-  const baseDistanceRate = 18 + input.stageNumber * 8;
-  const distanceCoins = Math.max(5, Math.round(clampedProgress * baseDistanceRate));
+  const baseDistanceRate = 24 + input.stageNumber * 12;
+  const distanceCoins = Math.max(10, Math.round(clampedProgress * baseDistanceRate));
   const killCoins = Math.round(input.enemiesDefeated * (1.2 + input.stageNumber * 0.35));
-  const stageClearPart = input.clearedStage ? input.bossRewardCoins : 0;
+  const stageClearPart = input.clearedStage
+    ? Math.round(input.bossRewardCoins * 1.45 + 140 * input.stageNumber)
+    : 0;
   const bonusCoins = Math.round(input.bonusCoinsCollected + stageClearPart);
   const warChestMultiplier = getWarChestMultiplier(input.warChestLevel);
   const difficultyMultiplier = Math.max(1.0, input.difficultyMultiplier ?? 1.0);

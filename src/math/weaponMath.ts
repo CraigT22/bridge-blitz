@@ -2,7 +2,7 @@ import type { SkinThemeId, WeaponSpec, WeaponTierId } from '../core/types';
 
 export const WEAPON_LOCK_BONUS_COINS = 25;
 export const WEAPON_LOCK_BONUS_SQUAD = 1;
-export const MAX_SQUAD_COUNT = 40;
+export const MAX_SQUAD_COUNT = 60;
 export const MAX_VISUAL_SOLDIERS = 40;
 export const MAX_ACTIVE_VOLLEY_EMITTERS = 26;
 export const OVERFLOW_SQUAD_COIN_BONUS = 10;
@@ -140,6 +140,31 @@ export function getWeaponDisplaySpec(
   return skinTheme === 'UNICORN' ? UNICORN_WEAPON_SPECS[tier] : WEAPON_SPECS[tier];
 }
 
+export interface ArmoryWeaponMetrics {
+  readonly shotsPerVolley: number;
+  readonly effectiveFireRate: number;
+  readonly damagePerProjectileMult: number;
+  readonly sustainedDps: number;
+}
+
+/**
+ * Computes honest per-projectile and sustained single-unit DPS metrics matching `computeSquadVolleyPlan`
+ * so multi-bolt patterns (Lv3 BURST_2, Lv4 TWIN_CONVERGE) don't overstate DPS relative to Lv5 PIERCING.
+ */
+export function getArmoryWeaponMetrics(spec: WeaponSpec): ArmoryWeaponMetrics {
+  const shotsPerVolley =
+    spec.pattern === 'BURST_2' || spec.pattern === 'TWIN_CONVERGE' ? 2 : 1;
+  const effectiveFireRate = spec.fireRate * shotsPerVolley;
+  const damagePerProjectileMult = spec.damageMultiplier / shotsPerVolley;
+  const sustainedDps = BASE_SOLDIER_BULLET_DAMAGE * spec.fireRate * spec.damageMultiplier;
+  return {
+    shotsPerVolley,
+    effectiveFireRate,
+    damagePerProjectileMult,
+    sustainedDps,
+  };
+}
+
 export interface WeaponPickupResolution {
   readonly equippedTier: WeaponTierId;
   readonly upgraded: boolean;
@@ -193,10 +218,11 @@ export interface VolleyDamagePlan {
 }
 
 /**
- * v8.3 Disciplined crowd-scale firing curve for 1..40 commandos:
+ * Disciplined crowd-scale firing curve for 1..60 commandos:
  * - 1..6 front-cluster commandos fire at 1.0x efficiency
  * - 7..18 mid-cluster commandos fire at 0.70x efficiency
  * - 19..40 rear-cluster commandos fire at 0.48x efficiency
+ * - 41..60 overflow super-squad ranks fire at 0.36x efficiency
  */
 export function computeEffectiveFiringSquad(logicalSquad: number): number {
   if (logicalSquad <= 0) {
@@ -208,11 +234,15 @@ export function computeEffectiveFiringSquad(logicalSquad: number): number {
   if (logicalSquad <= 18) {
     return 6 + (logicalSquad - 6) * 0.70;
   }
-  return 6 + 12 * 0.70 + (logicalSquad - 18) * 0.48;
+  if (logicalSquad <= 40) {
+    return 6 + 12 * 0.70 + (logicalSquad - 18) * 0.48;
+  }
+  return 6 + 12 * 0.70 + 22 * 0.48 + (logicalSquad - 40) * 0.36;
 }
 
 /**
- * Computes 1:1 per-commando emitter streams and projectile damage for our 1-40 elite commando crowd.
+ * Computes 1:1 per-commando emitter streams and projectile damage for our 1-60 commando crowd
+ * (rendering up to 40 physical soldier models while scaling total firepower cleanly up to 60).
  */
 export function computeSquadVolleyPlan(
   logicalSquad: number,

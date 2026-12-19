@@ -160,7 +160,7 @@ export class SceneManager {
   private readonly skyUniforms: SkyDomeUniforms;
 
   // Self-contained 3D Armory Showcase Stage (single-pass forward rendered!)
-  private skinTheme: SkinThemeId = 'UNICORN';
+  private skinTheme: SkinThemeId = 'TACTICAL';
   private biomeStage = 1;
   private activeBiomeIndex = -1;
   private activeAppliedSkin: SkinThemeId | null = null;
@@ -709,11 +709,11 @@ export class SceneManager {
       this.smoothCamX += (targetCamX - this.smoothCamX) * Math.min(1, dt * (7.2 + army * 2.0));
 
       const camHeight = inBossFight
-        ? 7.6 + p * 1.4 - desktopBlend * 0.55 + army * 1.05
-        : 6.4 + p * 1.2 - desktopBlend * 0.65 + army * 1.65;
+        ? 7.6 + p * 1.65 - desktopBlend * 0.55 + army * 1.05
+        : 6.4 + p * 1.50 - desktopBlend * 0.65 + army * 1.65;
       const camBack = inBossFight
-        ? 13.0 + p * 2.4 + desktopBlend * 0.60 + army * 1.95
-        : 11.2 + p * 2.0 + desktopBlend * 0.70 + army * 2.95;
+        ? 13.0 + p * 2.95 + desktopBlend * 0.60 + army * 1.95
+        : 11.2 + p * 2.75 + desktopBlend * 0.70 + army * 2.95;
       const lookAhead = inBossFight
         ? 6.0 + p * 0.8 + desktopBlend * 2.0 + army * 0.35
         : 4.6 + p * 0.4 + desktopBlend * 2.4 + army * 0.55;

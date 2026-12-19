@@ -141,14 +141,15 @@ describe('gateMath', () => {
     expect(step3.flippedToPositive).toBe(true);
   });
 
-  it('applies exact squad count arithmetic for ADD, DIV, and fractional MUL gates up to 40-commando crowd cap', () => {
+  it('applies exact squad count arithmetic for ADD, DIV, and fractional MUL gates up to 60-commando crowd cap', () => {
     expect(resolveGateSquadCount(14, 'ADD', 12)).toBe(26);
-    expect(resolveGateSquadCount(32, 'ADD', 15)).toBe(40);
+    expect(resolveGateSquadCount(32, 'ADD', 15)).toBe(47);
+    expect(resolveGateSquadCount(50, 'ADD', 25)).toBe(60);
     expect(resolveGateSquadCount(4, 'ADD', -25)).toBe(0);
     expect(resolveGateSquadCount(20, 'DIV', 2)).toBe(10);
     expect(resolveGateSquadCount(20, 'MUL', 0.35)).toBe(7);
     expect(resolveGateSquadCount(12, 'MUL', 2.5)).toBe(30);
-    expect(resolveGateSquadCount(20, 'MUL', 2.8)).toBe(40);
+    expect(resolveGateSquadCount(45, 'MUL', 2.0)).toBe(60);
   });
 
   it('formats gate labels with clear 2-decimal < X1.00 penalty labels and crisp >= X1 labels', () => {

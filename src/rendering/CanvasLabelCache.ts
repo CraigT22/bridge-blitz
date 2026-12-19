@@ -66,7 +66,8 @@ export class EditableGateTexture {
     flashIntensity: number,
     panelWidthMeters = 4.76,
     decayFlashIntensity = 0,
-    accentStyle: 'DEFAULT' | 'JACKPOT' = 'DEFAULT'
+    accentStyle: 'DEFAULT' | 'JACKPOT' = 'DEFAULT',
+    isMystery = false
   ): void {
     if (!this.ctx || !this.canvas) {
       return;
@@ -79,7 +80,8 @@ export class EditableGateTexture {
     const decayFlag = decayFlashIntensity > 0.15 ? 1 : 0;
     const widthBucket = Math.round(panelWidthMeters * 10);
     const isJackpotFlag = accentStyle === 'JACKPOT' ? 1 : 0;
-    const sig = `${operator}:${valKey}:${isLocked ? 1 : 0}:${progressBucket}:${flashFlag}:${decayFlag}:${widthBucket}:${isJackpotFlag}`;
+    const mysteryFlag = isMystery ? 1 : 0;
+    const sig = `${operator}:${valKey}:${isLocked ? 1 : 0}:${progressBucket}:${flashFlag}:${decayFlag}:${widthBucket}:${isJackpotFlag}:${mysteryFlag}`;
     if (sig === this.lastSignature) {
       return;
     }
@@ -92,9 +94,10 @@ export class EditableGateTexture {
 
     // Orthographic world-proportioned virtual width so dynamic 20%..80% split panels never stretch text!
     const virtW = Math.max(190, h * (panelWidthMeters / 2.48));
-    const isNeg = isNegativeGateState(operator, value, isLocked);
-    const isJackpot = !isNeg && accentStyle === 'JACKPOT';
+    const isNeg = isMystery ? false : isNegativeGateState(operator, value, isLocked);
+    const isJackpot = !isNeg && (accentStyle === 'JACKPOT' || isMystery);
     const nearFlip =
+      !isMystery &&
       isShootable &&
       isNeg &&
       ((operator === 'ADD' && Math.round(value) === -1) ||
@@ -104,9 +107,14 @@ export class EditableGateTexture {
     ctx.scale(w / virtW, 1);
 
     // Hex-Grid Tactical Holo-Shield Field:
-    // Emerald-Teal (#18f2c8) positive polarity vs Gold-Amber Jackpot (#ffd244) vs Crimson-Magenta (#ff245c) breach hazard polarity
+    // Emerald-Teal (#18f2c8) positive polarity vs Gold-Amber Jackpot/Mystery (#ffd244) vs Crimson-Magenta (#ff245c) breach hazard polarity
     const grad = ctx.createLinearGradient(0, 6, 0, h - 6);
-    if (isNeg) {
+    if (isMystery) {
+      grad.addColorStop(0.0, 'rgba(182, 102, 255, 0.28)');
+      grad.addColorStop(0.32, 'rgba(130, 56, 232, 0.44)');
+      grad.addColorStop(0.75, 'rgba(84, 28, 178, 0.64)');
+      grad.addColorStop(1.0, 'rgba(255, 214, 78, 0.90)');
+    } else if (isNeg) {
       grad.addColorStop(0.0, 'rgba(255, 36, 92, 0.22)');
       grad.addColorStop(0.22, 'rgba(232, 24, 78, 0.34)');
       grad.addColorStop(0.65, 'rgba(184, 16, 62, 0.50)');
@@ -129,11 +137,13 @@ export class EditableGateTexture {
     ctx.fillRect(3, 8, virtW - 6, h - 14);
 
     // Subtle tactical diagonal holo-grid scanlines
-    ctx.strokeStyle = isNeg
-      ? 'rgba(255, 130, 160, 0.16)'
-      : isJackpot
-        ? 'rgba(255, 242, 168, 0.24)'
-        : 'rgba(130, 255, 236, 0.16)';
+    ctx.strokeStyle = isMystery
+      ? 'rgba(234, 188, 255, 0.24)'
+      : isNeg
+        ? 'rgba(255, 130, 160, 0.16)'
+        : isJackpot
+          ? 'rgba(255, 242, 168, 0.24)'
+          : 'rgba(130, 255, 236, 0.16)';
     ctx.lineWidth = 2;
     for (let gx = -h; gx < virtW + h; gx += 44) {
       ctx.beginPath();
@@ -181,7 +191,6 @@ export class EditableGateTexture {
     ctx.fillRect(virtW - 24, 14, 18, 3);
 
     if (flashFlag) {
-      // Crisp non-milky hit flash: subtle bright center highlight (max 0.18 alpha) + saturated neon edge glow frame!
       const cx = virtW * 0.5;
       const cy = h * 0.48;
       const centerGrad = ctx.createRadialGradient(
@@ -208,7 +217,6 @@ export class EditableGateTexture {
       ctx.fillStyle = centerGrad;
       ctx.fillRect(3, 8, virtW - 6, h - 14);
 
-      // Outer luminous neon halo stroke + crisp inner neon edge border
       ctx.strokeStyle = nearFlip
         ? 'rgba(255, 228, 94, 0.58)'
         : isNeg
@@ -221,7 +229,6 @@ export class EditableGateTexture {
       ctx.lineWidth = 5;
       ctx.strokeRect(5, 9, virtW - 10, h - 16);
     } else if (decayFlag) {
-      // Crisp downward amber-crimson tick-down pulse when shoot-to-charge gate passively decays!
       const decayGrad = ctx.createLinearGradient(0, 10, 0, h - 6);
       decayGrad.addColorStop(0, 'rgba(255, 180, 56, 0.34)');
       decayGrad.addColorStop(0.55, 'rgba(255, 76, 106, 0.24)');
@@ -230,18 +237,15 @@ export class EditableGateTexture {
       ctx.fillRect(3, 8, virtW - 6, h - 14);
     }
 
-    // Bottom charge progress bar (full width, 16px height) for shoot-to-charge gates vs solid rail for locked gates
     if (isShootable) {
       const barX = 6;
       const barW = virtW - 12;
       const barH = 16;
       const barY = h - 22;
 
-      // Dark-glass recessed charge trough
       ctx.fillStyle = 'rgba(5, 12, 22, 0.80)';
       ctx.fillRect(barX, barY, barW, barH);
 
-      // Quarter-step gauge ticks
       ctx.fillStyle = 'rgba(255, 255, 255, 0.22)';
       for (let q = 1; q <= 3; q++) {
         ctx.fillRect(barX + Math.round((barW * q) / 4), barY + 2, 2, barH - 4);
@@ -263,14 +267,12 @@ export class EditableGateTexture {
         ctx.fillStyle = fillGrad;
         ctx.fillRect(barX + 2, barY + 2, fillW, barH - 4);
 
-        // Specular top sheen + blazing leading charge spark
         ctx.fillStyle = 'rgba(255, 255, 255, 0.72)';
         ctx.fillRect(barX + 2, barY + 2, fillW, 3.5);
         const tipW = Math.min(6, fillW);
         ctx.fillStyle = '#ffffff';
         ctx.fillRect(barX + 2 + fillW - tipW, barY + 1, tipW, barH - 2);
 
-        // Upward glow halo directly above filled progress portion
         const glowGrad = ctx.createLinearGradient(0, barY - 12, 0, barY);
         glowGrad.addColorStop(0, 'rgba(255, 255, 255, 0.0)');
         glowGrad.addColorStop(
@@ -297,8 +299,7 @@ export class EditableGateTexture {
       ctx.fillRect(3, h - 11, virtW - 6, 6);
     }
 
-    // Crisp Geometric Tactical Gate Numeral (zero cartoon bubble look!)
-    const label = formatGateLabel(operator, value, isLocked);
+    const label = isMystery ? '? ? ?' : formatGateLabel(operator, value, isLocked);
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
     let fontPx = Math.round(Math.max(108, Math.min(156, 98 + virtW * 0.080)));
@@ -315,7 +316,7 @@ export class EditableGateTexture {
     ctx.lineWidth = Math.max(14, Math.round(fontPx * 0.145));
     ctx.strokeStyle = isJackpot ? '#1a0d04' : '#070d16';
     ctx.strokeText(label, virtW / 2, textY);
-    ctx.fillStyle = isJackpot ? '#fffce8' : '#f4fcff';
+    ctx.fillStyle = isMystery ? '#ffe86b' : isJackpot ? '#fffce8' : '#f4fcff';
     ctx.fillText(label, virtW / 2, textY);
 
     ctx.restore();

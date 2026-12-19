@@ -61,16 +61,17 @@ function applyUnicornBossCelShader(mat: THREE.MeshStandardMaterial, cacheKey: st
         `
       )
       .replace(
-        '#include <dithering_fragment>',
+        '#include <tonemapping_fragment>',
         /* glsl */ `
-        #include <dithering_fragment>
         {
           vec3 wn = vUniBossNormal / max(0.0001, length(vUniBossNormal));
           float celBand = smoothstep(-0.26, 0.36, wn.y * 0.58 + wn.z * 0.62 - wn.x * 0.18);
-          gl_FragColor.rgb *= mix(0.95, 1.24, celBand);
+          gl_FragColor.rgb *= mix(0.84, 1.06, celBand);
           float skyRim = smoothstep(0.45, 0.90, wn.y);
-          gl_FragColor.rgb += vec3(0.06, 0.10, 0.14) * skyRim;
+          gl_FragColor.rgb += vec3(0.032, 0.052, 0.075) * skyRim;
+          gl_FragColor.rgb = min(gl_FragColor.rgb, vec3(2.4));
         }
+        #include <tonemapping_fragment>
         `
       );
   };
@@ -133,7 +134,7 @@ function createUnicornBossMaterials(tag: string): UnicornBossMatSet {
     metalness: 0.44,
   });
   const darkSteelMat = new THREE.MeshStandardMaterial({
-    color: 0xf4f8ff,
+    color: 0xe2eaf6,
     roughness: 0.34,
     metalness: 0.10,
   });

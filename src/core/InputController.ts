@@ -144,6 +144,13 @@ export class InputController {
     });
   }
 
+  public beginExternalDrag(pointerId: number, clientX: number): void {
+    this.callbacks.onFirstGesture();
+    this.pointerActive = true;
+    this.activePointerId = pointerId;
+    this.lastPointerClientX = clientX;
+  }
+
   /**
    * Consumes frame lateral displacement in world X units combining drag, keyboard, and Web Gamepad.
    */

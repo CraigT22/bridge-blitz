@@ -1,4 +1,4 @@
-import { triggerPlatformHaptic } from '../core/MobilePlatform';
+import { type HapticStyleKind, triggerPlatformHaptic } from '../core/MobilePlatform';
 import type { GameSettings, WeaponTierId } from '../core/types';
 
 /**
@@ -8,13 +8,17 @@ import type { GameSettings, WeaponTierId } from '../core/types';
  */
 export class SoundSynthesizer {
   private ctx: AudioContext | null = null;
+  private masterGain: GainNode | null = null;
+  private compressor: DynamicsCompressorNode | null = null;
   private noiseBuffer: AudioBuffer | null = null;
   private settings: GameSettings;
   private lastShotSoundTime = 0;
   private lastGateTickTime = 0;
   private lastGateDecayTime = 0;
+  private lastRicochetTime = 0;
   private lastCoinSoundTime = 0;
   private lastEnemyPopTime = 0;
+  private lastEnemyShotTime = 0;
   private noiseCursor = 0;
 
   constructor(settings: GameSettings) {
@@ -22,7 +26,37 @@ export class SoundSynthesizer {
   }
 
   public updateSettings(settings: GameSettings): void {
+    const wasMuted = this.settings.muted;
     this.settings = settings;
+    if (wasMuted && !settings.muted) {
+      this.unlockOnGesture();
+    }
+  }
+
+  public setMuted(muted: boolean): void {
+    this.updateSettings({ ...this.settings, muted });
+  }
+
+  private ensureOutputBus(ctx: AudioContext): AudioNode {
+    if (!this.masterGain || !this.compressor) {
+      const compressor = ctx.createDynamicsCompressor();
+      compressor.threshold.setValueAtTime(-14, ctx.currentTime);
+      compressor.knee.setValueAtTime(12, ctx.currentTime);
+      compressor.ratio.setValueAtTime(6, ctx.currentTime);
+      compressor.attack.setValueAtTime(0.004, ctx.currentTime);
+      compressor.release.setValueAtTime(0.14, ctx.currentTime);
+
+      const master = ctx.createGain();
+      master.gain.setValueAtTime(0.9, ctx.currentTime);
+      master.connect(compressor).connect(ctx.destination);
+      this.masterGain = master;
+      this.compressor = compressor;
+    }
+    return this.masterGain;
+  }
+
+  private outputNode(ctx: AudioContext): AudioNode {
+    return this.ensureOutputBus(ctx);
   }
 
   public unlockOnGesture(): void {
@@ -36,6 +70,9 @@ export class SoundSynthesizer {
       if (AudioCtx) {
         this.ctx = new AudioCtx();
       }
+    }
+    if (this.ctx) {
+      this.ensureOutputBus(this.ctx);
     }
     if (this.ctx && !this.noiseBuffer) {
       const sampleRate = this.ctx.sampleRate;
@@ -53,17 +90,18 @@ export class SoundSynthesizer {
     }
   }
 
-  public vibrate(durationMs = 12): void {
+  public vibrate(styleOrMs: HapticStyleKind | number = 12): void {
     if (!this.settings.haptics) {
       return;
     }
-    triggerPlatformHaptic(durationMs);
+    triggerPlatformHaptic(styleOrMs);
   }
 
   private ensureReady(): AudioContext | null {
     if (this.settings.muted || !this.ctx || this.ctx.state !== 'running') {
       return null;
     }
+    this.ensureOutputBus(this.ctx);
     return this.ctx;
   }
 
@@ -91,7 +129,7 @@ export class SoundSynthesizer {
     gain.gain.setValueAtTime(peakGain, startTime);
     gain.gain.exponentialRampToValueAtTime(0.0008, startTime + duration);
 
-    src.connect(filter).connect(gain).connect(ctx.destination);
+    src.connect(filter).connect(gain).connect(this.outputNode(ctx));
     this.noiseCursor = (this.noiseCursor + 0.13) % 0.72;
     src.start(startTime, this.noiseCursor, duration + 0.01);
   }
@@ -107,23 +145,40 @@ export class SoundSynthesizer {
     }
     this.lastShotSoundTime = now;
 
+    const out = this.outputNode(ctx);
     // Subtle crowd-size harmonic presence (1 -> 40 commandos) without speaker clipping
     const crowdFactor = Math.min(1, Math.max(0, (squadCount - 1) / 39));
     const gainScale = 1 + crowdFactor * 0.28;
+    const isUnicorn = this.settings.skinTheme === 'UNICORN';
 
     const osc = ctx.createOscillator();
     const gain = ctx.createGain();
 
     if (tier === 5) {
-      osc.type = 'sine';
-      osc.frequency.setValueAtTime(960, now);
-      osc.frequency.exponentialRampToValueAtTime(220, now + 0.068);
+      osc.type = isUnicorn ? 'triangle' : 'sine';
+      osc.frequency.setValueAtTime(isUnicorn ? 1140 : 960, now);
+      osc.frequency.exponentialRampToValueAtTime(isUnicorn ? 320 : 220, now + 0.068);
       gain.gain.setValueAtTime(0.054 * gainScale, now);
       gain.gain.exponentialRampToValueAtTime(0.001, now + 0.068);
-      osc.connect(gain).connect(ctx.destination);
+      osc.connect(gain).connect(out);
       osc.start(now);
       osc.stop(now + 0.072);
-      this.playFilteredNoise(ctx, now, 0.032, 'bandpass', 3200, 2.4, 0.022 * gainScale);
+      this.playFilteredNoise(ctx, now, 0.032, 'bandpass', isUnicorn ? 3600 : 3200, 2.4, 0.022 * gainScale);
+      return;
+    }
+
+    if (isUnicorn) {
+      // Sparkling starlight pulse timbre distinct from Tactical Ops ordnance
+      osc.type = tier >= 3 ? 'triangle' : 'sine';
+      const starFreq = (tier === 4 ? 540 : tier === 3 ? 620 : tier === 2 ? 720 : 680) * (1 - crowdFactor * 0.04);
+      osc.frequency.setValueAtTime(starFreq, now);
+      osc.frequency.exponentialRampToValueAtTime(210, now + 0.052);
+      gain.gain.setValueAtTime(0.042 * gainScale, now);
+      gain.gain.exponentialRampToValueAtTime(0.001, now + 0.052);
+      osc.connect(gain).connect(out);
+      osc.start(now);
+      osc.stop(now + 0.056);
+      this.playFilteredNoise(ctx, now, 0.024, 'bandpass', 3100, 1.9, 0.018 * gainScale);
       return;
     }
 
@@ -135,7 +190,7 @@ export class SoundSynthesizer {
     gain.gain.setValueAtTime(0.044 * gainScale, now);
     gain.gain.exponentialRampToValueAtTime(0.001, now + 0.048);
 
-    osc.connect(gain).connect(ctx.destination);
+    osc.connect(gain).connect(out);
     osc.start(now);
     osc.stop(now + 0.052);
 
@@ -156,16 +211,18 @@ export class SoundSynthesizer {
     }
     this.lastCoinSoundTime = now;
 
+    const out = this.outputNode(ctx);
     const notes = [1318.51, 1760.0];
+    const pitch = 0.95 + Math.random() * 0.10;
     for (let i = 0; i < notes.length; i++) {
       const osc = ctx.createOscillator();
       const gain = ctx.createGain();
       osc.type = 'sine';
       const t = now + i * 0.032;
-      osc.frequency.setValueAtTime(notes[i], t);
+      osc.frequency.setValueAtTime(notes[i] * pitch, t);
       gain.gain.setValueAtTime(0.038, t);
       gain.gain.exponentialRampToValueAtTime(0.0008, t + 0.085);
-      osc.connect(gain).connect(ctx.destination);
+      osc.connect(gain).connect(out);
       osc.start(t);
       osc.stop(t + 0.09);
     }
@@ -195,7 +252,7 @@ export class SoundSynthesizer {
 
     gain.gain.setValueAtTime(0.048, now);
     gain.gain.exponentialRampToValueAtTime(0.001, now + 0.048);
-    osc.connect(gain).connect(ctx.destination);
+    osc.connect(gain).connect(this.outputNode(ctx));
     osc.start(now);
     osc.stop(now + 0.052);
   }
@@ -224,13 +281,13 @@ export class SoundSynthesizer {
 
     gain.gain.setValueAtTime(0.032, now);
     gain.gain.exponentialRampToValueAtTime(0.0008, now + 0.048);
-    osc.connect(gain).connect(ctx.destination);
+    osc.connect(gain).connect(this.outputNode(ctx));
     osc.start(now);
     osc.stop(now + 0.052);
   }
 
   public playBarrelCrash(): void {
-    this.vibrate(18);
+    this.vibrate('medium');
     const ctx = this.ensureReady();
     if (!ctx) {
       return;
@@ -243,7 +300,7 @@ export class SoundSynthesizer {
     osc.frequency.exponentialRampToValueAtTime(48, now + 0.16);
     gain.gain.setValueAtTime(0.11, now);
     gain.gain.exponentialRampToValueAtTime(0.001, now + 0.17);
-    osc.connect(gain).connect(ctx.destination);
+    osc.connect(gain).connect(this.outputNode(ctx));
     osc.start(now);
     osc.stop(now + 0.18);
 
@@ -251,11 +308,12 @@ export class SoundSynthesizer {
   }
 
   public playGateFlipChime(): void {
-    this.vibrate(12);
+    this.vibrate('light');
     const ctx = this.ensureReady();
     if (!ctx) {
       return;
     }
+    const out = this.outputNode(ctx);
     const notes = [523.25, 659.25, 783.99, 1046.5];
     const base = ctx.currentTime;
     for (let i = 0; i < notes.length; i++) {
@@ -266,7 +324,7 @@ export class SoundSynthesizer {
       osc.frequency.setValueAtTime(notes[i], t);
       gain.gain.setValueAtTime(0.08, t);
       gain.gain.exponentialRampToValueAtTime(0.001, t + 0.14);
-      osc.connect(gain).connect(ctx.destination);
+      osc.connect(gain).connect(out);
       osc.start(t);
       osc.stop(t + 0.15);
     }
@@ -290,7 +348,7 @@ export class SoundSynthesizer {
     }
     gain.gain.setValueAtTime(0.09, now);
     gain.gain.exponentialRampToValueAtTime(0.001, now + 0.19);
-    osc.connect(gain).connect(ctx.destination);
+    osc.connect(gain).connect(this.outputNode(ctx));
     osc.start(now);
     osc.stop(now + 0.2);
   }
@@ -301,10 +359,10 @@ export class SoundSynthesizer {
       return;
     }
     const now = ctx.currentTime;
-    if (now - this.lastGateTickTime < 0.07) {
+    if (now - this.lastRicochetTime < 0.085) {
       return;
     }
-    this.lastGateTickTime = now;
+    this.lastRicochetTime = now;
     const osc = ctx.createOscillator();
     const gain = ctx.createGain();
     osc.type = 'square';
@@ -312,18 +370,19 @@ export class SoundSynthesizer {
     osc.frequency.exponentialRampToValueAtTime(680, now + 0.035);
     gain.gain.setValueAtTime(0.022, now);
     gain.gain.exponentialRampToValueAtTime(0.001, now + 0.04);
-    osc.connect(gain).connect(ctx.destination);
+    osc.connect(gain).connect(this.outputNode(ctx));
     osc.start(now);
     osc.stop(now + 0.045);
   }
 
   public playTireBreak(upgradedWeapon: boolean): void {
-    this.vibrate(12);
+    this.vibrate('light');
     const ctx = this.ensureReady();
     if (!ctx) {
       return;
     }
     const base = ctx.currentTime;
+    const out = this.outputNode(ctx);
     const pop = ctx.createOscillator();
     const popGain = ctx.createGain();
     pop.type = 'triangle';
@@ -331,11 +390,11 @@ export class SoundSynthesizer {
     pop.frequency.exponentialRampToValueAtTime(52, base + 0.12);
     popGain.gain.setValueAtTime(0.11, base);
     popGain.gain.exponentialRampToValueAtTime(0.001, base + 0.13);
-    pop.connect(popGain).connect(ctx.destination);
+    pop.connect(popGain).connect(out);
     pop.start(base);
     pop.stop(base + 0.14);
 
-    // Tactile crate/rubber shatter crunch
+    // Tactile crate/armor shatter crunch
     this.playFilteredNoise(ctx, base, 0.095, 'bandpass', 920, 0.9, 0.068);
 
     const tones = upgradedWeapon ? [587.33, 880, 1174.66] : [659.25, 987.77];
@@ -347,7 +406,7 @@ export class SoundSynthesizer {
       osc.frequency.setValueAtTime(tones[i], t);
       gain.gain.setValueAtTime(0.075, t);
       gain.gain.exponentialRampToValueAtTime(0.001, t + 0.13);
-      osc.connect(gain).connect(ctx.destination);
+      osc.connect(gain).connect(out);
       osc.start(t);
       osc.stop(t + 0.14);
     }
@@ -359,11 +418,12 @@ export class SoundSynthesizer {
       return;
     }
     const now = ctx.currentTime;
-    if (!isGolden && now - this.lastEnemyPopTime < 0.034) {
+    if (!isGolden && now - this.lastEnemyPopTime < 0.045) {
       return;
     }
     this.lastEnemyPopTime = now;
 
+    const out = this.outputNode(ctx);
     // C-major rising pentatonic streak pitch so rapid chains play an ascending arcade melody
     const pentatonic = [261.63, 293.66, 329.63, 392.0, 440.0, 523.25, 587.33, 659.25, 783.99];
     const noteIdx = Math.min(pentatonic.length - 1, Math.floor(Math.max(0, streak) / 5));
@@ -377,7 +437,7 @@ export class SoundSynthesizer {
     osc.frequency.exponentialRampToValueAtTime(Math.max(92, startFreq * 0.46), now + 0.065);
     gain.gain.setValueAtTime(isGolden ? 0.075 : 0.048, now);
     gain.gain.exponentialRampToValueAtTime(0.001, now + 0.072);
-    osc.connect(gain).connect(ctx.destination);
+    osc.connect(gain).connect(out);
     osc.start(now);
     osc.stop(now + 0.076);
     this.playFilteredNoise(ctx, now, 0.036, 'lowpass', 1200, 1.0, 0.022);
@@ -392,7 +452,7 @@ export class SoundSynthesizer {
         gOsc.frequency.setValueAtTime(shimmer[i], t);
         gGain.gain.setValueAtTime(0.07, t);
         gGain.gain.exponentialRampToValueAtTime(0.001, t + 0.14);
-        gOsc.connect(gGain).connect(ctx.destination);
+        gOsc.connect(gGain).connect(out);
         gOsc.start(t);
         gOsc.stop(t + 0.15);
       }
@@ -400,7 +460,7 @@ export class SoundSynthesizer {
   }
 
   public playBarrelExplosion(): void {
-    this.vibrate(14);
+    this.vibrate('medium');
     const ctx = this.ensureReady();
     if (!ctx) {
       return;
@@ -413,19 +473,20 @@ export class SoundSynthesizer {
     osc.frequency.exponentialRampToValueAtTime(36, now + 0.24);
     gain.gain.setValueAtTime(0.13, now);
     gain.gain.exponentialRampToValueAtTime(0.001, now + 0.25);
-    osc.connect(gain).connect(ctx.destination);
+    osc.connect(gain).connect(this.outputNode(ctx));
     osc.start(now);
     osc.stop(now + 0.26);
     this.playFilteredNoise(ctx, now, 0.22, 'lowpass', 740, 1.1, 0.11);
   }
 
   public playOverdriveActivate(): void {
-    this.vibrate(10);
+    this.vibrate('success');
     const ctx = this.ensureReady();
     if (!ctx) {
       return;
     }
     const base = ctx.currentTime;
+    const out = this.outputNode(ctx);
     const notes = [440, 659.25, 880, 1318.51];
     for (let i = 0; i < notes.length; i++) {
       const osc = ctx.createOscillator();
@@ -435,19 +496,20 @@ export class SoundSynthesizer {
       osc.frequency.setValueAtTime(notes[i], t);
       gain.gain.setValueAtTime(0.055, t);
       gain.gain.exponentialRampToValueAtTime(0.001, t + 0.18);
-      osc.connect(gain).connect(ctx.destination);
+      osc.connect(gain).connect(out);
       osc.start(t);
       osc.stop(t + 0.19);
     }
   }
 
   public playBossDefeat(): void {
-    this.vibrate(12);
+    this.vibrate('success');
     const ctx = this.ensureReady();
     if (!ctx) {
       return;
     }
     const base = ctx.currentTime;
+    const out = this.outputNode(ctx);
     this.playFilteredNoise(ctx, base, 0.26, 'lowpass', 620, 0.8, 0.095);
 
     const chord = [523.25, 659.25, 783.99, 1046.5, 1318.5];
@@ -459,19 +521,20 @@ export class SoundSynthesizer {
       osc.frequency.setValueAtTime(chord[i], t);
       gain.gain.setValueAtTime(0.09, t);
       gain.gain.exponentialRampToValueAtTime(0.001, t + 0.35);
-      osc.connect(gain).connect(ctx.destination);
+      osc.connect(gain).connect(out);
       osc.start(t);
       osc.stop(t + 0.36);
     }
   }
 
   public playBossSalvoWarning(): void {
-    this.vibrate(10);
+    this.vibrate('warning');
     const ctx = this.ensureReady();
     if (!ctx) {
       return;
     }
     const base = ctx.currentTime;
+    const out = this.outputNode(ctx);
     for (let i = 0; i < 2; i++) {
       const osc = ctx.createOscillator();
       const gain = ctx.createGain();
@@ -481,7 +544,7 @@ export class SoundSynthesizer {
       osc.frequency.exponentialRampToValueAtTime(820, t + 0.09);
       gain.gain.setValueAtTime(0.055, t);
       gain.gain.exponentialRampToValueAtTime(0.001, t + 0.10);
-      osc.connect(gain).connect(ctx.destination);
+      osc.connect(gain).connect(out);
       osc.start(t);
       osc.stop(t + 0.11);
     }
@@ -489,13 +552,14 @@ export class SoundSynthesizer {
 
   public playBossSalvoImpact(dodged: boolean): void {
     if (!dodged) {
-      this.vibrate(20);
+      this.vibrate('heavy');
     }
     const ctx = this.ensureReady();
     if (!ctx) {
       return;
     }
     const now = ctx.currentTime;
+    const out = this.outputNode(ctx);
     const osc = ctx.createOscillator();
     const gain = ctx.createGain();
     if (dodged) {
@@ -504,7 +568,7 @@ export class SoundSynthesizer {
       osc.frequency.exponentialRampToValueAtTime(980, now + 0.09);
       gain.gain.setValueAtTime(0.055, now);
       gain.gain.exponentialRampToValueAtTime(0.001, now + 0.10);
-      osc.connect(gain).connect(ctx.destination);
+      osc.connect(gain).connect(out);
       osc.start(now);
       osc.stop(now + 0.11);
     } else {
@@ -513,20 +577,87 @@ export class SoundSynthesizer {
       osc.frequency.exponentialRampToValueAtTime(42, now + 0.22);
       gain.gain.setValueAtTime(0.13, now);
       gain.gain.exponentialRampToValueAtTime(0.001, now + 0.24);
-      osc.connect(gain).connect(ctx.destination);
+      osc.connect(gain).connect(out);
       osc.start(now);
       osc.stop(now + 0.25);
       this.playFilteredNoise(ctx, now, 0.16, 'lowpass', 540, 1.1, 0.085);
     }
   }
 
-  public playUpgradeBuy(newLevel = 1): void {
-    this.vibrate(10);
+  public playPlayerHit(): void {
+    this.vibrate('heavy');
+    const ctx = this.ensureReady();
+    if (!ctx) {
+      return;
+    }
+    const now = ctx.currentTime;
+    const osc = ctx.createOscillator();
+    const gain = ctx.createGain();
+    osc.type = 'sawtooth';
+    osc.frequency.setValueAtTime(180, now);
+    osc.frequency.exponentialRampToValueAtTime(52, now + 0.14);
+    gain.gain.setValueAtTime(0.12, now);
+    gain.gain.exponentialRampToValueAtTime(0.001, now + 0.15);
+    osc.connect(gain).connect(this.outputNode(ctx));
+    osc.start(now);
+    osc.stop(now + 0.16);
+    this.playFilteredNoise(ctx, now, 0.10, 'bandpass', 480, 1.2, 0.075);
+  }
+
+  public playDefeat(): void {
+    this.vibrate('warning');
     const ctx = this.ensureReady();
     if (!ctx) {
       return;
     }
     const base = ctx.currentTime;
+    const out = this.outputNode(ctx);
+    const notes = [311.13, 277.18, 220.0, 146.83];
+    for (let i = 0; i < notes.length; i++) {
+      const osc = ctx.createOscillator();
+      const gain = ctx.createGain();
+      const t = base + i * 0.09;
+      osc.type = 'triangle';
+      osc.frequency.setValueAtTime(notes[i], t);
+      gain.gain.setValueAtTime(0.085, t);
+      gain.gain.exponentialRampToValueAtTime(0.001, t + 0.26);
+      osc.connect(gain).connect(out);
+      osc.start(t);
+      osc.stop(t + 0.28);
+    }
+  }
+
+  public playTapDeny(): void {
+    this.vibrate('error');
+    const ctx = this.ensureReady();
+    if (!ctx) {
+      return;
+    }
+    const base = ctx.currentTime;
+    const out = this.outputNode(ctx);
+    for (let i = 0; i < 2; i++) {
+      const t = base + i * 0.05;
+      const osc = ctx.createOscillator();
+      const gain = ctx.createGain();
+      osc.type = 'triangle';
+      osc.frequency.setValueAtTime(175, t);
+      osc.frequency.exponentialRampToValueAtTime(112, t + 0.085);
+      gain.gain.setValueAtTime(0.055, t);
+      gain.gain.exponentialRampToValueAtTime(0.001, t + 0.088);
+      osc.connect(gain).connect(out);
+      osc.start(t);
+      osc.stop(t + 0.092);
+    }
+  }
+
+  public playUpgradeBuy(newLevel = 1): void {
+    this.vibrate('light');
+    const ctx = this.ensureReady();
+    if (!ctx) {
+      return;
+    }
+    const base = ctx.currentTime;
+    const out = this.outputNode(ctx);
     const pipStep = ((Math.max(1, newLevel) - 1) % 5) * 0.06;
     const pitchMult = 1 + pipStep;
     const tones = [587.33 * pitchMult, 783.99 * pitchMult, 1174.66 * pitchMult];
@@ -538,19 +669,20 @@ export class SoundSynthesizer {
       osc.frequency.setValueAtTime(tones[i], t);
       gain.gain.setValueAtTime(0.072, t);
       gain.gain.exponentialRampToValueAtTime(0.001, t + 0.13);
-      osc.connect(gain).connect(ctx.destination);
+      osc.connect(gain).connect(out);
       osc.start(t);
       osc.stop(t + 0.14);
     }
   }
 
   public playUnicornVictoryFanfare(): void {
-    this.vibrate(18);
+    this.vibrate('success');
     const ctx = this.ensureReady();
     if (!ctx) {
       return;
     }
     const base = ctx.currentTime;
+    const out = this.outputNode(ctx);
     const notes = [523.25, 659.25, 783.99, 987.77, 1174.66, 1567.98];
     for (let i = 0; i < notes.length; i++) {
       const osc = ctx.createOscillator();
@@ -560,19 +692,20 @@ export class SoundSynthesizer {
       osc.frequency.setValueAtTime(notes[i], t);
       gain.gain.setValueAtTime(i === notes.length - 1 ? 0.095 : 0.072, t);
       gain.gain.exponentialRampToValueAtTime(0.0008, t + (i === notes.length - 1 ? 0.55 : 0.28));
-      osc.connect(gain).connect(ctx.destination);
+      osc.connect(gain).connect(out);
       osc.start(t);
       osc.stop(t + (i === notes.length - 1 ? 0.57 : 0.30));
     }
   }
 
   public playUnicornFireworkBurst(pitchStep = 0): void {
-    this.vibrate(8);
+    this.vibrate('light');
     const ctx = this.ensureReady();
     if (!ctx) {
       return;
     }
     const now = ctx.currentTime;
+    const out = this.outputNode(ctx);
     const mult = 1 + ((pitchStep % 4) - 1) * 0.08;
 
     // 1. Short rising whistle from the Unicorn Horn tip
@@ -583,7 +716,7 @@ export class SoundSynthesizer {
     whistle.frequency.exponentialRampToValueAtTime(1260 * mult, now + 0.085);
     wGain.gain.setValueAtTime(0.032, now);
     wGain.gain.exponentialRampToValueAtTime(0.001, now + 0.09);
-    whistle.connect(wGain).connect(ctx.destination);
+    whistle.connect(wGain).connect(out);
     whistle.start(now);
     whistle.stop(now + 0.095);
 
@@ -596,7 +729,7 @@ export class SoundSynthesizer {
     pop.frequency.exponentialRampToValueAtTime(48, burstTime + 0.14);
     pGain.gain.setValueAtTime(0.085, burstTime);
     pGain.gain.exponentialRampToValueAtTime(0.001, burstTime + 0.15);
-    pop.connect(pGain).connect(ctx.destination);
+    pop.connect(pGain).connect(out);
     pop.start(burstTime);
     pop.stop(burstTime + 0.16);
 
@@ -609,6 +742,10 @@ export class SoundSynthesizer {
       return;
     }
     const now = ctx.currentTime;
+    if (now - this.lastEnemyShotTime < 0.095) {
+      return;
+    }
+    this.lastEnemyShotTime = now;
     const osc = ctx.createOscillator();
     const gain = ctx.createGain();
     osc.type = 'sawtooth';
@@ -616,18 +753,19 @@ export class SoundSynthesizer {
     osc.frequency.exponentialRampToValueAtTime(165, now + 0.085);
     gain.gain.setValueAtTime(0.038, now);
     gain.gain.exponentialRampToValueAtTime(0.001, now + 0.09);
-    osc.connect(gain).connect(ctx.destination);
+    osc.connect(gain).connect(this.outputNode(ctx));
     osc.start(now);
     osc.stop(now + 0.095);
   }
 
   public playBossEnrage(): void {
-    this.vibrate(25);
+    this.vibrate('heavy');
     const ctx = this.ensureReady();
     if (!ctx) {
       return;
     }
     const base = ctx.currentTime;
+    const out = this.outputNode(ctx);
     const notes = [185, 246.94, 329.63, 440];
     for (let i = 0; i < notes.length; i++) {
       const osc = ctx.createOscillator();
@@ -638,7 +776,7 @@ export class SoundSynthesizer {
       osc.frequency.exponentialRampToValueAtTime(notes[i] * 1.18, t + 0.22);
       gain.gain.setValueAtTime(0.068, t);
       gain.gain.exponentialRampToValueAtTime(0.001, t + 0.25);
-      osc.connect(gain).connect(ctx.destination);
+      osc.connect(gain).connect(out);
       osc.start(t);
       osc.stop(t + 0.26);
     }

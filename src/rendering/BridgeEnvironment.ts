@@ -133,7 +133,6 @@ const WATER_FRAGMENT_SHADER = /* glsl */ `
 
 const CHUNK_LENGTH = 40;
 const CHUNK_COUNT = 10; // 5 seamless 80m cable-stayed naval viaduct spans!
-const _moteColor = new THREE.Color();
 
 /**
  * Exact catenary height for each half of an 80m viaduct span:
@@ -187,8 +186,13 @@ export class BridgeEnvironment {
   private dividerCurrentY = 0;
   private finiteTerminusZ: number | null = null;
   private readonly atmospherePoints: THREE.Points;
-  private readonly motePositions: Float32Array;
-  private readonly moteColors: Float32Array;
+  private readonly moteUniforms: {
+    uTime: { value: number };
+    uSquadZ: { value: number };
+    uColorA: { value: THREE.Color };
+    uColorB: { value: THREE.Color };
+    uColorC: { value: THREE.Color };
+  };
   private readonly moteCount = 160;
   private activeSkinTheme: SkinThemeId | null = null;
   private activeBiomeIndex = -1;
@@ -331,43 +335,73 @@ export class BridgeEnvironment {
     this.splitDividerGroup.visible = false;
     this.root.add(this.splitDividerGroup);
 
-    // 4. Wind-Driven Starlight Sparkles / Plasma Embers / Storm Spray Motes
-    this.motePositions = new Float32Array(this.moteCount * 3);
-    this.moteColors = new Float32Array(this.moteCount * 3);
+    // 4. Wind-Driven Starlight Sparkles / Plasma Embers / Storm Spray Motes (100% GPU shader drift)
+    this.moteUniforms = {
+      uTime: { value: 0 },
+      uSquadZ: { value: 0 },
+      uColorA: { value: new THREE.Color(0x5ef8e0) },
+      uColorB: { value: new THREE.Color(0xffb44c) },
+      uColorC: { value: new THREE.Color(0xaed8ff) },
+    };
+    const dummyPositions = new Float32Array(this.moteCount * 3);
+    const moteSeeds = new Float32Array(this.moteCount * 4);
     for (let i = 0; i < this.moteCount; i++) {
-      this.motePositions[i * 3] = ((i * 37) % 36) - 18;
-      this.motePositions[i * 3 + 1] = 0.4 + ((i * 19) % 11) * 0.85;
-      this.motePositions[i * 3 + 2] = -((i * 29) % 140) + 15;
+      const px = ((i * 37) % 36) - 18;
+      const py = 0.4 + ((i * 19) % 11) * 0.85;
+      const pz = -((i * 29) % 140) + 15;
+      const colSlot = i % 3 === 0 ? 0.0 : i % 5 === 0 ? 1.0 : 2.0;
+      const phaseFrac = ((i * 13) % 10) * 0.08;
+      moteSeeds[i * 4] = px;
+      moteSeeds[i * 4 + 1] = py;
+      moteSeeds[i * 4 + 2] = pz;
+      moteSeeds[i * 4 + 3] = colSlot + phaseFrac;
     }
-    const moteSpriteCanvas = document.createElement('canvas');
-    moteSpriteCanvas.width = 64;
-    moteSpriteCanvas.height = 64;
-    const mCtx = moteSpriteCanvas.getContext('2d')!;
-    const mGrad = mCtx.createRadialGradient(32, 32, 2, 32, 32, 30);
-    mGrad.addColorStop(0, 'rgba(255, 255, 255, 1.0)');
-    mGrad.addColorStop(0.42, 'rgba(255, 255, 255, 0.72)');
-    mGrad.addColorStop(1, 'rgba(255, 255, 255, 0.0)');
-    mCtx.fillStyle = mGrad;
-    mCtx.fillRect(0, 0, 64, 64);
-    const moteTex = new THREE.CanvasTexture(moteSpriteCanvas);
 
     const moteGeo = new THREE.BufferGeometry();
-    moteGeo.setAttribute('position', new THREE.BufferAttribute(this.motePositions, 3));
-    moteGeo.setAttribute('color', new THREE.BufferAttribute(this.moteColors, 3));
-    const moteMat = new THREE.PointsMaterial({
-      size: 0.25,
-      map: moteTex,
-      vertexColors: true,
+    moteGeo.setAttribute('position', new THREE.BufferAttribute(dummyPositions, 3));
+    moteGeo.setAttribute('aSeed', new THREE.BufferAttribute(moteSeeds, 4));
+    const moteMat = new THREE.ShaderMaterial({
+      uniforms: this.moteUniforms,
       transparent: true,
-      opacity: 0.80,
-      blending: THREE.AdditiveBlending,
       depthWrite: false,
+      blending: THREE.AdditiveBlending,
+      vertexShader: /* glsl */ `
+        uniform float uTime;
+        uniform float uSquadZ;
+        attribute vec4 aSeed;
+        varying float vColorIdx;
+        void main() {
+          float speedX = 0.85 + floor(mod(aSeed.w * 20.0, 4.0)) * 0.22;
+          float mx = mod(aSeed.x + uTime * speedX + 18.0, 36.0) - 18.0;
+          float my = 0.4 + mod(aSeed.y + sin(uTime * 1.6 + aSeed.z) * 0.55 + 9.2, 9.2);
+          float mz = uSquadZ - 125.0 + mod((aSeed.z - (uSquadZ - 125.0)), 145.0);
+          vec4 mvPosition = modelViewMatrix * vec4(mx, my, mz, 1.0);
+          gl_Position = projectionMatrix * mvPosition;
+          gl_PointSize = clamp((15.0 + fract(aSeed.w) * 10.0) * (18.0 / max(4.0, -mvPosition.z)), 2.0, 16.0);
+          vColorIdx = floor(aSeed.w + 0.01);
+        }
+      `,
+      fragmentShader: /* glsl */ `
+        uniform vec3 uColorA;
+        uniform vec3 uColorB;
+        uniform vec3 uColorC;
+        varying float vColorIdx;
+        void main() {
+          vec2 c = gl_PointCoord - 0.5;
+          float r = length(c) * 2.0;
+          if (r > 1.0) discard;
+          float alpha = pow(1.0 - r, 1.65) * 0.80;
+          vec3 col = vColorIdx < 0.5 ? uColorA : (vColorIdx < 1.5 ? uColorB : uColorC);
+          gl_FragColor = vec4(col, alpha);
+        }
+      `,
     });
     this.atmospherePoints = new THREE.Points(moteGeo, moteMat);
+    this.atmospherePoints.frustumCulled = false;
     this.root.add(this.atmospherePoints);
 
-    // Initialize default Unicorn Biome 0 theme so bridge, ocean & motes start 100% cohesive
-    this.setVisualTheme('UNICORN', 1);
+    // Initialize default Tactical Ops Biome 0 theme so bridge, ocean & motes start 100% cohesive
+    this.setVisualTheme('TACTICAL', 1);
   }
 
   private createBridgeChunk(
@@ -387,7 +421,6 @@ export class BridgeEnvironment {
     // +25% Widened Asphalt Roadway Deck (14.2m wide => [-7.1, +7.1]) + Underside Steel Box Girder
     const deck = new THREE.Mesh(new THREE.BoxGeometry(14.2, 0.55, CHUNK_LENGTH), deckMat);
     deck.position.set(0, -0.275, -CHUNK_LENGTH / 2);
-    deck.receiveShadow = true;
     group.add(deck);
 
     const underGirder = new THREE.Mesh(
@@ -400,8 +433,6 @@ export class BridgeEnvironment {
     // True Sweeping Parabolic Main Suspension Cables (Left & Right)
     const mainCableL = new THREE.Mesh(catenaryPair[0], cableSteelMat);
     const mainCableR = new THREE.Mesh(catenaryPair[1], cableSteelMat);
-    mainCableL.castShadow = true;
-    mainCableR.castShadow = true;
     group.add(mainCableL, mainCableR);
 
     // Hazard Curbs, Concrete K-Rail Jersey Barriers, Steel Guardrails, Suspender Ropes & Streetlamps
@@ -411,7 +442,6 @@ export class BridgeEnvironment {
       // Diagonal Yellow/Black Hazard Curb Strip (inner face at +-6.24, well outside +-5.62 safe shooter limit!)
       const curb = new THREE.Mesh(new THREE.BoxGeometry(0.36, 0.18, CHUNK_LENGTH), curbMat);
       curb.position.set(sign * 6.42, 0.09, -CHUNK_LENGTH / 2);
-      curb.receiveShadow = true;
       group.add(curb);
 
       // Sloped Concrete Jersey Barrier Wall
@@ -420,8 +450,6 @@ export class BridgeEnvironment {
         concreteBarrierMat
       );
       kRailBase.position.set(sign * 6.78, 0.26, -CHUNK_LENGTH / 2);
-      kRailBase.castShadow = true;
-      kRailBase.receiveShadow = true;
       group.add(kRailBase);
 
       const topSteelRail = new THREE.Mesh(
@@ -461,7 +489,6 @@ export class BridgeEnvironment {
       const lampZ = -20;
       const pole = new THREE.Mesh(new THREE.CylinderGeometry(0.08, 0.12, 6.2, 8), gunmetalMat);
       pole.position.set(sign * 6.96, 3.1, lampZ);
-      pole.castShadow = true;
       group.add(pole);
 
       const mastArm = new THREE.Mesh(new THREE.BoxGeometry(1.45, 0.1, 0.12), gunmetalMat);
@@ -488,13 +515,10 @@ export class BridgeEnvironment {
         // Towering Industrial Suspension Legs (raised portal clearance >= 26.2m above 35° v8.0 camera!)
         const lowerLeg = new THREE.Mesh(new THREE.BoxGeometry(1.55, 25.0, 1.75), towerMat);
         lowerLeg.position.set(sign * 7.30, 11.0, 0);
-        lowerLeg.castShadow = true;
-        lowerLeg.receiveShadow = true;
         group.add(lowerLeg);
 
         const upperLeg = new THREE.Mesh(new THREE.BoxGeometry(1.22, 10.6, 1.4), towerMat);
         upperLeg.position.set(sign * 7.30, 28.4, 0);
-        upperLeg.castShadow = true;
         group.add(upperLeg);
 
         // Steel Cable Saddle & Aviation Warning Beacon on Peak
@@ -511,7 +535,6 @@ export class BridgeEnvironment {
       for (const beamY of [26.2, 29.5, 32.8]) {
         const beam = new THREE.Mesh(new THREE.BoxGeometry(16.0, 0.90, 1.12), towerMat);
         beam.position.set(0, beamY, 0);
-        beam.castShadow = true;
         group.add(beam);
       }
 
@@ -543,7 +566,6 @@ export class BridgeEnvironment {
     // Guarantees zero roadway gap regardless of stage trackLength modulo 40m!
     const approachDeck = new THREE.Mesh(new THREE.BoxGeometry(14.26, 0.84, 20), deckMat);
     approachDeck.position.set(0, -0.39, 12);
-    approachDeck.receiveShadow = true;
     group.add(approachDeck);
 
     const approachGirder = new THREE.Mesh(new THREE.BoxGeometry(15.04, 1.05, 20), gunmetalMat);
@@ -553,7 +575,6 @@ export class BridgeEnvironment {
     for (const sign of [-1, 1]) {
       const approachCurb = new THREE.Mesh(new THREE.BoxGeometry(0.38, 0.2, 20), curbMat);
       approachCurb.position.set(sign * 6.42, 0.11, 12);
-      approachCurb.receiveShadow = true;
       group.add(approachCurb);
 
       const approachWall = new THREE.Mesh(
@@ -561,8 +582,6 @@ export class BridgeEnvironment {
         concreteBarrierMat
       );
       approachWall.position.set(sign * 6.78, 0.28, 12);
-      approachWall.castShadow = true;
-      approachWall.receiveShadow = true;
       group.add(approachWall);
 
       // Tapered wing transition walls linking widened K-rail (6.78) to bastion wall (8.90)
@@ -571,14 +590,12 @@ export class BridgeEnvironment {
         concreteBarrierMat
       );
       wingWall.position.set(sign * 7.72, 0.42, 2.0);
-      wingWall.castShadow = true;
       group.add(wingWall);
     }
 
     // Widened 28m Armored Boss Bastion Pad (localZ +2..-26 => world bossStartZ+10..bossStartZ-18)
     const pad = new THREE.Mesh(new THREE.BoxGeometry(18.6, 0.84, 28), deckMat);
     pad.position.set(0, -0.39, -12);
-    pad.receiveShadow = true;
     group.add(pad);
 
     const padGirder = new THREE.Mesh(new THREE.BoxGeometry(19.0, 1.15, 28), gunmetalMat);
@@ -591,8 +608,6 @@ export class BridgeEnvironment {
         concreteBarrierMat
       );
       blastWall.position.set(sign * 8.90, 0.42, -12);
-      blastWall.castShadow = true;
-      blastWall.receiveShadow = true;
       group.add(blastWall);
 
       const hazardStrip = new THREE.Mesh(new THREE.BoxGeometry(0.45, 0.24, 28), curbMat);
@@ -602,7 +617,6 @@ export class BridgeEnvironment {
       // Heavy Armored Bastion Pylons + Floodlights
       const pylon = new THREE.Mesh(new THREE.BoxGeometry(1.55, 10.5, 1.65), towerMat);
       pylon.position.set(sign * 8.85, 5.0, -24.6);
-      pylon.castShadow = true;
       group.add(pylon);
 
       const floodBox = new THREE.Mesh(new THREE.BoxGeometry(1.1, 0.55, 0.45), gunmetalMat);
@@ -622,8 +636,6 @@ export class BridgeEnvironment {
       concreteBarrierMat
     );
     rearWall.position.set(0, 0.52, -25.6);
-    rearWall.castShadow = true;
-    rearWall.receiveShadow = true;
     this.endBulkheadGroup.add(rearWall);
 
     const rearHazard = new THREE.Mesh(new THREE.BoxGeometry(17.2, 0.28, 0.48), curbMat);
@@ -648,6 +660,30 @@ export class BridgeEnvironment {
     }
 
     group.add(this.endBulkheadGroup);
+
+    // Overhead Bastion Gantry Arch behind Boss (localZ -23.6 => world bossStartZ - 21.6)
+    for (const sign of [-1, 1]) {
+      const bastionPillar = new THREE.Mesh(new THREE.BoxGeometry(1.05, 11.4, 1.15), towerMat);
+      bastionPillar.position.set(sign * 8.55, 5.7, -23.6);
+      group.add(bastionPillar);
+
+      const archBeacon = new THREE.Mesh(new THREE.OctahedronGeometry(0.28, 0), beaconGlowMat);
+      archBeacon.position.set(sign * 8.55, 11.75, -23.6);
+      group.add(archBeacon);
+    }
+    const bastionBeam = new THREE.Mesh(new THREE.BoxGeometry(18.2, 1.05, 1.25), towerMat);
+    bastionBeam.position.set(0, 11.2, -23.6);
+    group.add(bastionBeam);
+
+    // Crisp Boss Arena Perimeter Threshold & Flank Hazard Strips
+    const thresholdBar = new THREE.Mesh(new THREE.BoxGeometry(12.8, 0.04, 0.42), curbMat);
+    thresholdBar.position.set(0, 0.03, 1.6);
+    group.add(thresholdBar);
+    for (const sign of [-1, 1]) {
+      const sideStrip = new THREE.Mesh(new THREE.BoxGeometry(0.32, 0.04, 26.8), curbMat);
+      sideStrip.position.set(sign * 6.38, 0.03, -11.6);
+      group.add(sideStrip);
+    }
 
     return group;
   }
@@ -810,20 +846,11 @@ export class BridgeEnvironment {
     this.leftConduitMat.color.setHex(palette.leftConduitHex);
     this.rightConduitMat.color.setHex(palette.rightConduitHex);
 
-    // 3. Repaint drifting atmospheric motes in-place (starlight sparkles / embers / storm sparks)
+    // 3. Tint GPU atmospheric motes cleanly via uniforms (zero buffer rebuild)
     const [moteA, moteB, moteC] = palette.moteHexes;
-    for (let i = 0; i < this.moteCount; i++) {
-      const hex = i % 3 === 0 ? moteA : i % 5 === 0 ? moteB : moteC;
-      _moteColor.setHex(hex);
-      const base = i * 3;
-      this.moteColors[base] = _moteColor.r;
-      this.moteColors[base + 1] = _moteColor.g;
-      this.moteColors[base + 2] = _moteColor.b;
-    }
-    const colorAttr = this.atmospherePoints.geometry.getAttribute(
-      'color'
-    ) as THREE.BufferAttribute;
-    colorAttr.needsUpdate = true;
+    this.moteUniforms.uColorA.value.setHex(moteA);
+    this.moteUniforms.uColorB.value.setHex(moteB);
+    this.moteUniforms.uColorC.value.setHex(moteC);
   }
 
   public configureBoardLayout(
@@ -849,7 +876,7 @@ export class BridgeEnvironment {
   }
 
   public configureBossPlatformZ(bossStartZ: number, finiteCampaignTerminus = true): void {
-    this.bossPlatform.position.set(0, 0.01, bossStartZ + 8);
+    this.bossPlatform.position.set(0, 0.01, bossStartZ + 2);
     this.finiteTerminusZ = finiteCampaignTerminus ? bossStartZ - 18 : null;
     this.endBulkheadGroup.visible = finiteCampaignTerminus;
     for (let i = 0; i < this.chunks.length; i++) {
@@ -896,31 +923,8 @@ export class BridgeEnvironment {
         this.finiteTerminusZ === null || chunk.position.z - CHUNK_LENGTH >= this.finiteTerminusZ;
     }
 
-    // Drift golden embers & battlefield ash cleanly across the bridge
-    const posAttr = this.atmospherePoints.geometry.getAttribute(
-      'position'
-    ) as THREE.BufferAttribute;
-    for (let i = 0; i < this.moteCount; i++) {
-      const base = i * 3;
-      let mx = this.motePositions[base] + dt * (0.85 + (i % 4) * 0.22);
-      if (mx > 18) {
-        mx = -18;
-      }
-      this.motePositions[base] = mx;
-
-      let my = this.motePositions[base + 1] + Math.sin(elapsedSeconds * 2.0 + i) * dt * 0.25;
-      if (my < 0.3) my = 8.5;
-      if (my > 9.5) my = 0.4;
-      this.motePositions[base + 1] = my;
-
-      let mz = this.motePositions[base + 2];
-      if (mz > squadZ + 22) {
-        mz -= 145;
-      } else if (mz < squadZ - 125) {
-        mz += 145;
-      }
-      this.motePositions[base + 2] = mz;
-    }
-    posAttr.needsUpdate = true;
+    // Update GPU shader uniforms for drifting atmospheric motes (zero CPU loop or buffer upload)
+    this.moteUniforms.uTime.value = elapsedSeconds;
+    this.moteUniforms.uSquadZ.value = squadZ;
   }
 }

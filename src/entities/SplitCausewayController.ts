@@ -18,7 +18,6 @@ import {
 import { getWeaponDisplaySpec } from '../math/weaponMath';
 import {
   createStaticCoinBadgeTexture,
-  createStaticWeaponBadgeTexture,
   EditableArcadeHpTexture,
   EditableGateTexture,
 } from '../rendering/CanvasLabelCache';
@@ -76,7 +75,7 @@ export type SplitBarrelHitResult =
 const _missResult: SplitBarrelHitResult = { type: 'NONE' };
 
 const GATE_OPACITY_CURVE = [1.0, 0.98, 0.94, 0.90, 0.84, 0.76, 0.64, 0.46, 0.24] as const;
-const HP_OPACITY_CURVE = [1.0, 0.88, 0.64, 0.42, 0.26, 0.14, 0.06, 0.02, 0.0] as const;
+const HP_OPACITY_CURVE = [1.0, 0.16, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0] as const;
 const BADGE_OPACITY_CURVE = [1.0, 0.98, 0.95, 0.92, 0.86, 0.78, 0.66, 0.48, 0.22] as const;
 const BADGE_SCALE_CURVE = [1.0, 1.05, 1.10, 1.14, 1.14, 1.12, 1.06, 0.96, 0.86] as const;
 const PEDESTAL_SCALE_CURVE = [1.0, 1.0, 1.02, 1.02, 1.0, 0.96, 0.90, 0.82, 0.74] as const;
@@ -301,11 +300,6 @@ interface SideQueueVisualSlot {
   readonly coinBadgeMat: THREE.MeshBasicMaterial;
   readonly coinBadgeMesh: THREE.Mesh;
   readonly weaponRigsByTheme: Record<SkinThemeId, Partial<Record<WeaponTierId, ShowcaseWeaponRig>>>;
-  readonly weaponBadgesByTheme: Record<SkinThemeId, Record<WeaponTierId, THREE.Mesh>>;
-  readonly weaponBadgeMatsByTheme: Record<
-    SkinThemeId,
-    Record<WeaponTierId, THREE.MeshBasicMaterial>
-  >;
   boundNodeIndex: number;
   baseTireCount: number;
   flashTimer: number;
@@ -314,8 +308,8 @@ interface SideQueueVisualSlot {
 
 interface SharedQueueMeshes {
   readonly tireTreadTex: THREE.Texture;
-  readonly tireGeo: THREE.TorusGeometry;
-  readonly tireOutlineGeo: THREE.TorusGeometry;
+  readonly tireGeo: THREE.CylinderGeometry;
+  readonly tireOutlineGeo: THREE.CylinderGeometry;
   readonly hubGeo: THREE.CylinderGeometry;
   readonly outlineMat: THREE.MeshBasicMaterial;
   readonly postGeo: THREE.CylinderGeometry;
@@ -519,9 +513,9 @@ export class SplitCausewayController {
 
     const shared: SharedQueueMeshes = {
       tireTreadTex: getTireTreadTexture(),
-      tireGeo: new THREE.TorusGeometry(0.88, 0.24, 10, 18),
-      tireOutlineGeo: new THREE.TorusGeometry(0.88, 0.285, 10, 18),
-      hubGeo: new THREE.CylinderGeometry(0.56, 0.56, 0.32, 12),
+      tireGeo: new THREE.CylinderGeometry(1.02, 1.08, 0.40, 6),
+      tireOutlineGeo: new THREE.CylinderGeometry(1.07, 1.13, 0.44, 6),
+      hubGeo: new THREE.CylinderGeometry(0.62, 0.62, 0.44, 6),
       outlineMat: new THREE.MeshBasicMaterial({
         color: 0x070c14,
         side: THREE.BackSide,
@@ -665,34 +659,32 @@ export class SplitCausewayController {
     milestoneBeamMesh.visible = false;
     group.add(milestoneBeamMesh);
 
-    // 5-Layer Cel-Shaded Stacked Rubber Tire Pile (shrinks tier-by-tier as HP drops!)
+    // 5-Layer Cel-Shaded Stacked Hex Blast-Armor Cassettes (shrinks tier-by-tier as HP drops!)
     const tireStackPivot = new THREE.Group();
     const tireRubberMat = new THREE.MeshStandardMaterial({
-      color: 0x353f4d,
+      color: 0x455264,
       map: shared.tireTreadTex,
-      roughness: 0.56,
-      metalness: 0.16,
+      roughness: 0.42,
+      metalness: 0.48,
       emissive: 0x000000,
     });
     const tireRimMat = new THREE.MeshStandardMaterial({
       color: isRightMegaVault ? 0xffcb3e : 0x6ceef0,
       roughness: 0.28,
-      metalness: 0.52,
+      metalness: 0.56,
       emissive: 0x000000,
     });
 
     const tireLayers: THREE.Group[] = [];
     for (let layer = 0; layer < MAX_TIRE_LAYERS; layer++) {
       const layerGroup = new THREE.Group();
-      layerGroup.position.set(0, 0.25 + layer * 0.42, 0);
-      layerGroup.rotation.y = layer * 0.48;
+      layerGroup.position.set(0, 0.24 + layer * 0.42, 0);
+      layerGroup.rotation.y = layer * (Math.PI / 6);
 
       const tireMesh = new THREE.Mesh(shared.tireGeo, tireRubberMat);
-      tireMesh.rotation.x = Math.PI / 2;
       layerGroup.add(tireMesh);
 
       const tireOutline = new THREE.Mesh(shared.tireOutlineGeo, shared.outlineMat);
-      tireOutline.rotation.x = Math.PI / 2;
       layerGroup.add(tireOutline);
 
       const hubMesh = new THREE.Mesh(shared.hubGeo, tireRimMat);
@@ -779,45 +771,6 @@ export class SplitCausewayController {
     coinBadgeMesh.visible = false;
     rewardPedestalGroup.add(coinBadgeMesh);
 
-    const buildBadgeMatSet = (
-      theme: SkinThemeId
-    ): Record<WeaponTierId, THREE.MeshBasicMaterial> => ({
-      1: new THREE.MeshBasicMaterial({
-        map: createStaticWeaponBadgeTexture(1, theme),
-        transparent: true,
-        depthWrite: false,
-      }),
-      2: new THREE.MeshBasicMaterial({
-        map: createStaticWeaponBadgeTexture(2, theme),
-        transparent: true,
-        depthWrite: false,
-      }),
-      3: new THREE.MeshBasicMaterial({
-        map: createStaticWeaponBadgeTexture(3, theme),
-        transparent: true,
-        depthWrite: false,
-      }),
-      4: new THREE.MeshBasicMaterial({
-        map: createStaticWeaponBadgeTexture(4, theme),
-        transparent: true,
-        depthWrite: false,
-      }),
-      5: new THREE.MeshBasicMaterial({
-        map: createStaticWeaponBadgeTexture(5, theme),
-        transparent: true,
-        depthWrite: false,
-      }),
-    });
-    const buildBadgeMeshSet = (
-      mats: Record<WeaponTierId, THREE.MeshBasicMaterial>
-    ): Record<WeaponTierId, THREE.Mesh> => ({
-      1: new THREE.Mesh(shared.badgeGeo, mats[1]),
-      2: new THREE.Mesh(shared.badgeGeo, mats[2]),
-      3: new THREE.Mesh(shared.badgeGeo, mats[3]),
-      4: new THREE.Mesh(shared.badgeGeo, mats[4]),
-      5: new THREE.Mesh(shared.badgeGeo, mats[5]),
-    });
-
     const weaponRigsByTheme: Record<
       SkinThemeId,
       Partial<Record<WeaponTierId, ShowcaseWeaponRig>>
@@ -825,27 +778,6 @@ export class SplitCausewayController {
       TACTICAL: {},
       UNICORN: {},
     };
-    const weaponBadgeMatsByTheme: Record<
-      SkinThemeId,
-      Record<WeaponTierId, THREE.MeshBasicMaterial>
-    > = {
-      TACTICAL: buildBadgeMatSet('TACTICAL'),
-      UNICORN: buildBadgeMatSet('UNICORN'),
-    };
-    const weaponBadgesByTheme: Record<SkinThemeId, Record<WeaponTierId, THREE.Mesh>> = {
-      TACTICAL: buildBadgeMeshSet(weaponBadgeMatsByTheme.TACTICAL),
-      UNICORN: buildBadgeMeshSet(weaponBadgeMatsByTheme.UNICORN),
-    };
-
-    for (const theme of ['TACTICAL', 'UNICORN'] as const) {
-      for (const t of [1, 2, 3, 4, 5] as const) {
-        const badge = weaponBadgesByTheme[theme][t];
-        badge.position.set(0, 0.98, 0.12);
-        badge.renderOrder = (totalSlots - s) * 2;
-        badge.visible = false;
-        rewardPedestalGroup.add(badge);
-      }
-    }
 
     group.add(rewardPedestalGroup);
     group.visible = false;
@@ -877,8 +809,6 @@ export class SplitCausewayController {
       coinBadgeMat,
       coinBadgeMesh,
       weaponRigsByTheme,
-      weaponBadgesByTheme,
-      weaponBadgeMatsByTheme,
       boundNodeIndex: -1,
       baseTireCount: isRightMegaVault ? 5 : 3,
       flashTimer: 0,
@@ -1200,7 +1130,6 @@ export class SplitCausewayController {
             if (rig) {
               rig.root.visible = match;
             }
-            slot.weaponBadgesByTheme[theme][t].visible = match;
           }
         }
       } else {
@@ -1221,7 +1150,6 @@ export class SplitCausewayController {
             if (rig) {
               rig.root.visible = false;
             }
-            slot.weaponBadgesByTheme[theme][t].visible = false;
           }
         }
       }
@@ -1304,18 +1232,6 @@ export class SplitCausewayController {
       slot.coinBadgeMesh.scale.set(badgeScale, badgeScale, 1);
       slot.coinBadgeMat.opacity = badgeOpacity;
       slot.coinBadgeMat.color.setRGB(brightness, brightness, brightness);
-    }
-
-    const badges = slot.weaponBadgesByTheme[this.skinTheme];
-    const badgeMats = slot.weaponBadgeMatsByTheme[this.skinTheme];
-    for (const t of [1, 2, 3, 4, 5] as const) {
-      const badge = badges[t];
-      if (badge.visible) {
-        badge.scale.set(badgeScale, badgeScale, 1);
-        const mat = badgeMats[t];
-        mat.opacity = badgeOpacity;
-        mat.color.setRGB(brightness, brightness, brightness);
-      }
     }
   }
 
@@ -1780,25 +1696,25 @@ export class SplitCausewayController {
    * Blocks bullets that hit or attempt to cross EITHER solid ballistic Divider Wall
    * (`SPLIT_LEFT_DIVIDER_X = -2.04` or `SPLIT_RIGHT_DIVIDER_X = +2.04`, `z <= dividerTipZ`).
    */
-  public checkDividerWallBlock(bx: number, bz: number, prevBx: number): boolean {
+  public checkDividerWallBlock(bx: number, bz: number, prevBx: number): number | null {
     if (!this.active || this.retractedForBoss) {
-      return false;
+      return null;
     }
     if (bz > this.dividerTipZ + 0.18) {
-      return false;
+      return null;
     }
     for (const wallX of [SPLIT_LEFT_DIVIDER_X, SPLIT_RIGHT_DIVIDER_X] as const) {
       if (Math.abs(bx - wallX) < 0.22) {
-        return true;
+        return wallX;
       }
       if (
         (prevBx < wallX - 0.02 && bx >= wallX - 0.02) ||
         (prevBx > wallX + 0.02 && bx <= wallX + 0.02)
       ) {
-        return true;
+        return wallX;
       }
     }
-    return false;
+    return null;
   }
 
   public tryLeftQueueBulletHit(
@@ -1833,12 +1749,7 @@ export class SplitCausewayController {
     }
 
     if (this.advanceLockTimer > 0 || this.slideProgress > 0.16) {
-      return {
-        type: 'BARREL_HIT',
-        entityId: 699,
-        hitX: bx,
-        hitZ: barrelZ + 0.85,
-      };
+      return _missResult;
     }
 
     this.frontBarrelHp -= damage;
@@ -1908,12 +1819,7 @@ export class SplitCausewayController {
     }
 
     if (this.rightAdvanceLockTimer > 0 || this.rightSlideProgress > 0.16) {
-      return {
-        type: 'BARREL_HIT',
-        entityId: 698,
-        hitX: bx,
-        hitZ: barrelZ + 0.85,
-      };
+      return _missResult;
     }
 
     this.frontRightBarrelHp -= damage;

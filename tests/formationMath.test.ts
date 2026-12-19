@@ -6,6 +6,8 @@ import {
   clampSquadCenterX,
   computeSquadOuterRadius,
   EARLY_RANK_SPACING_X,
+  ELITE_ROW_SPACING_Z,
+  ELITE_SLOT_SPACING_X,
   evalSplitQueueOffsetZ,
   getEliteFormationOffset,
   SOLDIER_VISUAL_OVERHANG_LIMIT_X,
@@ -37,22 +39,25 @@ describe('formationMath', () => {
     getEliteFormationOffset(2, 3, out);
     expect(out.x).toBeCloseTo(EARLY_RANK_SPACING_X);
 
-    // Verify all 40 slots are distinct and stay compact (~1.2-1.6 lanes wide including shoulders)
+    // Verify all 40 slots are distinct, staggered, and stay compact (~1.3–1.6 lanes wide including shoulders)
     const seen = new Set<string>();
     let maxAbsX = 0;
     for (let i = 0; i < 40; i++) {
       getEliteFormationOffset(i, 40, out);
       maxAbsX = Math.max(maxAbsX, Math.abs(out.x));
-      expect(Math.abs(out.x)).toBeLessThanOrEqual(2.65);
+      expect(Math.abs(out.x)).toBeLessThanOrEqual(2.85);
       seen.add(`${out.x.toFixed(3)},${out.z.toFixed(3)}`);
     }
     expect(seen.size).toBe(40);
+
+    expect(ELITE_SLOT_SPACING_X).toBeGreaterThanOrEqual(0.90);
+    expect(ELITE_ROW_SPACING_Z).toBeGreaterThanOrEqual(0.84);
 
     const laneWidth = (BRIDGE_PLAYABLE_HALF_WIDTH * 2) / 3;
     const visualBlobWidth = computeSquadOuterRadius(40) * 2;
     const lanesWide = visualBlobWidth / laneWidth;
     expect(lanesWide).toBeGreaterThanOrEqual(1.2);
-    expect(lanesWide).toBeLessThanOrEqual(1.6);
+    expect(lanesWide).toBeLessThanOrEqual(1.65);
     expect(maxAbsX).toBeGreaterThanOrEqual(2.1);
   });
 
@@ -74,7 +79,7 @@ describe('formationMath', () => {
     // Full 40-soldier blob pushed to far outer lane extends outer flanking soldiers slightly past the bridge curb
     const outerMostSoldierX = clampSquadCenterX(99, 40) + computeSquadOuterRadius(40);
     expect(outerMostSoldierX).toBeGreaterThan(BRIDGE_PLAYABLE_HALF_WIDTH);
-    expect(outerMostSoldierX).toBeLessThanOrEqual(SOLDIER_VISUAL_OVERHANG_LIMIT_X + 0.5);
+    expect(outerMostSoldierX).toBeLessThanOrEqual(SOLDIER_VISUAL_OVERHANG_LIMIT_X + 0.65);
 
     // Off-curb flanking bullet spawn X clamps strictly onto the playable outer-lane rail (±5.10m)
     expect(clampBulletSpawnX(0.4, 0)).toBeCloseTo(0.4, 5);

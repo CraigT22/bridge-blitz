@@ -1,10 +1,7 @@
 import * as THREE from 'three';
 import type { SkinThemeId, TireStackDefinition, WeaponTierId } from '../core/types';
 import { getWeaponDisplaySpec } from '../math/weaponMath';
-import {
-  createStaticWeaponBadgeTexture,
-  EditableArcadeHpTexture,
-} from '../rendering/CanvasLabelCache';
+import { EditableArcadeHpTexture } from '../rendering/CanvasLabelCache';
 import { createGoldCoinPickupGroup } from '../rendering/ProceduralGeometries';
 import {
   createShowcaseWeaponGroup,
@@ -82,7 +79,6 @@ export class TireWeaponStackSlot {
   private readonly pickupPivot = new THREE.Group();
   private readonly coinPickupGroup: THREE.Group;
   private readonly weaponRigsByTheme: Record<SkinThemeId, Record<WeaponTierId, ShowcaseWeaponRig>>;
-  private readonly badgeMeshesByTheme: Record<SkinThemeId, Record<WeaponTierId, THREE.Mesh>>;
   private flashTimer = 0;
   private flashCooldown = 0;
   private spinAngle = 0;
@@ -188,7 +184,6 @@ export class TireWeaponStackSlot {
     this.coinPickupGroup = createGoldCoinPickupGroup();
     this.pickupPivot.add(this.coinPickupGroup);
 
-    const badgeGeo = new THREE.PlaneGeometry(2.18, 0.64);
     const buildWeaponSet = (theme: SkinThemeId): Record<WeaponTierId, ShowcaseWeaponRig> => ({
       1: createShowcaseWeaponGroup(1, theme),
       2: createShowcaseWeaponGroup(2, theme),
@@ -196,21 +191,10 @@ export class TireWeaponStackSlot {
       4: createShowcaseWeaponGroup(4, theme),
       5: createShowcaseWeaponGroup(5, theme),
     });
-    const buildBadgeSet = (theme: SkinThemeId): Record<WeaponTierId, THREE.Mesh> => ({
-      1: new THREE.Mesh(badgeGeo, new THREE.MeshBasicMaterial({ map: createStaticWeaponBadgeTexture(1, theme), transparent: true })),
-      2: new THREE.Mesh(badgeGeo, new THREE.MeshBasicMaterial({ map: createStaticWeaponBadgeTexture(2, theme), transparent: true })),
-      3: new THREE.Mesh(badgeGeo, new THREE.MeshBasicMaterial({ map: createStaticWeaponBadgeTexture(3, theme), transparent: true })),
-      4: new THREE.Mesh(badgeGeo, new THREE.MeshBasicMaterial({ map: createStaticWeaponBadgeTexture(4, theme), transparent: true })),
-      5: new THREE.Mesh(badgeGeo, new THREE.MeshBasicMaterial({ map: createStaticWeaponBadgeTexture(5, theme), transparent: true })),
-    });
 
     this.weaponRigsByTheme = {
       TACTICAL: buildWeaponSet('TACTICAL'),
       UNICORN: buildWeaponSet('UNICORN'),
-    };
-    this.badgeMeshesByTheme = {
-      TACTICAL: buildBadgeSet('TACTICAL'),
-      UNICORN: buildBadgeSet('UNICORN'),
     };
 
     for (const theme of ['TACTICAL', 'UNICORN'] as const) {
@@ -220,7 +204,6 @@ export class TireWeaponStackSlot {
         rig.root.rotation.z = 0.14;
         rig.root.visible = false;
         this.pickupPivot.add(rig.root);
-        this.badgeMeshesByTheme[theme][t].visible = false;
       }
     }
 
@@ -260,7 +243,6 @@ export class TireWeaponStackSlot {
       for (const t of [1, 2, 3, 4, 5] as const) {
         const show = theme === this.skinTheme && this.weaponTier === t;
         this.weaponRigsByTheme[theme][t].root.visible = show;
-        this.badgeMeshesByTheme[theme][t].visible = false;
       }
     }
   }
@@ -401,12 +383,7 @@ export class TireWeaponStackSlot {
       return false;
     }
     const dz = squadZ - this.z;
-    const inLane =
-      this.x < -1
-        ? squadX < -2.35
-        : this.x > 1
-          ? squadX > 2.35
-          : Math.abs(squadX) < 1.32;
+    const inLane = Math.abs(squadX - this.x) < 1.85;
     return dz > -0.22 && dz < 1.08 && inLane;
   }
 

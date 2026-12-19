@@ -81,17 +81,17 @@ function applyBossCelShader(mat: THREE.MeshStandardMaterial, cacheKey: string): 
         `
       )
       .replace(
-        '#include <dithering_fragment>',
+        '#include <tonemapping_fragment>',
         /* glsl */ `
-        #include <dithering_fragment>
         {
-          // 2-band frontal + top cel-saturation lift so camera-facing Boss armor never goes dark in backlight!
+          // 2-band frontal + top cel-saturation lift (applied pre-tonemap so Boss armor keeps clean midtone detail!)
           vec3 wn = vBossWorldNormal / max(0.0001, length(vBossWorldNormal));
           float celBand = smoothstep(-0.26, 0.36, wn.y * 0.58 + wn.z * 0.62 - wn.x * 0.18);
-          gl_FragColor.rgb *= mix(1.06, 1.38, celBand);
+          gl_FragColor.rgb *= mix(0.84, 1.12, celBand);
           float keyRim = smoothstep(0.32, 0.88, max(wn.y, wn.z * 0.82));
-          gl_FragColor.rgb += vec3(0.055, 0.065, 0.085) * keyRim;
+          gl_FragColor.rgb += vec3(0.032, 0.042, 0.058) * keyRim;
         }
+        #include <tonemapping_fragment>
         `
       );
   };

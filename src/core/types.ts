@@ -84,6 +84,11 @@ export interface GateDefinition {
   readonly initialValue: number;
   readonly damagePerIncrement: number;
   readonly isLocked: boolean;
+  /** Hides operator/value behind a mystery '?' curtain until shot or within close range */
+  readonly isMystery?: boolean;
+  /** Optional lateral oscillation amplitude (meters) & angular frequency (rad/s) */
+  readonly oscillateAmp?: number;
+  readonly oscillateSpeed?: number;
 }
 
 export interface GatePairDefinition {
@@ -116,7 +121,19 @@ export interface TireStackDefinition {
   readonly coinReward?: number;
 }
 
-export type WildcardModifierId = 'NONE' | 'SPREAD_FAN' | 'BLAST_BOLTS' | 'COIN_FRENZY';
+export type WildcardModifierId =
+  | 'NONE'
+  | 'SPREAD_FAN'
+  | 'BLAST_BOLTS'
+  | 'COIN_FRENZY'
+  | 'SHIELD_AEGIS'
+  | 'AIR_STRIKE';
+
+export interface WildcardOrbDefinition {
+  readonly z: number;
+  readonly lane: LaneSide | 'CENTER';
+  readonly modifier: Exclude<WildcardModifierId, 'NONE'>;
+}
 
 export type EnemyArchetypeId = 0 | 1 | 2;
 
@@ -188,6 +205,7 @@ export interface StageDefinition {
   readonly gatePairs: GatePairDefinition[];
   readonly tireStacks: TireStackDefinition[];
   readonly enemyWaves: EnemyWaveDefinition[];
+  readonly wildcardOrbs?: ReadonlyArray<WildcardOrbDefinition>;
   readonly midBrute?: MidBridgeBruteDefinition;
   readonly midBrutes?: ReadonlyArray<MidBridgeBruteDefinition>;
   readonly splitCauseway?: SplitCausewayDefinition;
@@ -221,6 +239,8 @@ export interface SaveDataV1 {
   difficulty: DifficultyTier;
   splitCausewayStage: number;
   bestSplitStage: number;
+  unicornUnlocked: boolean;
+  ftueStep: number;
   upgrades: UpgradeLevels;
   highScoreSquad: number;
   bestEndlessDistance: number;
@@ -245,6 +265,7 @@ export interface RunSummary {
   warChestMultiplier: number;
   difficultyMultiplier: number;
   totalCoinsEarned: number;
+  secondChanceUsed?: boolean;
 }
 
 export interface TelemetrySnapshot {
@@ -286,5 +307,9 @@ export interface TelemetrySnapshot {
   wildcard?: WildcardModifierId;
   comboStreak?: number;
   overdriveActive?: boolean;
+  feverCharge?: number;
+  feverActive?: boolean;
+  shieldActive?: boolean;
+  secondChanceUsed?: boolean;
   upgrades: UpgradeLevels;
 }

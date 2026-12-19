@@ -766,6 +766,7 @@ function createUnicornShowcaseWeaponGroup(tier: WeaponTierId): ShowcaseWeaponRig
       spinCluster.add(ring);
     }
 
+    spinCluster.userData.isSpinCluster = true;
     root.add(housing, heartOrb, topHandle, rearGrip, spinCluster);
   } else {
     // Lv5: Royal Alicorn Wand — Sculpted Unicorn Head + Giant Rainbow Spiral Alicorn Horn!
@@ -831,11 +832,42 @@ function createUnicornShowcaseWeaponGroup(tier: WeaponTierId): ShowcaseWeaponRig
   return { tier, root, spinCluster };
 }
 
+const _showcaseTemplateCache: Record<SkinThemeId, Partial<Record<WeaponTierId, ShowcaseWeaponRig>>> = {
+  TACTICAL: {},
+  UNICORN: {},
+};
+
+function cloneShowcaseRig(template: ShowcaseWeaponRig): ShowcaseWeaponRig {
+  const root = template.root.clone(true);
+  let spinCluster: THREE.Group | null = null;
+  if (template.spinCluster) {
+    root.traverse((obj) => {
+      if (!spinCluster && obj instanceof THREE.Group && obj.userData.isSpinCluster) {
+        spinCluster = obj;
+      }
+    });
+  }
+  return { tier: template.tier, root, spinCluster };
+}
+
 /**
- * Builds high-detail multi-part 3D Showcase Weapon Rigs oriented horizontally (+X muzzle)
- * for Supply Pods, Blast Barricades, Split Causeway pedestals, and the 360-degree Armory Turntable!
+ * Builds (and clones from a 10-rig shared geometry/material cache) high-detail multi-part 3D Showcase
+ * Weapon Rigs oriented horizontally (+X muzzle) for Supply Pods, Blast Barricades, Split Causeway, & Armory.
  */
 export function createShowcaseWeaponGroup(
+  tier: WeaponTierId,
+  skinTheme: SkinThemeId = 'TACTICAL'
+): ShowcaseWeaponRig {
+  const cached = _showcaseTemplateCache[skinTheme][tier];
+  if (cached) {
+    return cloneShowcaseRig(cached);
+  }
+  const built = buildUncachedShowcaseWeaponGroup(tier, skinTheme);
+  _showcaseTemplateCache[skinTheme][tier] = built;
+  return cloneShowcaseRig(built);
+}
+
+function buildUncachedShowcaseWeaponGroup(
   tier: WeaponTierId,
   skinTheme: SkinThemeId = 'TACTICAL'
 ): ShowcaseWeaponRig {

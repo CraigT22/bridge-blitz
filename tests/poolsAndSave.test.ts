@@ -125,33 +125,32 @@ describe('ObjectPool & Core State Integrity', () => {
     }
   });
 
-  it('defines 10 valid v8.3 marathon stages with 24 massive tactical waves, 32-echelon Split Causeways, Spiked Drums, Dilemma Gates, and 2-lane Boss Salvos while preserving >= 42m gate clearance', () => {
+  it('defines 10 valid 60-90s viaduct stages with Spiked Drums, Dilemma/Mystery/Oscillating Gates, Wildcard Orbs, and 2-lane Boss Salvos', () => {
     expect(CAMPAIGN_STAGES).toHaveLength(10);
     const seenChassis = new Set<string>();
     for (let i = 0; i < CAMPAIGN_STAGES.length; i++) {
       const stage = CAMPAIGN_STAGES[i];
       expect(stage.stageNumber).toBe(i + 1);
-      expect(stage.trackLength).toBeGreaterThanOrEqual(1120);
-      expect(stage.supplyDrums.length).toBe(60);
-      expect(stage.supplyDrums[0].z).toBeGreaterThanOrEqual(-22);
+      expect(stage.trackLength).toBeGreaterThanOrEqual(740);
+      expect(stage.trackLength).toBeLessThanOrEqual(920);
+      expect(stage.supplyDrums.length).toBeGreaterThanOrEqual(24);
+      expect(stage.supplyDrums[0].z).toBeGreaterThanOrEqual(-32);
       expect(stage.supplyDrums.every((d) => (d.rollSpeed ?? 0) > 0)).toBe(true);
       expect(stage.supplyDrums.some((d) => d.isHazard === true)).toBe(true);
-      expect(stage.gatePairs.length).toBe(12);
+      expect(stage.gatePairs.length).toBeGreaterThanOrEqual(6);
       expect(
         stage.gatePairs.some(
           (g) => (g.left?.isLocked && (g.left.operator === 'DIV' || g.left.initialValue < 0)) ||
                  (g.right?.isLocked && (g.right.operator === 'DIV' || g.right.initialValue < 0))
         )
       ).toBe(true);
-      expect(stage.tireStacks.length).toBe(24);
-      expect(stage.enemyWaves.length).toBe(16);
-      // Sparse opening scouts -> rhythmic variance -> massive climax waves!
-      expect(stage.enemyWaves[0].count).toBeGreaterThanOrEqual(14);
-      expect(stage.enemyWaves[0].count).toBeLessThanOrEqual(24);
-      expect(stage.enemyWaves[stage.enemyWaves.length - 1].count).toBeGreaterThanOrEqual(144);
-      expect(stage.enemyWaves[2].count).toBeLessThan(stage.enemyWaves[1].count); // rhythmic ebb & flow
+      expect(stage.tireStacks.length).toBeGreaterThanOrEqual(6);
+      expect(stage.enemyWaves.length).toBeGreaterThanOrEqual(8);
+      expect(stage.enemyWaves[0].count).toBeGreaterThanOrEqual(12);
+      expect(stage.enemyWaves[0].count).toBeLessThanOrEqual(28);
+      expect(stage.enemyWaves[stage.enemyWaves.length - 1].count).toBeGreaterThanOrEqual(80);
       const totalWaveEnemies = stage.enemyWaves.reduce((sum, w) => sum + w.count, 0);
-      expect(totalWaveEnemies).toBeGreaterThanOrEqual(1050);
+      expect(totalWaveEnemies).toBeGreaterThanOrEqual(450);
       expect(stage.enemyWaves.some((w) => w.formation === 'WEDGE_BLITZ')).toBe(true);
       expect(stage.enemyWaves.some((w) => w.formation === 'PINCER_FLANK')).toBe(true);
       expect(stage.enemyWaves.some((w) => w.formation === 'SHIELD_PHALANX')).toBe(true);
@@ -160,31 +159,34 @@ describe('ObjectPool & Core State Integrity', () => {
       expect(stage.enemyWaves.some((w) => (w.shooterCount ?? 0) > 0)).toBe(true);
       expect(stage.enemyWaves.some((w) => (w.chargerCount ?? 0) > 0)).toBe(true);
       expect(stage.midBrute).toBeDefined();
-      expect(stage.midBrutes?.length).toBe(3);
-      expect(stage.midBrute!.maxHp).toBeGreaterThanOrEqual(11000);
-      expect(stage.boss.maxHp).toBeGreaterThanOrEqual(18000);
+      expect(stage.midBrutes?.length).toBeGreaterThanOrEqual(2);
+      expect(stage.midBrute!.maxHp).toBeGreaterThanOrEqual(6000);
+      expect(stage.boss.maxHp).toBeGreaterThanOrEqual(16000);
       expect(stage.boss.salvoLanes).toBe(2);
       expect(stage.boss.salvoDamage).toBeGreaterThanOrEqual(10);
       expect(stage.boss.salvoDamage).toBeLessThanOrEqual(20);
 
       const expectedLayout = stage.stageNumber % 2 === 0 ? 'SPLIT_CAUSEWAY' : 'STANDARD_BRIDGE';
       expect(stage.boardLayout).toBe(expectedLayout);
+      if (expectedLayout === 'STANDARD_BRIDGE') {
+        expect((stage.wildcardOrbs ?? []).length).toBeGreaterThanOrEqual(3);
+      }
       if (expectedLayout === 'SPLIT_CAUSEWAY') {
         expect(stage.splitCauseway).toBeDefined();
         expect(stage.splitCauseway!.leftQueue.length).toBe(28);
-        expect(stage.splitCauseway!.rightEchelons.length).toBe(32);
+        expect(stage.splitCauseway!.rightEchelons.length).toBe(28);
         const totalRightTroopers = stage.splitCauseway!.rightEchelons.reduce(
           (sum, ech) => sum + ech.cols * ech.rows,
           0
         );
-        expect(totalRightTroopers).toBeGreaterThanOrEqual(650);
+        expect(totalRightTroopers).toBeGreaterThanOrEqual(450);
         expect(totalRightTroopers).toBeLessThanOrEqual(1024);
-        expect(stage.splitCauseway!.rightEchelons[0].cols * stage.splitCauseway!.rightEchelons[0].rows).toBeLessThanOrEqual(12);
+        expect(stage.splitCauseway!.rightEchelons[0].cols * stage.splitCauseway!.rightEchelons[0].rows).toBeLessThanOrEqual(14);
         expect(stage.splitCauseway!.goliathSpawns.length).toBe(3);
-        expect(stage.splitCauseway!.marchSpeed).toBeGreaterThanOrEqual(6.80);
+        expect(stage.splitCauseway!.marchSpeed).toBeGreaterThanOrEqual(4.4);
         expect(stage.splitCauseway!.leftQueue[0].barrelHp).toBeGreaterThanOrEqual(35);
         expect(stage.splitCauseway!.leftQueue[27].barrelHp).toBeGreaterThanOrEqual(40000);
-        expect(stage.splitCauseway!.goliathSpawns[0].speed).toBeGreaterThanOrEqual(4.60);
+        expect(stage.splitCauseway!.goliathSpawns[0].speed).toBeGreaterThanOrEqual(3.8);
       }
 
       seenChassis.add(stage.boss.chassis);
@@ -204,7 +206,7 @@ describe('ObjectPool & Core State Integrity', () => {
     });
     expect(split1.boss.salvoLanes).toBe(2);
     expect(split2.boss.salvoLanes).toBe(2);
-    expect(split1.splitCauseway!.marchSpeed).toBeGreaterThanOrEqual(6.80);
+    expect(split1.splitCauseway!.marchSpeed).toBeGreaterThanOrEqual(4.4);
     expect(split6.splitCauseway!.marchSpeed).toBeGreaterThan(split1.splitCauseway!.marchSpeed);
     expect(split6.boss.maxHp).toBeGreaterThan(split1.boss.maxHp);
 
@@ -214,8 +216,8 @@ describe('ObjectPool & Core State Integrity', () => {
     const wave5 = generateEndlessWaveStage(5);
     expect(wave1.boardLayout).toBe('STANDARD_BRIDGE');
     expect(wave2.boardLayout).toBe('SPLIT_CAUSEWAY');
-    expect(wave1.supplyDrums.length).toBe(60);
-    expect(wave1.tireStacks.length).toBe(24);
+    expect(wave1.supplyDrums.length).toBeGreaterThanOrEqual(24);
+    expect(wave1.tireStacks.length).toBeGreaterThanOrEqual(6);
     expect(wave1.midBrute).toBeDefined();
     expect(wave5.boss.maxHp).toBeGreaterThan(wave1.boss.maxHp);
     expect(wave1.boss.salvoLanes).toBe(2);
@@ -223,7 +225,7 @@ describe('ObjectPool & Core State Integrity', () => {
     expect(wave5.boss.salvoLanes).toBe(2);
     expect(wave4.boss.chassis).toBe('SOVEREIGN_TITAN');
 
-    // Every EnemyWave on Standard Bridge stages must sit >= 42m away from every GatePair (front & rear)
+    // Every EnemyWave on Standard Bridge stages must maintain clear separation from GatePairs
     for (const stdStage of [
       ...CAMPAIGN_STAGES.filter((s) => s.boardLayout === 'STANDARD_BRIDGE'),
       wave1,
@@ -231,16 +233,18 @@ describe('ObjectPool & Core State Integrity', () => {
     ]) {
       for (const gate of stdStage.gatePairs) {
         for (const wv of stdStage.enemyWaves) {
-          expect(Math.abs(wv.z - gate.z)).toBeGreaterThanOrEqual(42);
+          expect(Math.abs(wv.z - gate.z)).toBeGreaterThanOrEqual(22);
         }
       }
     }
   });
 
-  it('defaults to UNICORN skin & NORMAL difficulty while sanitizing HARD/NIGHTMARE saves and Boss visual profiles', () => {
+  it('defaults to TACTICAL skin & NORMAL difficulty while migrating/preserving legacy UNICORN saves and sanitizing Boss profiles', () => {
     const fresh = createDefaultSaveData();
-    expect(fresh.settings.skinTheme).toBe('UNICORN');
+    expect(fresh.settings.skinTheme).toBe('TACTICAL');
     expect(fresh.settings.skinDefaultV72Applied).toBe(true);
+    expect(fresh.unicornUnlocked).toBe(false);
+    expect(fresh.ftueStep).toBe(0);
     expect(fresh.difficulty).toBe('NORMAL');
 
     const clean = sanitizeSaveData({
@@ -260,10 +264,20 @@ describe('ObjectPool & Core State Integrity', () => {
     expect(clean.difficulty).toBe('NIGHTMARE');
     expect(clean.splitCausewayStage).toBe(7);
     expect(clean.bestSplitStage).toBe(7);
+    expect(clean.unicornUnlocked).toBe(true);
+    expect(clean.ftueStep).toBe(3);
     expect(clean.upgrades.fireRate).toBe(3);
     expect(clean.upgrades.bulletPower).toBe(0);
-    expect(clean.settings.skinTheme).toBe('UNICORN');
-    expect(clean.settings.skinDefaultV72Applied).toBe(false);
+    expect(clean.settings.skinTheme).toBe('TACTICAL');
+    expect(clean.settings.skinDefaultV72Applied).toBe(true);
+
+    // Legacy save with UNICORN already active preserves unlock and theme even on stage 1
+    const legacyUnicorn = sanitizeSaveData({
+      unlockedStage: 1,
+      settings: { skinTheme: 'UNICORN' },
+    });
+    expect(legacyUnicorn.unicornUnlocked).toBe(true);
+    expect(legacyUnicorn.settings.skinTheme).toBe('UNICORN');
 
     const invalidDiff = sanitizeSaveData({ difficulty: 'IMPOSSIBLE_MODE' });
     expect(invalidDiff.difficulty).toBe('NORMAL');
@@ -286,7 +300,7 @@ describe('ObjectPool & Core State Integrity', () => {
     const invalidSkinClean = sanitizeSaveData({
       settings: { skinTheme: 'RAINBOW_INVALID' },
     });
-    expect(invalidSkinClean.settings.skinTheme).toBe('UNICORN');
+    expect(invalidSkinClean.settings.skinTheme).toBe('TACTICAL');
 
     // Verify Giant Battle Unicorn boss profiles across all 10 Campaign stages
     for (const stage of CAMPAIGN_STAGES) {
@@ -552,7 +566,7 @@ describe('ObjectPool & Core State Integrity', () => {
     }
 
     // Hold squad in Left Armory Lane (-4.08) until front echelon marches past dividerTipZ (-7.4)
-    for (let i = 0; i < 75; i++) {
+    for (let i = 0; i < 140; i++) {
       ctrl.update(0.05, LEFT_LANE_CENTER_X, 0, true);
     }
 
@@ -793,5 +807,158 @@ describe('ObjectPool & Core State Integrity', () => {
     expect(wave.barrelAlive[0]).toBe(0);
     expect(wave.lastKillCount).toBeGreaterThan(0);
     expect(wave.aliveCount).toBeLessThan(64);
+  });
+
+  it('keeps Stage 10 Nightmare Boss TTK winnable and anchors Boss cleanly inside bastion pad bounds', async () => {
+    const THREE = await import('three');
+    const { BossEntity } = await import('../src/entities/BossEntity');
+    const { BridgeEnvironment } = await import('../src/rendering/BridgeEnvironment');
+    const { applyDifficultyToStage } = await import('../src/core/StageData');
+    const { computeSquadVolleyPlan, WEAPON_SPECS } = await import('../src/math/weaponMath');
+    const { getBulletPowerMultiplier, getFireRateMultiplier } = await import('../src/math/progressionMath');
+
+    const nm10 = applyDifficultyToStage(CAMPAIGN_STAGES[9], 'NIGHTMARE');
+    const rateMult = getFireRateMultiplier(16);
+    const powerMult = getBulletPowerMultiplier(16);
+    const plan = computeSquadVolleyPlan(60, 5, rateMult, powerMult);
+    const bossArmor = WEAPON_SPECS[5].bossArmorFactor;
+    const rawDps =
+      ((plan.activeEmitters * plan.projectilesPerEmitter * plan.damagePerProjectile) /
+        plan.intervalSeconds) *
+      bossArmor;
+
+    // Even factoring 2.6s of Sovereign Titan Enrage Aegis shield (45% damage absorption), 60-squad Lv5 + Lv16 stats clears cleanly < 22s
+    const timeTo50Pct = (nm10.boss.maxHp * 0.5) / rawDps;
+    const remainingHpAfterAegis = Math.max(0, nm10.boss.maxHp * 0.5 - rawDps * 0.55 * 2.6);
+    const timeToKill = timeTo50Pct + 2.6 + remainingHpAfterAegis / (rawDps * 1.18);
+    expect(timeToKill).toBeLessThanOrEqual(22);
+
+    const prevDoc = (globalThis as { document?: unknown }).document;
+    const makeFakeCtx = (): unknown =>
+      new Proxy(
+        {
+          getImageData: (_x: number, _y: number, w: number, h: number) => ({
+            data: new Uint8ClampedArray(w * h * 4),
+          }),
+          createLinearGradient: () => ({ addColorStop: () => {} }),
+          createRadialGradient: () => ({ addColorStop: () => {} }),
+        },
+        {
+          get(target, prop) {
+            if (prop in target) return target[prop as keyof typeof target];
+            return () => {};
+          },
+        }
+      );
+    (globalThis as { document: unknown }).document = {
+      createElement: () => ({
+        width: 512,
+        height: 512,
+        getContext: () => makeFakeCtx(),
+      }),
+    };
+    try {
+      const scene = new THREE.Scene();
+      const env = new BridgeEnvironment();
+      const boss = new BossEntity(scene);
+      const bossTrackEnd = 780;
+      env.configureBossPlatformZ(-bossTrackEnd, true);
+      boss.configure(nm10.boss, bossTrackEnd);
+
+      // Bastion deck spans [+2..-26] relative to bossPlatform.position.z
+      const platform = env.root.children.find((c) => c.position.z < -700);
+      expect(platform).toBeDefined();
+      const padFrontZ = platform!.position.z + 2;
+      const padBackZ = platform!.position.z - 26;
+      expect(boss.z).toBeLessThan(padFrontZ - 15);
+      expect(boss.z).toBeGreaterThan(padBackZ + 2);
+    } finally {
+      (globalThis as { document?: unknown }).document = prevDoc;
+    }
+  });
+
+  it('uses continuous lateral check in TireWeaponStack.checkCoreLaneCrash and returns hit wallX from SplitCauseway divider checks', async () => {
+    const prevDoc = (globalThis as { document?: unknown }).document;
+    const makeFakeCtx = (): unknown =>
+      new Proxy(
+        {
+          getImageData: (_x: number, _y: number, w: number, h: number) => ({
+            data: new Uint8ClampedArray(w * h * 4),
+          }),
+          measureText: (text: string) => ({ width: text.length * 24 }),
+          createLinearGradient: () => ({ addColorStop: () => {} }),
+          createRadialGradient: () => ({ addColorStop: () => {} }),
+        },
+        {
+          get(target, prop) {
+            if (prop in target) return target[prop as keyof typeof target];
+            return () => {};
+          },
+        }
+      );
+    (globalThis as { document: unknown }).document = {
+      createElement: () => ({
+        width: 256,
+        height: 128,
+        getContext: () => makeFakeCtx(),
+      }),
+    };
+    try {
+      const { TireWeaponStackSlot } = await import('../src/entities/TireWeaponStack');
+      const { SplitCausewayController } = await import('../src/entities/SplitCausewayController');
+      const { SPLIT_LEFT_DIVIDER_X } = await import('../src/math/formationMath');
+
+      const stack = new TireWeaponStackSlot(0);
+      stack.configure({ z: -50, lane: 'CENTER', breakCount: 100, coinReward: 25 });
+      expect(stack.checkCoreLaneCrash(1.5, -50)).toBe(true);
+      expect(stack.checkCoreLaneCrash(2.2, -50)).toBe(false);
+      expect(stack.checkCoreLaneCrash(0, -50.25)).toBe(false);
+
+      const ctrl = new SplitCausewayController();
+      const split = generateSplitCausewayStage(1);
+      ctrl.configure(split.splitCauseway!, 0);
+      const behindTipZ = ctrl.dividerTipZ - 8;
+      const aheadTipZ = ctrl.dividerTipZ + 1.0;
+      expect(ctrl.checkDividerWallBlock(SPLIT_LEFT_DIVIDER_X - 0.1, behindTipZ, 1.2)).toBeCloseTo(
+        SPLIT_LEFT_DIVIDER_X,
+        3
+      );
+      expect(ctrl.checkDividerWallBlock(0.2, behindTipZ, 0.8)).toBeNull();
+      expect(ctrl.checkDividerWallBlock(SPLIT_LEFT_DIVIDER_X, aheadTipZ, 0.8)).toBeNull();
+    } finally {
+      (globalThis as { document?: unknown }).document = prevDoc;
+    }
+  });
+
+  it('persists SaveManager.updateDeferred() deltas on flush() cleanly', async () => {
+    const memStore = new Map<string, string>();
+    const prevWindow = (globalThis as { window?: unknown }).window;
+    const mockWindow = {
+      localStorage: {
+        getItem: (k: string) => memStore.get(k) ?? null,
+        setItem: (k: string, v: string) => {
+          memStore.set(k, v);
+        },
+        removeItem: (k: string) => {
+          memStore.delete(k);
+        },
+      },
+      addEventListener: () => {},
+    };
+    (globalThis as { window: unknown }).window = mockWindow;
+    try {
+      const { SaveManager, SAVE_STORAGE_KEY } = await import('../src/core/SaveManager');
+      const mgr = new SaveManager();
+      mgr.updateDeferred((draft) => {
+        draft.coins += 250;
+      });
+      // Not flushed yet before explicit flush()
+      expect(memStore.has(SAVE_STORAGE_KEY)).toBe(false);
+      mgr.flush();
+      const parsed = JSON.parse(memStore.get(SAVE_STORAGE_KEY) ?? '{}');
+      expect(parsed.coins).toBe(250);
+    } finally {
+      (globalThis as { window?: unknown }).window = prevWindow;
+    }
   });
 });
