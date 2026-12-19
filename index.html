@@ -6,17 +6,23 @@
       name="viewport"
       content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover"
     />
+    <meta name="theme-color" content="#08121e" />
+    <meta name="apple-mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
     <title>Bridge Blitz — 3D Tactical Bridge Shooter</title>
+    <link rel="manifest" href="./manifest.webmanifest" />
+    <link rel="apple-touch-icon" href="./icons/apple-touch-icon.png" />
     <link
       rel="icon"
       type="image/svg+xml"
       href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='%232ee884'%3E%3Cpath d='M12 2L4 6v6c0 5.2 3.4 9.9 8 11 4.6-1.1 8-5.8 8-11V6l-8-4z'/%3E%3C/svg%3E"
     />
-    <script type="module" crossorigin src="./assets/index-B2X4wrl0.js"></script>
-    <link rel="stylesheet" crossorigin href="./assets/index-BsZyp8Kg.css">
+    <script type="module" crossorigin src="./assets/index-Dg7cdunZ.js"></script>
+    <link rel="modulepreload" crossorigin href="./assets/three-vendor-DBhBiXos.js">
+    <link rel="stylesheet" crossorigin href="./assets/index-SfMD7A0N.css">
   </head>
   <body>
-    <div id="game-viewport" class="game-viewport" data-skin="UNICORN">
+    <div id="game-viewport" class="game-viewport" data-skin="TACTICAL">
       <div id="canvas-container" class="canvas-container"></div>
 
       <!-- Projected 3D World Overlays (Squad Badge, Heavy Juggernaut HP Bars, Boss Bar, Popups) -->
@@ -30,11 +36,13 @@
         <!-- Boss Segmented Health Bar -->
         <div id="boss-hud" class="boss-hud is-hidden">
           <div class="boss-hud__header">
-            <span id="boss-name-text" class="boss-hud__name">IRON WARDEN MK-I</span>
+            <span id="boss-name-text" class="boss-hud__name">VANGUARD IRONWARDEN</span>
+            <span id="boss-aegis-badge" class="boss-hud__aegis is-hidden">🛡 AEGIS 45%</span>
             <span id="boss-hp-text" class="boss-hud__hp">2200 / 2200</span>
           </div>
           <div class="boss-hud__track">
             <div id="boss-hp-fill" class="boss-hud__fill"></div>
+            <div class="boss-hud__enrage-notch" title="50% Enrage Threshold" aria-hidden="true"></div>
             <div id="boss-hp-segments" class="boss-hud__segments"></div>
           </div>
         </div>
@@ -77,10 +85,6 @@
             </svg>
           </button>
 
-          <div id="combo-badge" class="combo-badge is-hidden" aria-live="polite">
-            <span id="combo-count" class="combo-badge__count">10×</span>
-            <span id="combo-label" class="combo-badge__label">STREAK</span>
-          </div>
         </div>
 
         <!-- Top-Center: Open-Sky Sector Title in PRE_RUN, Compact % Progress + Weapon Pill in Combat -->
@@ -89,7 +93,7 @@
             <div class="sky-stage-banner__header">
               <span id="hub-sector-kicker" class="sky-stage-banner__kicker">SECTOR 1</span>
               <h1 id="hub-sector-title" class="sky-stage-banner__title">MIDNIGHT VIADUCT OUTPOST</h1>
-              <span id="hub-boss-preview" class="sky-stage-banner__sub">BOSS: IRON WARDEN MK-I</span>
+              <span id="hub-boss-preview" class="sky-stage-banner__sub">BOSS: VANGUARD IRONWARDEN</span>
             </div>
             <div id="hub-controls-row" class="hub-controls-row">
               <div id="hub-mode-bar" class="hub-mode-bar" role="tablist" aria-label="Board Mode">
@@ -126,6 +130,19 @@
             <div id="top-difficulty-pill" class="top-difficulty-pill is-hidden">
               <span id="top-difficulty-label" class="top-difficulty-pill__label">HARD 1.5×</span>
             </div>
+            <div id="combo-badge" class="combo-badge is-hidden" aria-live="polite">
+              <span id="combo-count" class="combo-badge__count">10×</span>
+              <span id="combo-label" class="combo-badge__label">STREAK</span>
+            </div>
+            <div id="fever-meter-pill" class="fever-meter-pill is-hidden">
+              <span id="fever-meter-label" class="fever-meter-pill__label">FEVER 0%</span>
+              <div class="fever-meter-pill__track">
+                <div id="fever-meter-fill" class="fever-meter-pill__fill" style="width: 0%"></div>
+              </div>
+            </div>
+            <div id="shield-pill" class="shield-pill is-hidden">
+              <span class="shield-pill__label">🛡 AEGIS</span>
+            </div>
             <div id="wildcard-pill" class="wildcard-pill is-hidden">
               <span id="wildcard-label" class="wildcard-pill__label">SPREAD FAN 7s</span>
             </div>
@@ -151,6 +168,7 @@
       </header>
 
       <!-- Settings Drawer -->
+      <div id="settings-backdrop" class="settings-backdrop is-hidden" aria-hidden="true"></div>
       <aside id="settings-drawer" class="settings-drawer is-hidden" aria-label="Settings">
         <div class="settings-drawer__header">
           <h2 id="settings-drawer-title" class="settings-drawer__title">Tactical Settings</h2>
@@ -343,7 +361,7 @@
                 <h3 id="armory-item-name" class="armory-spec-card__title">SIDEARM PISTOL</h3>
               </div>
               <button id="btn-armory-preview-equip" class="armory-preview-btn" type="button">
-                HOLD ON BRIDGE
+                PREVIEW MODEL
               </button>
             </div>
 
@@ -497,6 +515,9 @@
           </div>
 
           <div class="summary-actions">
+            <button id="btn-summary-second-chance" class="summary-continue-btn summary-continue-btn--shield is-hidden" type="button">
+              🛡 EMERGENCY SHIELD (FREE REVIVE)
+            </button>
             <button id="btn-summary-continue" class="summary-continue-btn summary-continue-btn--next" type="button">
               <span id="summary-continue-label">NEXT SECTOR</span>
               <span id="summary-upgrades-badge" class="summary-upg-badge is-hidden">1 READY!</span>
@@ -513,6 +534,18 @@
         <span id="weapon-evolve-kicker" class="weapon-evolve-banner__kicker">★ STARTER WEAPON EVOLVED! ★</span>
         <strong id="weapon-evolve-title" class="weapon-evolve-banner__title">Lv2 TACTICAL SMG</strong>
       </div>
+
+      <!-- Lightweight Non-Blocking 3-Step FTUE Coach Tooltip -->
+      <div id="ftue-tooltip" class="ftue-tooltip is-hidden" role="status" aria-live="polite">
+        <div class="ftue-tooltip__copy">
+          <span id="ftue-kicker" class="ftue-tooltip__kicker">STEP 1/3 // DEPLOY</span>
+          <p id="ftue-text" class="ftue-tooltip__text">Drag or tap SWIPE TO PLAY to launch!</p>
+        </div>
+        <button id="btn-ftue-dismiss" class="ftue-tooltip__btn" type="button">GOT IT</button>
+      </div>
+
+      <!-- Locked-Content / Mode Status Toast -->
+      <div id="hud-toast" class="hud-toast is-hidden" role="status" aria-live="polite"></div>
 
       <!-- Snappy 280ms Circular Iris-Wipe Retry Transition -->
       <div id="iris-wipe-overlay" class="iris-wipe-overlay is-hidden" aria-hidden="true"></div>
