@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import { getBossVisualProfile } from '../core/StageData';
 import type { BossChassisId, BossDefinition, SkinThemeId, WeaponTierId } from '../core/types';
 import { getWeaponDisplaySpec } from '../math/weaponMath';
+import { applyAnalyticSkyIbl, updateSharedSkyIbl } from './AnalyticSkyIbl';
 import {
   createAllBossChassisRigs,
   type BossChassisRig,
@@ -61,14 +62,34 @@ const ARMORY_CYCLORAMA_FRAGMENT_SHADER = /* glsl */ `
   uniform vec3 uAccentGold;
   varying vec3 vLocalPos;
 
+  float cycHash(vec2 p) {
+    vec3 p3 = fract(vec3(p.xyx) * 0.1031);
+    p3 += dot(p3, p3.yzx + 33.33);
+    return fract((p3.x + p3.y) * p3.z);
+  }
+
+  float cycNoise(vec2 p) {
+    vec2 i = floor(p);
+    vec2 f = fract(p);
+    f = f * f * (3.0 - 2.0 * f);
+    float a = cycHash(i);
+    float b = cycHash(i + vec2(1.0, 0.0));
+    float c = cycHash(i + vec2(0.0, 1.0));
+    float d = cycHash(i + vec2(1.0, 1.0));
+    return mix(mix(a, b, f.x), mix(c, d, f.x), f.y);
+  }
+
   void main() {
     vec3 dir = normalize(vLocalPos);
     float y = vLocalPos.y;
     float r = length(vLocalPos.xz);
 
+    // Subtle matte studio grain breaks smooth gradient banding on mobile OLEDs
+    float wallGrain = (cycNoise(vLocalPos.xz * 0.9 + vec2(y * 1.3, 0.0)) - 0.5) * 0.032;
+
     // Smooth vertical studio cyclorama sweep (matte dark floor & ceiling, softly illuminated mid-backdrop)
     float wallSweep = smoothstep(-1.25, 0.6, y) * (1.0 - smoothstep(4.2, 11.8, y));
-    vec3 col = mix(uBaseCol, uMidCol, wallSweep * 0.82);
+    vec3 col = mix(uBaseCol, uMidCol, wallSweep * 0.82) + wallGrain * uMidCol;
 
     // Soft studio key halo centered behind the turntable so dark cel-outlines & silhouettes pop
     vec3 backAxis = normalize(vec3(0.0, 0.08, -1.0));
@@ -89,15 +110,16 @@ const ARMORY_CYCLORAMA_FRAGMENT_SHADER = /* glsl */ `
     float upperBand = exp(-(upperDy * upperDy)) * wallRing;
     col += uAccentGold * upperBand * 0.10;
 
-    // Seamless matte studio floor shading beneath the hangar apron
+    // Seamless matte studio floor shading beneath the hangar apron with subtle fBm concrete sheen
     float isFloor = 1.0 - smoothstep(-1.20, -1.05, y);
-    float floorGlow = exp(-(r * r) * 0.028);
+    float floorTex = cycNoise(vLocalPos.xz * 1.4) * 0.65 + cycNoise(vLocalPos.xz * 3.6) * 0.35;
+    float floorGlow = exp(-(r * r) * 0.028) * (0.85 + 0.30 * floorTex);
     float ringWave = abs(fract(r * 0.25) - 0.5);
     float floorRing =
       smoothstep(0.045, 0.0, ringWave) *
       smoothstep(13.8, 5.2, r) *
       smoothstep(2.8, 5.6, r);
-    vec3 floorCol = uBaseCol * 0.92 + uAccentCol * (floorGlow * 0.16 + floorRing * 0.14);
+    vec3 floorCol = uBaseCol * (0.88 + floorTex * 0.10) + uAccentCol * (floorGlow * 0.18 + floorRing * 0.14);
     col = mix(col, floorCol, isFloor);
 
     gl_FragColor = vec4(col, 1.0);
@@ -265,8 +287,12 @@ export class SceneManager {
 
     this.armoryApronMat = new THREE.MeshStandardMaterial({
       color: 0x1e1330,
-      roughness: 0.44,
-      metalness: 0.40,
+      roughness: 0.84,
+      metalness: 0.56,
+    });
+    applyAnalyticSkyIbl(this.armoryApronMat, 'armory-pedestal-ibl-v1', {
+      strength: 0.92,
+      forceStudio: true,
     });
     const hangarApron = new THREE.Mesh(
       new THREE.CylinderGeometry(5.4, 5.8, 0.34, 8),
@@ -277,8 +303,12 @@ export class SceneManager {
 
     this.armoryDaisBaseMat = new THREE.MeshStandardMaterial({
       color: 0x2a1b42,
-      roughness: 0.34,
-      metalness: 0.44,
+      roughness: 0.72,
+      metalness: 0.60,
+    });
+    applyAnalyticSkyIbl(this.armoryDaisBaseMat, 'armory-pedestal-ibl-v1', {
+      strength: 0.96,
+      forceStudio: true,
     });
     const daisBase = new THREE.Mesh(
       new THREE.CylinderGeometry(1.75, 1.98, 0.28, 8),
@@ -289,8 +319,12 @@ export class SceneManager {
 
     this.armoryDaisInnerMat = new THREE.MeshStandardMaterial({
       color: 0x3b285c,
-      roughness: 0.28,
-      metalness: 0.46,
+      roughness: 0.62,
+      metalness: 0.64,
+    });
+    applyAnalyticSkyIbl(this.armoryDaisInnerMat, 'armory-pedestal-ibl-v1', {
+      strength: 1.0,
+      forceStudio: true,
     });
     const daisInner = new THREE.Mesh(
       new THREE.CylinderGeometry(1.32, 1.44, 0.14, 8),
@@ -298,6 +332,20 @@ export class SceneManager {
     );
     daisInner.position.set(0, -0.60, 0);
     this.armoryRoot.add(daisInner);
+
+    // Subtle studio AO skirt darkening the pedestal-to-apron junction
+    const daisAoSkirt = new THREE.Mesh(
+      new THREE.RingGeometry(1.72, 2.55, 24),
+      new THREE.MeshBasicMaterial({
+        color: 0x04060c,
+        transparent: true,
+        opacity: 0.46,
+        depthWrite: false,
+      })
+    );
+    daisAoSkirt.rotation.x = -Math.PI / 2;
+    daisAoSkirt.position.set(0, -0.865, 0);
+    this.armoryRoot.add(daisAoSkirt);
 
     this.armoryRingMat = new THREE.MeshBasicMaterial({
       color: getWeaponDisplaySpec(this.armoryWeaponTier, this.skinTheme).colorHex,
@@ -419,6 +467,21 @@ export class SceneManager {
     window.addEventListener('resize', this.handleResize);
   }
 
+  public setArmorySurfaceMaps(normalMap: THREE.Texture, roughnessMap: THREE.Texture): void {
+    this.armoryApronMat.normalMap = normalMap;
+    this.armoryApronMat.normalScale = new THREE.Vector2(0.14, 0.14);
+    this.armoryApronMat.roughnessMap = roughnessMap;
+    this.armoryApronMat.needsUpdate = true;
+
+    const daisScale = new THREE.Vector2(0.28, 0.28);
+    for (const mat of [this.armoryDaisBaseMat, this.armoryDaisInnerMat]) {
+      mat.normalMap = normalMap;
+      mat.normalScale = daisScale;
+      mat.roughnessMap = roughnessMap;
+      mat.needsUpdate = true;
+    }
+  }
+
   private applyVisualTheme(): void {
     const biomeIdx = getBiomeIndex(this.biomeStage);
     this.activeBiomeIndex = biomeIdx;
@@ -437,6 +500,10 @@ export class SceneManager {
     setRawShaderColorHex(this.skyUniforms.uCelestialCol.value, palette.skyCelestialHex);
     setRawShaderColorHex(this.skyUniforms.uFlareCol.value, palette.skyFlareHex);
     this.skyUniforms.uLightningAmp.value = palette.skyLightningAmp;
+
+    // 1b. Update zero-FBO analytic sky/studio IBL & per-biome ACES Filmic exposure
+    updateSharedSkyIbl(palette, this.skinTheme, this.wasInArmory);
+    this.renderer.toneMappingExposure = this.wasInArmory ? 1.22 : palette.exposure;
 
     // 2. Update scene background & exponential fog
     this.sceneBgColor.setHex(palette.backgroundHex);
@@ -633,10 +700,12 @@ export class SceneManager {
     const desktopBlend = p < 0.25 ? 1 - p / 0.25 : 0;
     this.armoryRoot.visible = isArmory;
 
-    // Toggle brighter warm-white pedestal key fill light on Armory transitions (zero extra point lights)
+    // Toggle brighter warm-white pedestal key fill light + studio IBL on Armory transitions (zero extra point lights)
     if (isArmory !== this.wasInArmory) {
       this.wasInArmory = isArmory;
       const palette = getBiomeVisualPalette(this.skinTheme, this.biomeStage);
+      updateSharedSkyIbl(palette, this.skinTheme, isArmory);
+      this.renderer.toneMappingExposure = isArmory ? 1.22 : palette.exposure;
       if (isArmory) {
         this.frontalFillLight.color.setHex(0xfff8f2);
         this.frontalFillLight.intensity = 1.78;

@@ -1342,19 +1342,30 @@ export class HudController {
     }, 260);
   }
 
-  public flashScreenFeedback(kind: 'damage' | 'powerup' | 'boss_break'): void {
+  public setArmoryFocusMode(active: boolean): void {
+    this.screenFeedbackVignetteEl.classList.toggle('is-armory', active);
+  }
+
+  public flashScreenFeedback(kind: 'damage' | 'powerup' | 'boss_break' | 'hype_surge'): void {
     if (this.vignetteFlashTimer) {
       window.clearTimeout(this.vignetteFlashTimer);
       this.vignetteFlashTimer = 0;
     }
-    this.screenFeedbackVignetteEl.classList.remove('is-damage', 'is-powerup', 'is-boss-break');
+    this.screenFeedbackVignetteEl.classList.remove(
+      'is-damage',
+      'is-powerup',
+      'is-boss-break',
+      'is-hype-surge'
+    );
     void this.screenFeedbackVignetteEl.offsetWidth;
     const cls =
       kind === 'damage'
         ? 'is-damage'
         : kind === 'powerup'
           ? 'is-powerup'
-          : 'is-boss-break';
+          : kind === 'hype_surge'
+            ? 'is-hype-surge'
+            : 'is-boss-break';
     this.screenFeedbackVignetteEl.classList.add(cls);
     this.vignetteFlashTimer = window.setTimeout(() => {
       this.screenFeedbackVignetteEl.classList.remove(cls);
@@ -1369,10 +1380,14 @@ export class HudController {
       return;
     }
     const prevStreak = this.lastComboStreak;
+    const prevFever = this.lastComboFever;
     this.lastComboStreak = cleanStreak;
     this.lastComboFever = effectiveFever;
 
     this.screenFeedbackVignetteEl.classList.toggle('is-fever', effectiveFever);
+    if (effectiveFever && !prevFever) {
+      this.flashScreenFeedback('hype_surge');
+    }
 
     if (cleanStreak < 10) {
       this.comboBadgeEl.classList.add('is-hidden');

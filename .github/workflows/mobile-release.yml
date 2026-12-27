@@ -109,19 +109,15 @@ jobs:
       - name: Publish APK to GitHub Releases
         uses: softprops/action-gh-release@v2
         with:
-          tag_name: v8.9.0
-          name: Bridge Blitz v8.9.0 — Starter Weapon Evolution & Snappy One-More-Run Loop APK
+          tag_name: v9.2.0
+          name: Bridge Blitz v9.2.0 — Stylized PBR Viaduct, Evening Ocean & Volumetric Lighting APK
           body: |
-            ### Bridge Blitz v8.9.0 — Starter Weapon Evolution & Snappy "One More Run" Loop (`versionCode 30`)
-            - **Direct Chrome Download (installs cleanly over previous versions while keeping saved progress!)**: [BridgeBlitz-Pixel10XL.apk](https://raw.githubusercontent.com/CraigT22/bridge-blitz/gh-pages/download/BridgeBlitz-Pixel10XL.apk?v=30)
-            - **What's New in v8.9.0**:
-              - **Permanent Starter Weapon Evolution**: Upgrading Damage (`Magic Power` / `Ordnance`) permanently evolves the starter weapon your squad wields on the hub bridge and at run launch — pure honest power fantasy with zero HP rubber-banding:
-                - `Lv0–3` → **Tier 1** (`Star Wand` / `Sidearm Pistol`)
-                - `Lv4–8` → **Tier 2** (`Uni-Horn` / `Tactical SMG`)
-                - `Lv9–14` → **Tier 3** (`Wing Wand` / `Assault Rifle`)
-                - `Lv15+` → **Tier 4** (`Prism Horn` / `Rotary Minigun`)
-                - **Tier 5** (`Starlight Cannon` / `Plasma Pulse`) remains the pinnacle mid-run pickup!
-              - **3D Weapon Evolution Sweep Showcase**: Crossing `Lv4`, `Lv9`, or `Lv15` launches a spinning 3D weapon sweep right in front of the camera, triggers a full-squad radiant gold glow + golden shockwave + confetti shower + victory fanfare, and flashes the milestone banner!
-              - **Compact Fast Defeat Card & 280ms Circular Iris-Wipe Loop**: Shortened wipeout slow-mo from `0.8s` to `0.35s`, streamlined Defeat modal to Hero Coin Payout + Progress Bar + prominent **`NEXT`** (`N UPGRADES!` badge) + **`INSTANT RETRY`** underneath, with a crisp 280ms circular iris-wipe right back to the bridge.
-              - **Juicy Hub Upgrade Cards & Live Coin Pops**: Added an evolution progress meter + pulsing golden **`★ EVOLVE!`** state on the Damage card, **press-and-hold rapid upgrading** across all cards, floating **`-cost`** spend pops under the bouncing wallet pill, and snappier per-kill floating coin pops in combat.
+            ### Bridge Blitz v9.2.0 — Zero-FBO Visual Overhaul (`versionCode 31`)
+            - **Direct Chrome Download (installs cleanly over previous versions while keeping saved progress!)**: [BridgeBlitz-Pixel10XL.apk](https://raw.githubusercontent.com/CraigT22/bridge-blitz/gh-pages/download/BridgeBlitz-Pixel10XL.apk?v=31)
+            - **What's New in v9.2.0**:
+              - **Analytic Sky & Studio IBL + Procedural PBR**: Zero-FBO evening sky & Armory softbox reflections paired with tileable periodic fBm wet-puddle roughness maps, wrap-around Sobel normal maps, and a 3-lane Split Causeway deck aligned to the dividers.
+              - **Evening Ocean Reflections & Wave-Crest SSS**: Fresnel sky/aurora/celestial reflections, periodic viaduct streetlamp & tower beacon reflections cleanly masked past the boss terminus, and backlit wave-crest subsurface scattering.
+              - **Volumetric Lighting & Sky Rays**: Instanced streetlamp & Boss Bastion floodlight cones, beacon halos, 3-octave domain-warped clouds, and crepuscular rays — tuned to keep gate math razor-sharp.
+              - **Contact Shadows, Boss Alignment & Vertex AO**: Fixed Boss shadow elevation (`y=0.048`) and hazard ring z-fighting (`y=0.052`), feathered directional shadows across gates, barricades, drums, dividers, and units, plus subtle baked vertex AO.
+              - **Biome Weather, Impact Sparks, Unicorn SSS & Vignette**: Biome-matched GPU rain/embers/snow/starlight, velocity-stretched additive impact sparks & magnetized coins, Unicorn Boss backlit subsurface scatter, brushed-metal Armory hangar floor, per-biome exposure, and hype speed-line framing.
           files: BridgeBlitz-Pixel10XL.apk

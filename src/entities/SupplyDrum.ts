@@ -17,6 +17,11 @@ import {
   createShowcaseWeaponGroup,
   type ShowcaseWeaponRig,
 } from '../rendering/WeaponRigFactory';
+import {
+  createPeriodicNormalMapFromCanvas,
+  getSharedRadialShadowTexture,
+} from '../rendering/ProceduralTextures';
+import { applyAnalyticSkyIbl } from '../rendering/AnalyticSkyIbl';
 
 export const DRUM_HIT_RADIUS_X = 1.72;
 export const ROLLING_BARREL_DEFAULT_SPEED = 3.2;
@@ -86,17 +91,33 @@ function createFallbackTexture(): THREE.Texture {
 }
 
 /**
- * Ribbed Titanium-Armor Rolling Barrel Texture with high-contrast circumferential stripes & rivets
- * so local X-axis rolling motion reads unmistakably on mobile screens!
+ * Ribbed Titanium-Armor Rolling Barrel Texture Set (Albedo + Sobel Normal + Roughness)
+ * with high-contrast circumferential stripes & rivets so local X-axis rolling motion pops!
  */
-function createRollingBarrelTexture(): THREE.Texture {
+interface RollingBarrelMaps {
+  readonly albedo: THREE.Texture;
+  readonly normal: THREE.Texture | null;
+  readonly roughness: THREE.Texture | null;
+}
+
+function createRollingBarrelMaps(): RollingBarrelMaps {
   if (typeof document === 'undefined') {
-    return createFallbackTexture();
+    return { albedo: createFallbackTexture(), normal: null, roughness: null };
   }
   const canvas = document.createElement('canvas');
   canvas.width = 256;
   canvas.height = 256;
   const ctx = canvas.getContext('2d')!;
+
+  const hCanvas = document.createElement('canvas');
+  hCanvas.width = 256;
+  hCanvas.height = 256;
+  const hCtx = hCanvas.getContext('2d')!;
+
+  const rCanvas = document.createElement('canvas');
+  rCanvas.width = 256;
+  rCanvas.height = 256;
+  const rCtx = rCanvas.getContext('2d')!;
 
   const grad = ctx.createLinearGradient(0, 0, 0, 256);
   grad.addColorStop(0, '#2a3c54');
@@ -107,6 +128,11 @@ function createRollingBarrelTexture(): THREE.Texture {
   ctx.fillStyle = grad;
   ctx.fillRect(0, 0, 256, 256);
 
+  hCtx.fillStyle = '#909090';
+  hCtx.fillRect(0, 0, 256, 256);
+  rCtx.fillStyle = '#848484';
+  rCtx.fillRect(0, 0, 256, 256);
+
   // 8 circumferential ribbed barrel staves + alternating high-contrast warning chevrons so spin pops!
   const panelCount = 8;
   const panelW = 256 / panelCount;
@@ -115,27 +141,51 @@ function createRollingBarrelTexture(): THREE.Texture {
     ctx.fillStyle = i % 2 === 0 ? 'rgba(215, 240, 255, 0.16)' : 'rgba(10, 18, 30, 0.22)';
     ctx.fillRect(x, 0, panelW, 256);
 
-    // Dark axial stave groove
+    // Dark axial stave groove in albedo, height, and matte roughness
     ctx.fillStyle = 'rgba(8, 14, 24, 0.82)';
     ctx.fillRect(x, 0, 4, 256);
+    hCtx.fillStyle = '#222222';
+    hCtx.fillRect(x, 0, 4, 256);
+    rCtx.fillStyle = '#d4d4d4';
+    rCtx.fillRect(x, 0, 4, 256);
 
-    // Glowing cyan/gold rolling marker bands (alternating every stave for crisp spin visibility)
+    // Glowing cyan/gold rolling marker bands (glossy painted enamel)
     ctx.fillStyle = i % 2 === 0 ? 'rgba(64, 248, 224, 0.72)' : 'rgba(255, 206, 68, 0.68)';
     ctx.fillRect(x + 7, 118, panelW - 12, 20);
+    hCtx.fillStyle = '#b0b0b0';
+    hCtx.fillRect(x + 7, 118, panelW - 12, 20);
+    rCtx.fillStyle = '#4c4c4c';
+    rCtx.fillRect(x + 7, 118, panelW - 12, 20);
 
-    // Corner rivets
+    // Corner rivets (raised metallic dots)
     ctx.fillStyle = 'rgba(220, 240, 255, 0.72)';
-    ctx.fillRect(x + 8, 36, 5, 5);
-    ctx.fillRect(x + panelW - 12, 36, 5, 5);
-    ctx.fillRect(x + 8, 214, 5, 5);
-    ctx.fillRect(x + panelW - 12, 214, 5, 5);
+    hCtx.fillStyle = '#ececec';
+    rCtx.fillStyle = '#383838';
+    for (const [rx, ry] of [
+      [x + 8, 36],
+      [x + panelW - 12, 36],
+      [x + 8, 214],
+      [x + panelW - 12, 214],
+    ]) {
+      ctx.fillRect(rx, ry, 5, 5);
+      hCtx.fillRect(rx, ry, 5, 5);
+      rCtx.fillRect(rx, ry, 5, 5);
+    }
   }
 
-  const tex = new THREE.CanvasTexture(canvas);
-  tex.wrapS = THREE.RepeatWrapping;
-  tex.wrapT = THREE.ClampToEdgeWrapping;
-  tex.colorSpace = THREE.SRGBColorSpace;
-  return tex;
+  const albedo = new THREE.CanvasTexture(canvas);
+  albedo.wrapS = THREE.RepeatWrapping;
+  albedo.wrapT = THREE.ClampToEdgeWrapping;
+  albedo.colorSpace = THREE.SRGBColorSpace;
+
+  const normal = createPeriodicNormalMapFromCanvas(hCanvas, 2.0, 1, 1);
+  normal.wrapT = THREE.ClampToEdgeWrapping;
+
+  const roughness = new THREE.CanvasTexture(rCanvas);
+  roughness.wrapS = THREE.RepeatWrapping;
+  roughness.wrapT = THREE.ClampToEdgeWrapping;
+
+  return { albedo, normal, roughness };
 }
 
 /**
@@ -320,7 +370,8 @@ function createHazardWarningTexture(): THREE.Texture {
   return tex;
 }
 
-export const SHARED_DRUM_TEX = createRollingBarrelTexture();
+const SHARED_DRUM_MAPS = createRollingBarrelMaps();
+export const SHARED_DRUM_TEX = SHARED_DRUM_MAPS.albedo;
 export const SHARED_BARREL_GEOS = createRollingBarrelGeometries();
 export const SHARED_GLOW_TEX = createPlasmaHaloTexture();
 export const SHARED_HAZARD_SIGN_TEX = createHazardWarningTexture();
@@ -382,33 +433,39 @@ export class SupplyDrumSlot {
   constructor(slotIndex: number) {
     this.entityId = 300 + slotIndex;
 
-    // Grounded contact shadow beneath rolling barrel
+    // Grounded feathered directional contact shadow beneath rolling barrel (offset slightly along evening sun)
     const shadow = new THREE.Mesh(
-      new THREE.CircleGeometry(1.74, 10),
+      new THREE.PlaneGeometry(3.65, 4.05),
       new THREE.MeshBasicMaterial({
-        color: 0x05080d,
+        map: getSharedRadialShadowTexture(),
         transparent: true,
-        opacity: 0.48,
+        opacity: 0.72,
         depthWrite: false,
       })
     );
     shadow.rotation.x = -Math.PI / 2;
-    shadow.position.set(0, 0.02, 0.08);
+    shadow.position.set(0.22, 0.022, 0.34);
     this.root.add(shadow);
 
     this.drumMat = new THREE.MeshStandardMaterial({
       color: 0xffffff,
-      map: SHARED_DRUM_TEX,
-      roughness: 0.36,
-      metalness: 0.34,
+      map: SHARED_DRUM_MAPS.albedo,
+      normalMap: SHARED_DRUM_MAPS.normal,
+      normalScale: new THREE.Vector2(0.52, 0.52),
+      roughnessMap: SHARED_DRUM_MAPS.roughness,
+      roughness: 0.88,
+      metalness: 0.44,
       emissive: 0x000000,
     });
+    applyAnalyticSkyIbl(this.drumMat, 'supply-drum-ibl-v1', { strength: 0.78 });
+
     this.hoopMat = new THREE.MeshStandardMaterial({
       color: 0x8aa4bf,
-      roughness: 0.28,
-      metalness: 0.48,
+      roughness: 0.24,
+      metalness: 0.62,
       emissive: 0x000000,
     });
+    applyAnalyticSkyIbl(this.hoopMat, 'supply-drum-hoop-ibl-v1', { strength: 0.86 });
 
     // Center drumBodyGroup at y = 1.26 (1.24x scale) so local X-axis rotation rolls flush on the viaduct deck!
     this.drumBodyGroup.position.set(0, 1.26, 0);

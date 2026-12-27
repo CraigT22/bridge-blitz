@@ -3,6 +3,7 @@ import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js
 import type { SkinThemeId, WeaponTierId } from '../core/types';
 import { getWeaponDisplaySpec } from '../math/weaponMath';
 import { attachWeldedOutlineNormals } from './ProceduralGeometries';
+import { applyAnalyticSkyIbl } from './AnalyticSkyIbl';
 
 export interface ShowcaseWeaponRig {
   readonly tier: WeaponTierId;
@@ -558,29 +559,32 @@ function createUnicornShowcaseWeaponGroup(tier: WeaponTierId): ShowcaseWeaponRig
     emissive: 0x401a38,
     emissiveIntensity: 0.22,
     roughness: 0.20,
-    metalness: 0.28,
+    metalness: 0.34,
   });
   const pastelPinkMat = new THREE.MeshStandardMaterial({
     color: 0xff85d0,
     emissive: 0x5c1040,
     emissiveIntensity: 0.24,
-    roughness: 0.28,
-    metalness: 0.22,
+    roughness: 0.26,
+    metalness: 0.28,
   });
   const hotPinkMat = new THREE.MeshStandardMaterial({
     color: 0xff2e93,
     emissive: 0x800f48,
     emissiveIntensity: 0.34,
-    roughness: 0.26,
-    metalness: 0.30,
+    roughness: 0.24,
+    metalness: 0.36,
   });
   const goldMat = new THREE.MeshStandardMaterial({
     color: 0xffcf38,
     emissive: 0x6e4800,
     emissiveIntensity: 0.28,
-    roughness: 0.24,
-    metalness: 0.56,
+    roughness: 0.20,
+    metalness: 0.72,
   });
+  for (const m of [pearlMat, pastelPinkMat, hotPinkMat, goldMat]) {
+    applyAnalyticSkyIbl(m, 'showcase-weapon-ibl-v1', { strength: 0.88 });
+  }
   const glowMat = new THREE.MeshBasicMaterial({
     color: accentHex,
   });
@@ -883,15 +887,15 @@ function buildUncachedShowcaseWeaponGroup(
     color: 0x3b4f68,
     emissive: 0x101c2d,
     emissiveIntensity: 0.36,
-    roughness: 0.34,
-    metalness: 0.28,
+    roughness: 0.32,
+    metalness: 0.48,
   });
   const brushedSteelMat = new THREE.MeshStandardMaterial({
     color: 0xa2b8cf,
     emissive: 0x1a2a3e,
     emissiveIntensity: 0.28,
-    roughness: 0.26,
-    metalness: 0.30,
+    roughness: 0.22,
+    metalness: 0.62,
   });
   const polymerMat = new THREE.MeshStandardMaterial({
     color: 0x2f4058,
@@ -904,9 +908,12 @@ function buildUncachedShowcaseWeaponGroup(
     color: accentHex,
     emissive: accentHex,
     emissiveIntensity: tier === 5 ? 0.65 : 0.34,
-    roughness: 0.28,
-    metalness: 0.26,
+    roughness: 0.26,
+    metalness: 0.34,
   });
+  for (const m of [gunmetalMat, brushedSteelMat, polymerMat, accentMat]) {
+    applyAnalyticSkyIbl(m, 'showcase-weapon-ibl-v1', { strength: 0.90 });
+  }
   const glowMat = new THREE.MeshBasicMaterial({
     color: accentHex,
   });

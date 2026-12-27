@@ -1,7 +1,9 @@
 import * as THREE from 'three';
 import type { BossChassisId } from '../core/types';
+import { injectAnalyticSkyIblIntoShader } from './AnalyticSkyIbl';
 import type { BossChassisRig } from './BossRigFactory';
 import { attachWeldedOutlineNormals } from './ProceduralGeometries';
+import { getSharedRadialShadowTexture } from './ProceduralTextures';
 
 function createUnicornBossOutlineMaterial(): THREE.MeshBasicMaterial {
   const mat = new THREE.MeshBasicMaterial({
@@ -29,16 +31,20 @@ function createUnicornBossOutlineMaterial(): THREE.MeshBasicMaterial {
 }
 
 const _sharedUnicornBossOutlineMat = createUnicornBossOutlineMaterial();
+const SHARED_UNICORN_BOSS_SHADER_KEY = 'unicorn-boss-cel-sss-ibl-v88';
 
-function applyUnicornBossCelShader(mat: THREE.MeshStandardMaterial, cacheKey: string): void {
-  mat.customProgramCacheKey = () => cacheKey;
+function applyUnicornBossCelShader(mat: THREE.MeshStandardMaterial): void {
+  mat.customProgramCacheKey = () => SHARED_UNICORN_BOSS_SHADER_KEY;
   mat.onBeforeCompile = (shader) => {
+    injectAnalyticSkyIblIntoShader(shader, { strength: 0.65 });
+
     shader.vertexShader = shader.vertexShader
       .replace(
         '#include <common>',
         /* glsl */ `
         #include <common>
         varying vec3 vUniBossNormal;
+        varying vec3 vUniBossWorldPos;
         `
       )
       .replace(
@@ -48,6 +54,7 @@ function applyUnicornBossCelShader(mat: THREE.MeshStandardMaterial, cacheKey: st
         {
           vec3 bwn = mat3(modelMatrix) * objectNormal;
           vUniBossNormal = bwn / max(0.0001, length(bwn));
+          vUniBossWorldPos = (modelMatrix * vec4(transformed, 1.0)).xyz;
         }
         `
       );
@@ -58,6 +65,7 @@ function applyUnicornBossCelShader(mat: THREE.MeshStandardMaterial, cacheKey: st
         /* glsl */ `
         #include <common>
         varying vec3 vUniBossNormal;
+        varying vec3 vUniBossWorldPos;
         `
       )
       .replace(
@@ -69,6 +77,17 @@ function applyUnicornBossCelShader(mat: THREE.MeshStandardMaterial, cacheKey: st
           gl_FragColor.rgb *= mix(0.84, 1.06, celBand);
           float skyRim = smoothstep(0.45, 0.90, wn.y);
           gl_FragColor.rgb += vec3(0.032, 0.052, 0.075) * skyRim;
+
+          // Subtle backlit subsurface wrap translucency on pearlescent coat, wings & rainbow mane
+          vec3 viewDir = cameraPosition - vUniBossWorldPos;
+          viewDir /= max(0.0001, length(viewDir));
+          vec3 celLightDir = normalize(vec3(-0.24, 0.14, -0.96));
+          float backScatter = pow(max(0.0001, dot(viewDir, -celLightDir + wn * 0.35)), 2.6);
+          float fresnelRim = pow(max(0.0001, 1.0 - max(0.0, dot(wn, viewDir))), 2.2);
+          float sssTerm = (backScatter * 0.14 + fresnelRim * 0.07);
+          vec3 sssHue = mix(vec3(1.0, 0.72, 0.92), uIblCelestial * 0.85 + vec3(0.30), 0.45);
+          gl_FragColor.rgb += sssHue * sssTerm;
+
           gl_FragColor.rgb = min(gl_FragColor.rgb, vec3(2.4));
         }
         #include <tonemapping_fragment>
@@ -114,46 +133,46 @@ interface UnicornBossMatSet {
   flashMaterials: THREE.MeshStandardMaterial[];
 }
 
-function createUnicornBossMaterials(tag: string): UnicornBossMatSet {
+function createUnicornBossMaterials(): UnicornBossMatSet {
   // Note: `darkSteelMat` on BossChassisRig is preserved without color-overwrite by `BossEntity.configure`,
   // making it ideal for the luminous Pearl-Alabaster Equine Coat while `primaryMat`, `accentMat`, `trimMat`
   // receive the stage's Royal-Blue, Kelly-Green, and Royal-Gold team barding colors!
   const primaryMat = new THREE.MeshStandardMaterial({
     color: 0x1864f2,
     roughness: 0.28,
-    metalness: 0.28,
+    metalness: 0.32,
   });
   const accentMat = new THREE.MeshStandardMaterial({
     color: 0x1ec95b,
     roughness: 0.28,
-    metalness: 0.28,
+    metalness: 0.32,
   });
   const trimMat = new THREE.MeshStandardMaterial({
     color: 0xffd238,
-    roughness: 0.22,
-    metalness: 0.44,
+    roughness: 0.20,
+    metalness: 0.58,
   });
   const darkSteelMat = new THREE.MeshStandardMaterial({
     color: 0xe2eaf6,
-    roughness: 0.34,
-    metalness: 0.10,
+    roughness: 0.32,
+    metalness: 0.14,
   });
 
-  applyUnicornBossCelShader(primaryMat, `uni-boss-prim-${tag}`);
-  applyUnicornBossCelShader(accentMat, `uni-boss-acc-${tag}`);
-  applyUnicornBossCelShader(trimMat, `uni-boss-trim-${tag}`);
-  applyUnicornBossCelShader(darkSteelMat, `uni-boss-coat-${tag}`);
+  applyUnicornBossCelShader(primaryMat);
+  applyUnicornBossCelShader(accentMat);
+  applyUnicornBossCelShader(trimMat);
+  applyUnicornBossCelShader(darkSteelMat);
 
   const rainbowColors = [0xff2b55, 0xff8c1a, 0xffe62b, 0x22e868, 0x249dff, 0xb83bff];
-  const rainbowMats = rainbowColors.map((hex, idx) => {
+  const rainbowMats = rainbowColors.map((hex) => {
     const m = new THREE.MeshStandardMaterial({
       color: hex,
       emissive: hex,
       emissiveIntensity: 0.24,
       roughness: 0.26,
-      metalness: 0.22,
+      metalness: 0.24,
     });
-    applyUnicornBossCelShader(m, `uni-boss-rb-${tag}-${idx}`);
+    applyUnicornBossCelShader(m);
     return m;
   });
 
@@ -172,11 +191,29 @@ function createUnicornBossMaterials(tag: string): UnicornBossMatSet {
   };
 }
 
-function createUnicornHazardRing(glowMat: THREE.MeshBasicMaterial, radius = 2.85): THREE.Mesh {
+function createUnicornHazardRing(
+  root: THREE.Group,
+  glowMat: THREE.MeshBasicMaterial,
+  radius = 2.85
+): THREE.Mesh {
+  // Feathered directional AO contact shadow raised cleanly above the y = 0.04 Boss Bastion deck
+  const shadowDisc = new THREE.Mesh(
+    new THREE.PlaneGeometry(radius * 2.25, radius * 2.55),
+    new THREE.MeshBasicMaterial({
+      map: getSharedRadialShadowTexture(),
+      transparent: true,
+      opacity: 0.78,
+      depthWrite: false,
+    })
+  );
+  shadowDisc.rotation.x = -Math.PI / 2;
+  shadowDisc.position.set(0.28, 0.048, 0.42);
+  root.add(shadowDisc);
+
   const ringGeo = new THREE.RingGeometry(radius - 0.34, radius, 32);
   ringGeo.rotateX(-Math.PI / 2);
   const ring = new THREE.Mesh(ringGeo, glowMat);
-  ring.position.y = 0.04;
+  ring.position.y = 0.052;
   return ring;
 }
 
@@ -191,7 +228,7 @@ function buildGiantBattleUnicornArchetype(chassis: BossChassisId): BossChassisRi
   const isPegasus = chassis === 'KRAKEN_WALKER';
   const isChariot = chassis === 'SIEGE_TANK';
 
-  const mats = createUnicornBossMaterials(chassis.toLowerCase());
+  const mats = createUnicornBossMaterials();
   const root = new THREE.Group();
   const bodyGroup = new THREE.Group();
   const scaleFactor = isSovereign ? 1.14 : 1.0;
@@ -684,7 +721,7 @@ function buildGiantBattleUnicornArchetype(chassis: BossChassisId): BossChassisRi
 
   turretGroup.add(hornGroup);
 
-  const hazardRing = createUnicornHazardRing(mats.glowMat, isSovereign ? 3.2 : 2.85);
+  const hazardRing = createUnicornHazardRing(root, mats.glowMat, isSovereign ? 3.2 : 2.85);
   root.add(hazardRing, bodyGroup);
   attachUnicornBossOutlines(bodyGroup);
 

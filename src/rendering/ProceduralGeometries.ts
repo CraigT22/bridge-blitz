@@ -84,15 +84,22 @@ function tagPartGeometry(
     nAttr.setXYZ(i, nx / len, ny / len, nz / len);
   }
 
-  const count = nonIndexed.attributes.position.count;
+  const posAttr = nonIndexed.attributes.position as THREE.BufferAttribute;
+  const count = posAttr.count;
   const colors = new Float32Array(count * 3);
   const parts = new Float32Array(count);
   const c = new THREE.Color(hexColor);
 
   for (let i = 0; i < count; i++) {
-    colors[i * 3] = c.r;
-    colors[i * 3 + 1] = c.g;
-    colors[i * 3 + 2] = c.b;
+    // Subtle baked vertical & underside crevice AO (floored at 0.84 so enemy palette-swap chroma detection stays 100% intact!)
+    const vy = posAttr.getY(i);
+    const ny = nAttr.getY(i);
+    const heightAo = 0.88 + 0.12 * Math.max(0, Math.min(1, vy / 0.92));
+    const undersideAo = ny < 0 ? 1.0 + ny * 0.06 : 1.0 + ny * 0.02;
+    const ao = Math.max(0.84, Math.min(1.02, heightAo * undersideAo));
+    colors[i * 3] = Math.min(1, c.r * ao);
+    colors[i * 3 + 1] = Math.min(1, c.g * ao);
+    colors[i * 3 + 2] = Math.min(1, c.b * ao);
     parts[i] = partId;
   }
 

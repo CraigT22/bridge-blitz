@@ -1,6 +1,8 @@
 import * as THREE from 'three';
 import type { BossChassisId } from '../core/types';
+import { injectAnalyticSkyIblIntoShader } from './AnalyticSkyIbl';
 import { attachWeldedOutlineNormals } from './ProceduralGeometries';
+import { getSharedRadialShadowTexture } from './ProceduralTextures';
 
 export interface BossChassisRig {
   readonly chassis: BossChassisId;
@@ -53,6 +55,8 @@ const _sharedBossOutlineMat = createBossOutlineMaterial();
 function applyBossCelShader(mat: THREE.MeshStandardMaterial, cacheKey: string): void {
   mat.customProgramCacheKey = () => cacheKey;
   mat.onBeforeCompile = (shader) => {
+    injectAnalyticSkyIblIntoShader(shader, { strength: 0.72 });
+
     shader.vertexShader = shader.vertexShader
       .replace(
         '#include <common>',
@@ -138,32 +142,32 @@ function createChassisMaterials(
 } {
   const primaryMat = new THREE.MeshStandardMaterial({
     color: primaryHex,
-    roughness: 0.34,
-    metalness: 0.28,
+    roughness: 0.32,
+    metalness: 0.36,
     emissive: 0x000000,
   });
   const accentMat = new THREE.MeshStandardMaterial({
     color: accentHex,
-    roughness: 0.30,
-    metalness: 0.26,
+    roughness: 0.28,
+    metalness: 0.34,
     emissive: 0x000000,
   });
   const trimMat = new THREE.MeshStandardMaterial({
     color: trimHex,
-    roughness: 0.26,
-    metalness: 0.34,
+    roughness: 0.24,
+    metalness: 0.48,
     emissive: 0x000000,
   });
   const darkSteelMat = new THREE.MeshStandardMaterial({
     color: 0x2f3b4a,
-    roughness: 0.40,
-    metalness: 0.30,
+    roughness: 0.38,
+    metalness: 0.44,
     emissive: 0x000000,
   });
-  applyBossCelShader(primaryMat, 'boss-cel-std-v53');
-  applyBossCelShader(accentMat, 'boss-cel-std-v53');
-  applyBossCelShader(trimMat, 'boss-cel-std-v53');
-  applyBossCelShader(darkSteelMat, 'boss-cel-std-v53');
+  applyBossCelShader(primaryMat, 'boss-cel-ibl-v88');
+  applyBossCelShader(accentMat, 'boss-cel-ibl-v88');
+  applyBossCelShader(trimMat, 'boss-cel-ibl-v88');
+  applyBossCelShader(darkSteelMat, 'boss-cel-ibl-v88');
 
   const glowMat = new THREE.MeshBasicMaterial({
     color: trimHex,
@@ -183,31 +187,32 @@ function addBossGroundAura(
   root: THREE.Group,
   radius = 2.45
 ): THREE.Mesh {
+  // Feathered directional contact shadow raised cleanly above the y = 0.04 Boss Bastion deck!
   const shadowDisc = new THREE.Mesh(
-    new THREE.CircleGeometry(radius, 28),
+    new THREE.PlaneGeometry(radius * 2.35, radius * 2.65),
     new THREE.MeshBasicMaterial({
-      color: 0x05080d,
+      map: getSharedRadialShadowTexture(),
       transparent: true,
-      opacity: 0.56,
+      opacity: 0.80,
       depthWrite: false,
     })
   );
   shadowDisc.rotation.x = -Math.PI / 2;
-  shadowDisc.position.y = 0.03;
+  shadowDisc.position.set(0.28, 0.048, 0.42);
   root.add(shadowDisc);
 
   const hazardRing = new THREE.Mesh(
     new THREE.RingGeometry(radius - 0.38, radius, 36),
     new THREE.MeshBasicMaterial({
-      color: 0xff3b4e,
+      color: 0xff5a2a,
       transparent: true,
-      opacity: 0.46,
+      opacity: 0.72,
       side: THREE.DoubleSide,
       depthWrite: false,
     })
   );
   hazardRing.rotation.x = -Math.PI / 2;
-  hazardRing.position.y = 0.045;
+  hazardRing.position.y = 0.052;
   root.add(hazardRing);
   return hazardRing;
 }

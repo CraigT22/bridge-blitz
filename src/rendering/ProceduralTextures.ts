@@ -4,12 +4,23 @@ import type { SkinThemeId } from '../core/types';
 export interface RoadwayTextures {
   readonly albedo: THREE.CanvasTexture;
   readonly bump: THREE.CanvasTexture;
+  readonly normal: THREE.DataTexture;
   readonly roughness: THREE.CanvasTexture;
   readonly hazardCurb: THREE.CanvasTexture;
+  readonly hazardCurbNormal: THREE.DataTexture;
+  readonly hazardCurbRoughness: THREE.CanvasTexture;
   readonly steelPlate: THREE.CanvasTexture;
+  readonly steelPlateNormal: THREE.DataTexture;
+  readonly steelPlateRoughness: THREE.CanvasTexture;
+  readonly concreteNormal: THREE.DataTexture;
+  readonly concreteRoughness: THREE.CanvasTexture;
+  readonly armoryDeckNormal: THREE.DataTexture;
+  readonly armoryDeckRoughness: THREE.CanvasTexture;
   readonly tireTread: THREE.CanvasTexture;
   readonly causewayAlbedo: THREE.CanvasTexture;
   readonly causewayBump: THREE.CanvasTexture;
+  readonly causewayNormal: THREE.DataTexture;
+  readonly causewayRoughness: THREE.CanvasTexture;
 }
 
 /**
@@ -24,6 +35,226 @@ function mulberry32(seed: number): () => number {
     t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
     return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
   };
+}
+
+/**
+ * Fast integer 2D hash in [0, 1) for seamless periodic procedural noise.
+ */
+function hash2i(ix: number, iy: number, seed: number): number {
+  let h = (Math.imul(ix, 374761393) + Math.imul(iy, 668265263) + Math.imul(seed, 1442695041)) | 0;
+  h = Math.imul(h ^ (h >>> 13), 1274126177);
+  return ((h ^ (h >>> 16)) >>> 0) / 4294967296;
+}
+
+/**
+ * Tileable 2D value noise over [0, 1)^2 with exact integer period wrapping (zero tiling seams).
+ */
+export function periodicValueNoise2D(
+  u: number,
+  v: number,
+  periodX: number,
+  periodY: number,
+  seed: number
+): number {
+  const gx = u * periodX;
+  const gy = v * periodY;
+  const x0 = Math.floor(gx);
+  const y0 = Math.floor(gy);
+  const fx = gx - x0;
+  const fy = gy - y0;
+  const sx = fx * fx * (3 - 2 * fx);
+  const sy = fy * fy * (3 - 2 * fy);
+
+  const ix0 = ((x0 % periodX) + periodX) % periodX;
+  const iy0 = ((y0 % periodY) + periodY) % periodY;
+  const ix1 = (ix0 + 1) % periodX;
+  const iy1 = (iy0 + 1) % periodY;
+
+  const n00 = hash2i(ix0, iy0, seed);
+  const n10 = hash2i(ix1, iy0, seed);
+  const n01 = hash2i(ix0, iy1, seed);
+  const n11 = hash2i(ix1, iy1, seed);
+
+  const nx0 = n00 + (n10 - n00) * sx;
+  const nx1 = n01 + (n11 - n01) * sx;
+  return nx0 + (nx1 - nx0) * sy;
+}
+
+/**
+ * Seamless 3-octave periodic 2D fBm noise in [0, 1].
+ */
+export function periodicFbm2D(
+  u: number,
+  v: number,
+  basePeriodX: number,
+  basePeriodY: number,
+  seed: number
+): number {
+  const n1 = periodicValueNoise2D(u, v, basePeriodX, basePeriodY, seed);
+  const n2 = periodicValueNoise2D(u, v, basePeriodX * 2, basePeriodY * 2, seed + 17);
+  const n3 = periodicValueNoise2D(u, v, basePeriodX * 4, basePeriodY * 4, seed + 43);
+  return n1 * 0.56 + n2 * 0.29 + n3 * 0.15;
+}
+
+/**
+ * Converts a periodic grayscale height buffer (0..255) into a seamless OpenGL tangent-space
+ * linear normal map (`THREE.DataTexture`, `NoColorSpace`) using a 3x3 Sobel kernel.
+ */
+export function createPeriodicNormalMapFromHeight(
+  height: Uint8Array,
+  width: number,
+  heightPx: number,
+  strength: number,
+  repeatX = 1,
+  repeatY = 1
+): THREE.DataTexture {
+  const rgba = new Uint8Array(width * heightPx * 4);
+  const sample = (x: number, y: number): number => {
+    const wx = ((x % width) + width) % width;
+    const wy = ((y % heightPx) + heightPx) % heightPx;
+    return height[wy * width + wx] / 255;
+  };
+
+  for (let y = 0; y < heightPx; y++) {
+    for (let x = 0; x < width; x++) {
+      const tl = sample(x - 1, y - 1);
+      const t = sample(x, y - 1);
+      const tr = sample(x + 1, y - 1);
+      const l = sample(x - 1, y);
+      const r = sample(x + 1, y);
+      const bl = sample(x - 1, y + 1);
+      const b = sample(x, y + 1);
+      const br = sample(x + 1, y + 1);
+
+      const dX = (tr + 2 * r + br - (tl + 2 * l + bl)) * strength;
+      const dY = (bl + 2 * b + br - (tl + 2 * t + tr)) * strength;
+
+      let nx = -dX;
+      let ny = dY; // OpenGL +Y tangent-space convention matching CanvasTexture flipY = true
+      let nz = 1.0;
+      const invLen = 1 / Math.max(0.0001, Math.hypot(nx, ny, nz));
+      nx *= invLen;
+      ny *= invLen;
+      nz *= invLen;
+
+      const dst = (y * width + x) * 4;
+      rgba[dst] = Math.round((nx * 0.5 + 0.5) * 255);
+      rgba[dst + 1] = Math.round((ny * 0.5 + 0.5) * 255);
+      rgba[dst + 2] = Math.round((nz * 0.5 + 0.5) * 255);
+      rgba[dst + 3] = 255;
+    }
+  }
+
+  const tex = new THREE.DataTexture(rgba, width, heightPx, THREE.RGBAFormat);
+  tex.wrapS = THREE.RepeatWrapping;
+  tex.wrapT = THREE.RepeatWrapping;
+  tex.repeat.set(repeatX, repeatY);
+  tex.flipY = true;
+  tex.generateMipmaps = true;
+  tex.minFilter = THREE.LinearMipmapLinearFilter;
+  tex.magFilter = THREE.LinearFilter;
+  tex.anisotropy = 4;
+  tex.colorSpace = THREE.NoColorSpace;
+  tex.needsUpdate = true;
+  return tex;
+}
+
+/**
+ * Extracts luminance from a 2D canvas and builds a periodic Sobel tangent-space normal map.
+ */
+export function createPeriodicNormalMapFromCanvas(
+  canvas: HTMLCanvasElement,
+  strength: number,
+  repeatX = 1,
+  repeatY = 1
+): THREE.DataTexture {
+  const ctx = canvas.getContext('2d')!;
+  const img = ctx.getImageData(0, 0, canvas.width, canvas.height);
+  const count = canvas.width * canvas.height;
+  const height = new Uint8Array(count);
+  const d = img.data;
+  for (let i = 0; i < count; i++) {
+    const o = i * 4;
+    height[i] = Math.round(d[o] * 0.299 + d[o + 1] * 0.587 + d[o + 2] * 0.114);
+  }
+  return createPeriodicNormalMapFromHeight(height, canvas.width, canvas.height, strength, repeatX, repeatY);
+}
+
+let _sharedRadialShadowTex: THREE.Texture | null = null;
+let _sharedStripShadowTex: THREE.Texture | null = null;
+
+/**
+ * Shared soft radial AO contact shadow texture (reused across Bosses, Barricades, Drums, etc.).
+ */
+export function getSharedRadialShadowTexture(): THREE.Texture {
+  if (_sharedRadialShadowTex) {
+    return _sharedRadialShadowTex;
+  }
+  if (typeof document === 'undefined') {
+    const tex = new THREE.DataTexture(new Uint8Array([0, 0, 0, 180]), 1, 1);
+    tex.needsUpdate = true;
+    _sharedRadialShadowTex = tex;
+    return tex;
+  }
+  const canvas = document.createElement('canvas');
+  canvas.width = 64;
+  canvas.height = 64;
+  const ctx = canvas.getContext('2d')!;
+  const grad = ctx.createRadialGradient(32, 32, 3, 32, 32, 30);
+  grad.addColorStop(0.0, 'rgba(5, 8, 14, 0.88)');
+  grad.addColorStop(0.45, 'rgba(5, 8, 14, 0.58)');
+  grad.addColorStop(0.76, 'rgba(5, 8, 14, 0.20)');
+  grad.addColorStop(1.0, 'rgba(5, 8, 14, 0.0)');
+  ctx.fillStyle = grad;
+  ctx.fillRect(0, 0, 64, 64);
+  const tex = new THREE.CanvasTexture(canvas);
+  tex.minFilter = THREE.LinearFilter;
+  tex.magFilter = THREE.LinearFilter;
+  _sharedRadialShadowTex = tex;
+  return tex;
+}
+
+/**
+ * Shared feathered linear shadow strip texture for Gates, Split Dividers, and Tower shadow bands.
+ */
+export function getSharedStripShadowTexture(): THREE.Texture {
+  if (_sharedStripShadowTex) {
+    return _sharedStripShadowTex;
+  }
+  if (typeof document === 'undefined') {
+    const tex = new THREE.DataTexture(new Uint8Array([0, 0, 0, 140]), 1, 1);
+    tex.needsUpdate = true;
+    _sharedStripShadowTex = tex;
+    return tex;
+  }
+  const canvas = document.createElement('canvas');
+  canvas.width = 64;
+  canvas.height = 64;
+  const ctx = canvas.getContext('2d')!;
+  const gradV = ctx.createLinearGradient(0, 0, 0, 64);
+  gradV.addColorStop(0.0, 'rgba(5, 8, 14, 0.0)');
+  gradV.addColorStop(0.24, 'rgba(5, 8, 14, 0.58)');
+  gradV.addColorStop(0.50, 'rgba(5, 8, 14, 0.86)');
+  gradV.addColorStop(0.76, 'rgba(5, 8, 14, 0.58)');
+  gradV.addColorStop(1.0, 'rgba(5, 8, 14, 0.0)');
+  ctx.fillStyle = gradV;
+  ctx.fillRect(0, 0, 64, 64);
+
+  // Softly taper left/right ends so strip never looks like a hard rectangle
+  ctx.globalCompositeOperation = 'destination-in';
+  const gradH = ctx.createLinearGradient(0, 0, 64, 0);
+  gradH.addColorStop(0.0, 'rgba(0, 0, 0, 0.0)');
+  gradH.addColorStop(0.08, 'rgba(0, 0, 0, 1.0)');
+  gradH.addColorStop(0.92, 'rgba(0, 0, 0, 1.0)');
+  gradH.addColorStop(1.0, 'rgba(0, 0, 0, 0.0)');
+  ctx.fillStyle = gradH;
+  ctx.fillRect(0, 0, 64, 64);
+
+  const tex = new THREE.CanvasTexture(canvas);
+  tex.minFilter = THREE.LinearFilter;
+  tex.magFilter = THREE.LinearFilter;
+  _sharedStripShadowTex = tex;
+  return tex;
 }
 
 function drawChevron(
@@ -48,7 +279,18 @@ function drawChevron(
 export function createProceduralSurfaceTextures(): RoadwayTextures {
   const rand = mulberry32(7015);
 
-  // 1. Midnight Storm Brushed Slate-Titanium Armored Viaduct Deck (Albedo + Bump + Roughness)
+  const configureRepeat = (tex: THREE.CanvasTexture, rx: number, ry: number, srgb: boolean) => {
+    tex.wrapS = THREE.RepeatWrapping;
+    tex.wrapT = THREE.RepeatWrapping;
+    tex.repeat.set(rx, ry);
+    tex.anisotropy = 4;
+    if (srgb) {
+      tex.colorSpace = THREE.SRGBColorSpace;
+    }
+    return tex;
+  };
+
+  // 1. Brushed Slate-Titanium Armored Viaduct Deck (Periodic fBm Albedo + Curb AO + Sobel Normal + Wet-Puddle Roughness)
   const w = 512;
   const h = 512;
   const albedoCanvas = document.createElement('canvas');
@@ -66,53 +308,77 @@ export function createProceduralSurfaceTextures(): RoadwayTextures {
   roughCanvas.height = h;
   const rCtx = roughCanvas.getContext('2d')!;
 
-  // Cool medium-slate brushed titanium base (crisp moonlit contrast against dark cel-outlines)
-  aCtx.fillStyle = '#4a5c73';
-  aCtx.fillRect(0, 0, w, h);
-  bCtx.fillStyle = '#808080';
-  bCtx.fillRect(0, 0, w, h);
-  rCtx.fillStyle = '#bcbcbc';
-  rCtx.fillRect(0, 0, w, h);
-
   const aImg = aCtx.getImageData(0, 0, w, h);
   const bImg = bCtx.getImageData(0, 0, w, h);
   const rImg = rCtx.getImageData(0, 0, w, h);
 
+  // Precompute 256x256 seamless fBm fields and sample bilinearly for snappy mobile startup (<15ms)
+  const nSize = 256;
+  const puddleField = new Float32Array(nSize * nSize);
+  const wearField = new Float32Array(nSize * nSize);
+  for (let ny = 0; ny < nSize; ny++) {
+    const v = ny / nSize;
+    for (let nx = 0; nx < nSize; nx++) {
+      const u = nx / nSize;
+      puddleField[ny * nSize + nx] = periodicFbm2D(u, v, 4, 4, 101);
+      wearField[ny * nSize + nx] = periodicFbm2D(u, v, 8, 16, 211);
+    }
+  }
+
   for (let y = 0; y < h; y++) {
+    const ny = (y >> 1) & (nSize - 1);
     for (let x = 0; x < w; x++) {
       const idx = (y * w + x) * 4;
       const u = x / w;
+      const nx = (x >> 1) & (nSize - 1);
+      const fIdx = ny * nSize + nx;
 
-      // Subtle rain-slicked tactical transit tracks in left (~0.28) and right (~0.72) corridors
+      // Rain-slicked transit corridors (~0.285 and ~0.715) + organic periodic fBm rain puddles
       const leftLaneDist = Math.abs(u - 0.285);
       const rightLaneDist = Math.abs(u - 0.715);
       const trackPolish =
-        Math.exp(-leftLaneDist * leftLaneDist * 180) +
-        Math.exp(-rightLaneDist * rightLaneDist * 180);
+        Math.exp(-leftLaneDist * leftLaneDist * 165) +
+        Math.exp(-rightLaneDist * rightLaneDist * 165);
+
+      const fbmPuddle = puddleField[fIdx];
+      const fbmWear = wearField[fIdx];
+      // Organic rain puddle mask: concentrated in transit tracks & low pockets, avoiding direct curb walls
+      const centerPlayMask = Math.min(1, Math.min(u / 0.14, (1 - u) / 0.14));
+      const puddleRaw = fbmPuddle + trackPolish * 0.17 - 0.56;
+      const puddleMask = Math.max(0, Math.min(1, puddleRaw * 4.4)) * centerPlayMask;
+
+      // Baked ambient occlusion darkening along curb / blast-wall outer deck edges
+      const edgeDist = Math.min(u, 1 - u);
+      const curbAo = edgeDist < 0.095 ? 0.64 + 0.36 * (edgeDist / 0.095) : 1.0;
 
       // Armored naval deck plate grid (4 columns x 4 rows)
       const plateCol = Math.floor(x / 128);
       const plateRow = Math.floor(y / 128);
-      const plateTone = ((plateCol * 7 + plateRow * 13) % 5 - 2) * 3.4;
+      const plateTone = (((plateCol * 7 + plateRow * 13) % 5) - 2) * 3.6;
 
-      // Fine longitudinal brushed steel grain + diamond deck micro-tread
-      const brush = (rand() - 0.5) * 11 + Math.sin(x * 0.42) * 2.5;
-      const tread = ((x + y) % 8 === 0 || (x - y + 512) % 8 === 0) ? 4.5 : 0;
-      const baseVal = 84 + plateTone - trackPolish * 5 + brush * 0.55 + tread;
+      // Coherent longitudinal brushed grain + diamond micro-tread (suppressed inside calm rain puddles)
+      const brush = (fbmWear - 0.5) * 18 + Math.sin(x * 0.42) * 2.2;
+      const tread = (x + y) % 8 === 0 || (x - y + 512) % 8 === 0 ? 4.2 : 0;
+      const wetDarken = 1 - puddleMask * 0.14;
+      const baseVal = (84 + plateTone - trackPolish * 4.5 + brush * 0.52 + tread * (1 - puddleMask * 0.6)) * wetDarken * curbAo;
 
-      aImg.data[idx] = Math.max(46, Math.min(136, baseVal - 12));
-      aImg.data[idx + 1] = Math.max(58, Math.min(156, baseVal + 4));
-      aImg.data[idx + 2] = Math.max(74, Math.min(182, baseVal + 24));
+      aImg.data[idx] = Math.max(32, Math.min(142, baseVal - 12));
+      aImg.data[idx + 1] = Math.max(40, Math.min(162, baseVal + 4));
+      aImg.data[idx + 2] = Math.max(54, Math.min(188, baseVal + 24));
       aImg.data[idx + 3] = 255;
 
-      const bumpVal = Math.max(0, Math.min(255, 128 + tread * 5 + brush * 1.6));
+      // Calm water puddles flatten micro-bump so specular reflections read like liquid mirrors!
+      const microHeight = (tread * 4.8 + brush * 1.45) * (1 - puddleMask * 0.85);
+      const bumpVal = Math.max(0, Math.min(255, Math.round(132 + microHeight)));
       bImg.data[idx] = bumpVal;
       bImg.data[idx + 1] = bumpVal;
       bImg.data[idx + 2] = bumpVal;
       bImg.data[idx + 3] = 255;
 
-      // Rain-sheen wet metallic polish along transit lanes
-      const roughVal = Math.max(68, Math.min(224, 174 - trackPolish * 54 + brush * 0.9));
+      // Calibrated full-range roughness (used with deckMat.roughness = 1.0):
+      // Damp brushed steel ~0.58-0.78 -> Rain puddles ~0.10-0.18!
+      const dryRough = 186 - trackPolish * 38 + (fbmWear - 0.5) * 34 + (1 - curbAo) * 52;
+      const roughVal = Math.max(24, Math.min(234, Math.round(dryRough * (1 - puddleMask) + 28 * puddleMask)));
       rImg.data[idx] = roughVal;
       rImg.data[idx + 1] = roughVal;
       rImg.data[idx + 2] = roughVal;
@@ -126,28 +392,43 @@ export function createProceduralSurfaceTextures(): RoadwayTextures {
 
   // Recessed armored steel expansion seams + silver-cyan edge bevels + flush rivets
   for (let gx = 128; gx < w; gx += 128) {
-    aCtx.fillStyle = 'rgba(18, 26, 38, 0.78)';
+    aCtx.fillStyle = 'rgba(14, 21, 32, 0.84)';
     aCtx.fillRect(gx - 2, 0, 4, h);
-    aCtx.fillStyle = 'rgba(148, 192, 228, 0.32)';
+    aCtx.fillStyle = 'rgba(156, 202, 238, 0.34)';
     aCtx.fillRect(gx + 2, 0, 2, h);
-    bCtx.fillStyle = '#282828';
+    bCtx.fillStyle = '#242424';
     bCtx.fillRect(gx - 2, 0, 4, h);
+    bCtx.fillStyle = '#a8a8a8';
+    bCtx.fillRect(gx + 2, 0, 2, h);
+    rCtx.fillStyle = '#d8d8d8';
+    rCtx.fillRect(gx - 2, 0, 4, h);
   }
   for (let gy = 0; gy < h; gy += 128) {
     const isMainJoint = gy === 0;
-    aCtx.fillStyle = isMainJoint ? '#141d2b' : 'rgba(18, 26, 38, 0.76)';
-    aCtx.fillRect(0, gy, w, isMainJoint ? 7 : 4);
-    aCtx.fillStyle = 'rgba(154, 198, 236, 0.36)';
-    aCtx.fillRect(0, gy + (isMainJoint ? 7 : 4), w, 2);
-    bCtx.fillStyle = '#242424';
-    bCtx.fillRect(0, gy, w, isMainJoint ? 7 : 4);
+    const jh = isMainJoint ? 7 : 4;
+    aCtx.fillStyle = isMainJoint ? '#121a28' : 'rgba(16, 24, 36, 0.80)';
+    aCtx.fillRect(0, gy, w, jh);
+    aCtx.fillStyle = 'rgba(162, 208, 244, 0.38)';
+    aCtx.fillRect(0, gy + jh, w, 2);
+    bCtx.fillStyle = '#1e1e1e';
+    bCtx.fillRect(0, gy, w, jh);
+    bCtx.fillStyle = '#aeaeae';
+    bCtx.fillRect(0, gy + jh, w, 2);
+    rCtx.fillStyle = '#dedede';
+    rCtx.fillRect(0, gy, w, jh);
 
-    // Flush structural deck bolts near transverse joints
-    aCtx.fillStyle = 'rgba(168, 204, 235, 0.48)';
+    // Flush structural deck bolts near transverse joints (encoded in height + smooth metallic roughness)
+    aCtx.fillStyle = 'rgba(176, 212, 242, 0.54)';
+    bCtx.fillStyle = '#c8c8c8';
+    rCtx.fillStyle = '#484848';
     for (let bx = 36; bx < w - 24; bx += 64) {
       aCtx.fillRect(bx - 2, gy + 12, 4, 4);
+      bCtx.fillRect(bx - 2, gy + 12, 4, 4);
+      rCtx.fillRect(bx - 2, gy + 12, 4, 4);
       if (gy + 112 < h) {
         aCtx.fillRect(bx - 2, gy + 112, 4, 4);
+        bCtx.fillRect(bx - 2, gy + 112, 4, 4);
+        rCtx.fillRect(bx - 2, gy + 112, 4, 4);
       }
     }
   }
@@ -159,6 +440,9 @@ export function createProceduralSurfaceTextures(): RoadwayTextures {
   aCtx.fillStyle = '#2af5d8';
   aCtx.fillRect(20, 0, 6, h);
   aCtx.fillRect(w - 26, 0, 6, h);
+  rCtx.fillStyle = '#383838';
+  rCtx.fillRect(20, 0, 6, h);
+  rCtx.fillRect(w - 26, 0, 6, h);
 
   // Center Spine Segmented Ice-Cyan Telemetry Rail
   for (let dy = 20; dy < h; dy += 128) {
@@ -166,6 +450,8 @@ export function createProceduralSurfaceTextures(): RoadwayTextures {
     aCtx.fillRect(w / 2 - 9, dy - 4, 18, 84);
     aCtx.fillStyle = 'rgba(196, 244, 255, 0.86)';
     aCtx.fillRect(w / 2 - 3, dy, 6, 76);
+    bCtx.fillStyle = '#b4b4b4';
+    bCtx.fillRect(w / 2 - 3, dy, 6, 76);
   }
 
   // Forward Tactical Lane Chevrons in Left & Right Corridors
@@ -175,71 +461,186 @@ export function createProceduralSurfaceTextures(): RoadwayTextures {
     drawChevron(aCtx, w - 146, cy, 26, 16, 8);
   }
 
-  const configureRepeat = (tex: THREE.CanvasTexture, rx: number, ry: number, srgb: boolean) => {
-    tex.wrapS = THREE.RepeatWrapping;
-    tex.wrapT = THREE.RepeatWrapping;
-    tex.repeat.set(rx, ry);
-    tex.anisotropy = 4;
-    if (srgb) {
-      tex.colorSpace = THREE.SRGBColorSpace;
-    }
-    return tex;
-  };
-
   const albedo = configureRepeat(new THREE.CanvasTexture(albedoCanvas), 1, 4, true);
   const bump = configureRepeat(new THREE.CanvasTexture(bumpCanvas), 1, 4, false);
+  const normal = createPeriodicNormalMapFromCanvas(bumpCanvas, 2.1, 1, 4);
   const roughness = configureRepeat(new THREE.CanvasTexture(roughCanvas), 1, 4, false);
 
-  // 2. Obsidian & Electric-Cyan / Volt-Amber Viaduct Caution Curb Texture
+  // 2. Obsidian & Electric-Cyan / Volt-Amber Viaduct Caution Curb (+ Normal + Roughness)
   const curbCanvas = document.createElement('canvas');
   curbCanvas.width = 128;
   curbCanvas.height = 256;
   const cCtx = curbCanvas.getContext('2d')!;
+  const curbHeightCanvas = document.createElement('canvas');
+  curbHeightCanvas.width = 128;
+  curbHeightCanvas.height = 256;
+  const chCtx = curbHeightCanvas.getContext('2d')!;
+  const curbRoughCanvas = document.createElement('canvas');
+  curbRoughCanvas.width = 128;
+  curbRoughCanvas.height = 256;
+  const crCtx = curbRoughCanvas.getContext('2d')!;
+
   cCtx.fillStyle = '#131b26';
   cCtx.fillRect(0, 0, 128, 256);
+  chCtx.fillStyle = '#707070';
+  chCtx.fillRect(0, 0, 128, 256);
+  crCtx.fillStyle = '#c8c8c8';
+  crCtx.fillRect(0, 0, 128, 256);
+
   for (let y = -128; y < 384; y += 64) {
     cCtx.fillStyle = ((y / 64) & 1) === 0 ? '#22e6d2' : '#ff9e2c';
-    cCtx.beginPath();
-    cCtx.moveTo(0, y);
-    cCtx.lineTo(128, y + 44);
-    cCtx.lineTo(128, y + 70);
-    cCtx.lineTo(0, y + 26);
-    cCtx.closePath();
-    cCtx.fill();
+    chCtx.fillStyle = '#a4a4a4';
+    crCtx.fillStyle = '#626262'; // Glossy painted caution paint vs matte dark backing
+    for (const ctx of [cCtx, chCtx, crCtx]) {
+      ctx.beginPath();
+      ctx.moveTo(0, y);
+      ctx.lineTo(128, y + 44);
+      ctx.lineTo(128, y + 70);
+      ctx.lineTo(0, y + 26);
+      ctx.closePath();
+      ctx.fill();
+    }
   }
   cCtx.fillStyle = 'rgba(10, 15, 22, 0.25)';
+  crCtx.fillStyle = 'rgba(210, 210, 210, 0.35)';
   for (let i = 0; i < 140; i++) {
-    cCtx.fillRect(rand() * 128, rand() * 256, 2 + rand() * 7, 2 + rand() * 5);
+    const sx = rand() * 128;
+    const sy = rand() * 256;
+    const sw = 2 + rand() * 7;
+    const sh = 2 + rand() * 5;
+    cCtx.fillRect(sx, sy, sw, sh);
+    crCtx.fillRect(sx, sy, sw, sh);
   }
   const hazardCurb = configureRepeat(new THREE.CanvasTexture(curbCanvas), 1, 14, true);
+  const hazardCurbNormal = createPeriodicNormalMapFromCanvas(curbHeightCanvas, 1.4, 1, 14);
+  const hazardCurbRoughness = configureRepeat(new THREE.CanvasTexture(curbRoughCanvas), 1, 14, false);
 
-  // 3. Riveted Obsidian-Titanium Naval Truss Plate Texture
+  // 3. Riveted Obsidian-Titanium Naval Truss Plate (+ Periodic fBm Normal + Roughness)
   const steelCanvas = document.createElement('canvas');
   steelCanvas.width = 256;
   steelCanvas.height = 256;
   const sCtx = steelCanvas.getContext('2d')!;
-  sCtx.fillStyle = '#6c7c90';
-  sCtx.fillRect(0, 0, 256, 256);
-  for (let i = 0; i < 650; i++) {
-    const shade = 92 + Math.floor(rand() * 44);
-    sCtx.fillStyle = `rgba(${shade - 6},${shade + 4},${shade + 16},0.22)`;
-    sCtx.fillRect(rand() * 256, rand() * 256, 2 + rand() * 18, 1 + rand() * 3);
+  const steelRoughCanvas = document.createElement('canvas');
+  steelRoughCanvas.width = 256;
+  steelRoughCanvas.height = 256;
+  const srCtx = steelRoughCanvas.getContext('2d')!;
+
+  const sImg = sCtx.getImageData(0, 0, 256, 256);
+  const srImg = srCtx.getImageData(0, 0, 256, 256);
+  for (let y = 0; y < 256; y++) {
+    const v = y / 256;
+    for (let x = 0; x < 256; x++) {
+      const u = x / 256;
+      const n = periodicFbm2D(u, v, 6, 6, 307);
+      const streak = periodicValueNoise2D(u, v, 32, 4, 331);
+      const idx = (y * 256 + x) * 4;
+      const hVal = Math.max(40, Math.min(220, Math.round(122 + (n - 0.5) * 44 + (streak - 0.5) * 20)));
+      sImg.data[idx] = hVal;
+      sImg.data[idx + 1] = hVal;
+      sImg.data[idx + 2] = hVal;
+      sImg.data[idx + 3] = 255;
+
+      const rVal = Math.max(64, Math.min(185, Math.round(112 + (0.5 - n) * 58 + (streak - 0.5) * 22)));
+      srImg.data[idx] = rVal;
+      srImg.data[idx + 1] = rVal;
+      srImg.data[idx + 2] = rVal;
+      srImg.data[idx + 3] = 255;
+    }
   }
-  sCtx.strokeStyle = 'rgba(16, 23, 34, 0.65)';
-  sCtx.lineWidth = 3;
+  sCtx.putImageData(sImg, 0, 0);
+  srCtx.putImageData(srImg, 0, 0);
+
+  sCtx.strokeStyle = '#222222';
+  sCtx.lineWidth = 4;
   sCtx.strokeRect(4, 4, 248, 120);
   sCtx.strokeRect(4, 132, 248, 120);
-  sCtx.fillStyle = '#b4cae0';
+  srCtx.strokeStyle = '#d4d4d4';
+  srCtx.lineWidth = 4;
+  srCtx.strokeRect(4, 4, 248, 120);
+  srCtx.strokeRect(4, 132, 248, 120);
+
+  // Raised polished rivets along structural truss ribs
+  sCtx.fillStyle = '#e8e8e8';
+  srCtx.fillStyle = '#404040';
   for (let rx = 16; rx < 248; rx += 28) {
     for (const ry of [14, 114, 142, 242]) {
       sCtx.beginPath();
-      sCtx.arc(rx, ry, 3, 0, Math.PI * 2);
+      sCtx.arc(rx, ry, 3.2, 0, Math.PI * 2);
       sCtx.fill();
+      srCtx.beginPath();
+      srCtx.arc(rx, ry, 3.2, 0, Math.PI * 2);
+      srCtx.fill();
     }
   }
   const steelPlate = configureRepeat(new THREE.CanvasTexture(steelCanvas), 1, 4, false);
+  const steelPlateNormal = createPeriodicNormalMapFromCanvas(steelCanvas, 2.2, 1, 4);
+  const steelPlateRoughness = configureRepeat(new THREE.CanvasTexture(steelRoughCanvas), 1, 4, false);
 
-  // 4. Bolted Hex-Armor Composite Barricade Texture (replaces rubber tire tread)
+  // 3b. Weathered Pitted Concrete K-Rail & Sea Pier Normal + Roughness
+  const concHeight = new Uint8Array(256 * 256);
+  const concRoughCanvas = document.createElement('canvas');
+  concRoughCanvas.width = 256;
+  concRoughCanvas.height = 256;
+  const concRCtx = concRoughCanvas.getContext('2d')!;
+  const concRImg = concRCtx.getImageData(0, 0, 256, 256);
+  for (let y = 0; y < 256; y++) {
+    const v = y / 256;
+    for (let x = 0; x < 256; x++) {
+      const u = x / 256;
+      const coarse = periodicFbm2D(u, v, 8, 8, 419);
+      const fine = periodicValueNoise2D(u, v, 32, 32, 443);
+      const seam = x % 128 < 3 ? -34 : 0;
+      const hv = Math.max(12, Math.min(244, Math.round(132 + (coarse - 0.5) * 62 + (fine - 0.5) * 34 + seam)));
+      concHeight[y * 256 + x] = hv;
+
+      const rv = Math.max(132, Math.min(242, Math.round(192 + (0.5 - coarse) * 44 - seam * 0.4)));
+      const o = (y * 256 + x) * 4;
+      concRImg.data[o] = rv;
+      concRImg.data[o + 1] = rv;
+      concRImg.data[o + 2] = rv;
+      concRImg.data[o + 3] = 255;
+    }
+  }
+  concRCtx.putImageData(concRImg, 0, 0);
+  const concreteNormal = createPeriodicNormalMapFromHeight(concHeight, 256, 256, 1.9, 1, 4);
+  const concreteRoughness = configureRepeat(new THREE.CanvasTexture(concRoughCanvas), 1, 4, false);
+
+  // 3c. Armory Studio Brushed-Metal Radial Deck Normal + Roughness
+  const armHeight = new Uint8Array(256 * 256);
+  const armRoughCanvas = document.createElement('canvas');
+  armRoughCanvas.width = 256;
+  armRoughCanvas.height = 256;
+  const armRCtx = armRoughCanvas.getContext('2d')!;
+  const armRImg = armRCtx.getImageData(0, 0, 256, 256);
+  for (let y = 0; y < 256; y++) {
+    const v = y / 256;
+    for (let x = 0; x < 256; x++) {
+      const u = x / 256;
+      const dx = u - 0.5;
+      const dy = v - 0.5;
+      const rad = Math.hypot(dx, dy);
+      const angle = Math.atan2(dy, dx);
+      const lathe = Math.sin(rad * 240) * 2.5;
+      const micro = (periodicFbm2D(u, v, 8, 8, 521) - 0.5) * 14;
+      const ringSeam = Math.abs(rad - 0.24) < 0.008 || Math.abs(rad - 0.42) < 0.008 ? -28 : 0;
+      const spokeDist = Math.abs(Math.sin(angle * 4)) * rad;
+      const spokeSeam = rad > 0.14 && spokeDist < 0.0055 ? -20 : 0;
+      const seam = Math.min(ringSeam, spokeSeam);
+      armHeight[y * 256 + x] = Math.max(24, Math.min(232, Math.round(132 + lathe + micro + seam)));
+
+      const rv = Math.max(54, Math.min(176, Math.round(92 + micro * 1.3 + (seam < 0 ? 48 : 0))));
+      const o = (y * 256 + x) * 4;
+      armRImg.data[o] = rv;
+      armRImg.data[o + 1] = rv;
+      armRImg.data[o + 2] = rv;
+      armRImg.data[o + 3] = 255;
+    }
+  }
+  armRCtx.putImageData(armRImg, 0, 0);
+  const armoryDeckNormal = createPeriodicNormalMapFromHeight(armHeight, 256, 256, 0.95, 1, 1);
+  const armoryDeckRoughness = configureRepeat(new THREE.CanvasTexture(armRoughCanvas), 1, 1, false);
+
+  // 4. Bolted Hex-Armor Composite Barricade Texture
   const tireCanvas = document.createElement('canvas');
   tireCanvas.width = 256;
   tireCanvas.height = 128;
@@ -258,7 +659,11 @@ export function createProceduralSurfaceTextures(): RoadwayTextures {
   tCtx.fillRect(0, 61, 256, 6);
   const tireTread = configureRepeat(new THREE.CanvasTexture(tireCanvas), 3, 1, true);
 
-  // 5. Split-Causeway Interlocked Hex-Plate Armored Naval Deck (Left Ordnance Teal / Right Breach Crimson)
+  // 5. v8.8 3-Lane Split-Causeway Armored Naval Deck (Albedo + Sobel Normal + Calibrated Roughness)
+  // World deck spans [-7.1, +7.1] (14.2m); dividers sit at x = -2.04 (u = 0.356 => 182px) & +2.04 (u = 0.644 => 330px):
+  // - Left Quick-Build Armory Lane (0..182px): Teal-slate armored tiles + forward (-Z) teal chevrons
+  // - Center Walled Enemy River (182..330px): Crimson-obsidian breach deck + incoming (+Z) red chevrons
+  // - Right Mega-Jackpot Vault Lane (330..512px): Obsidian-gold armored tiles + forward (-Z) gold chevrons
   const cwCanvas = document.createElement('canvas');
   cwCanvas.width = 512;
   cwCanvas.height = 512;
@@ -269,80 +674,163 @@ export function createProceduralSurfaceTextures(): RoadwayTextures {
   cwbCanvas.height = 512;
   const cwbCtx = cwbCanvas.getContext('2d')!;
 
-  cwCtx.fillStyle = '#44566d';
-  cwCtx.fillRect(0, 0, 512, 512);
-  cwbCtx.fillStyle = '#808080';
-  cwbCtx.fillRect(0, 0, 512, 512);
+  const cwrCanvas = document.createElement('canvas');
+  cwrCanvas.width = 512;
+  cwrCanvas.height = 512;
+  const cwrCtx = cwrCanvas.getContext('2d')!;
 
-  // Staggered armored steel bulkhead tiles (8 rows x 6 cols, zero tan stone pavers!)
+  cwCtx.fillStyle = '#3d4f66';
+  cwCtx.fillRect(0, 0, 512, 512);
+  cwbCtx.fillStyle = '#848484';
+  cwbCtx.fillRect(0, 0, 512, 512);
+  cwrCtx.fillStyle = '#9e9e9e';
+  cwrCtx.fillRect(0, 0, 512, 512);
+
+  const LEFT_DIV_PX = 182;
+  const RIGHT_DIV_PX = 330;
   const cols = 6;
   const rows = 8;
   const cellW = 512 / cols;
   const cellH = 512 / rows;
+
   for (let row = 0; row < rows; row++) {
     const stagger = (row & 1) === 1 ? cellW * 0.5 : 0;
     for (let col = -1; col <= cols; col++) {
       const px = col * cellW + stagger;
       const py = row * cellH;
       const centerX = px + cellW * 0.5;
-      // Left Power-Up Column occupies 3/7 (~42.9% = 219px) = 25% narrower than Right Enemy Column (4/7 = 293px)!
-      const isRightCorridor = centerX > 219;
-      const tone = (((col + 4) * 11 + row * 17) % 7 - 3) * 3.8;
-      const r = Math.round((isRightCorridor ? 76 : 64) + tone);
-      const g = Math.round((isRightCorridor ? 84 : 86) + tone);
-      const b = Math.round((isRightCorridor ? 104 : 112) + tone);
+      const laneIdx = centerX < LEFT_DIV_PX ? 0 : centerX > RIGHT_DIV_PX ? 2 : 1;
+      const tone = ((((col + 4) * 11 + row * 17) % 7) - 3) * 3.8;
+      const nSample = periodicFbm2D(
+        (((centerX / 512) % 1) + 1) % 1,
+        (py + cellH * 0.5) / 512,
+        4,
+        4,
+        613
+      );
+      const damp = (nSample - 0.5) * 38;
+
+      let r: number;
+      let g: number;
+      let b: number;
+      if (laneIdx === 0) {
+        // Left Armory Lane: cool emerald-steel
+        r = Math.round(58 + tone);
+        g = Math.round(88 + tone);
+        b = Math.round(108 + tone);
+      } else if (laneIdx === 1) {
+        // Center Enemy River: dark crimson-slate
+        r = Math.round(84 + tone);
+        g = Math.round(62 + tone);
+        b = Math.round(82 + tone);
+      } else {
+        // Right Mega-Jackpot Vault: warm obsidian-amber titanium
+        r = Math.round(88 + tone);
+        g = Math.round(82 + tone);
+        b = Math.round(74 + tone);
+      }
+
       cwCtx.fillStyle = `rgb(${r},${g},${b})`;
       cwCtx.fillRect(px + 2.5, py + 2.5, cellW - 5, cellH - 5);
 
       // Brushed metallic bevel highlight
-      cwCtx.fillStyle = 'rgba(172, 214, 248, 0.30)';
+      cwCtx.fillStyle =
+        laneIdx === 2
+          ? 'rgba(255, 220, 148, 0.28)'
+          : laneIdx === 1
+            ? 'rgba(255, 138, 168, 0.24)'
+            : 'rgba(156, 232, 240, 0.30)';
       cwCtx.fillRect(px + 2.5, py + 2.5, cellW - 5, 2);
 
-      // Deep armored seam
-      cwCtx.fillStyle = 'rgba(16, 23, 34, 0.82)';
+      // Tile roughness (smoother wet sheen in lane centers, matte in recessed seams)
+      const tileRough = Math.max(54, Math.min(182, Math.round((laneIdx === 1 ? 132 : 108) - damp)));
+      cwrCtx.fillStyle = `rgb(${tileRough},${tileRough},${tileRough})`;
+      cwrCtx.fillRect(px + 3, py + 3, cellW - 6, cellH - 6);
+
+      // Deep armored seam in albedo, bump, and rough
+      cwCtx.fillStyle = 'rgba(14, 20, 30, 0.84)';
       cwCtx.fillRect(px, py, cellW, 3);
       cwCtx.fillRect(px, py, 3, cellH);
 
-      cwbCtx.fillStyle = '#2a2a2a';
+      cwbCtx.fillStyle = '#242424';
       cwbCtx.fillRect(px, py, cellW, 3.5);
       cwbCtx.fillRect(px, py, 3.5, cellH);
+
+      cwrCtx.fillStyle = '#dcdcdc';
+      cwrCtx.fillRect(px, py, cellW, 3.5);
+      cwrCtx.fillRect(px, py, 3.5, cellH);
     }
   }
 
-  // Left-Corridor Emerald-Teal Ordnance Guide Rails & Chevrons vs Right-Corridor Crimson Breach Hazard Chevrons
+  // Baked AO darkening along outer curbs AND along both Split-Divider wall bases (182px & 330px)
+  const addVerticalAoBand = (centerPx: number, halfWidth: number, maxAlpha: number) => {
+    const grad = cwCtx.createLinearGradient(centerPx - halfWidth, 0, centerPx + halfWidth, 0);
+    grad.addColorStop(0, 'rgba(6, 10, 16, 0)');
+    grad.addColorStop(0.5, `rgba(6, 10, 16, ${maxAlpha})`);
+    grad.addColorStop(1, 'rgba(6, 10, 16, 0)');
+    cwCtx.fillStyle = grad;
+    cwCtx.fillRect(centerPx - halfWidth, 0, halfWidth * 2, 512);
+  };
+  addVerticalAoBand(0, 44, 0.42);
+  addVerticalAoBand(512, 44, 0.42);
+  addVerticalAoBand(LEFT_DIV_PX, 22, 0.45);
+  addVerticalAoBand(RIGHT_DIV_PX, 22, 0.45);
+
+  // Lane Telemetry Guide Rails: Left Emerald-Teal | Center Crimson | Right Royal Gold
   cwCtx.fillStyle = '#24f2d2';
   cwCtx.fillRect(18, 0, 6, 512);
-  cwCtx.fillStyle = '#ff3864';
+  cwCtx.fillStyle = '#ffcf48';
   cwCtx.fillRect(512 - 24, 0, 6, 512);
+  cwCtx.fillStyle = 'rgba(255, 56, 100, 0.65)';
+  cwCtx.fillRect(LEFT_DIV_PX + 8, 0, 4, 512);
+  cwCtx.fillRect(RIGHT_DIV_PX - 12, 0, 4, 512);
 
   for (let cy = 38; cy < 512; cy += 128) {
-    cwCtx.fillStyle = 'rgba(36, 242, 210, 0.42)';
-    drawChevron(cwCtx, 110, cy, 30, 17, 9);
+    // Left Armory Lane forward chevrons (-Z)
+    cwCtx.fillStyle = 'rgba(36, 242, 210, 0.44)';
+    drawChevron(cwCtx, 102, cy, 26, 15, 8);
 
-    // Right corridor chevrons point +Z (warning incoming syndicate surge!)
-    cwCtx.fillStyle = 'rgba(255, 56, 100, 0.44)';
+    // Center Enemy River incoming surge chevrons (+Z)
+    cwCtx.fillStyle = 'rgba(255, 56, 100, 0.48)';
     cwCtx.beginPath();
-    cwCtx.moveTo(366 - 38, cy);
-    cwCtx.lineTo(366, cy + 18);
-    cwCtx.lineTo(366 + 38, cy);
-    cwCtx.lineTo(366 + 38, cy + 9);
-    cwCtx.lineTo(366, cy + 27);
-    cwCtx.lineTo(366 - 38, cy + 9);
+    cwCtx.moveTo(256 - 28, cy);
+    cwCtx.lineTo(256, cy + 16);
+    cwCtx.lineTo(256 + 28, cy);
+    cwCtx.lineTo(256 + 28, cy + 8);
+    cwCtx.lineTo(256, cy + 24);
+    cwCtx.lineTo(256 - 28, cy + 8);
     cwCtx.closePath();
     cwCtx.fill();
+
+    // Right Mega-Jackpot Vault forward chevrons (-Z)
+    cwCtx.fillStyle = 'rgba(255, 207, 72, 0.46)';
+    drawChevron(cwCtx, 410, cy, 26, 15, 8);
   }
 
   const causewayAlbedo = configureRepeat(new THREE.CanvasTexture(cwCanvas), 1, 4, true);
   const causewayBump = configureRepeat(new THREE.CanvasTexture(cwbCanvas), 1, 4, false);
+  const causewayNormal = createPeriodicNormalMapFromCanvas(cwbCanvas, 2.0, 1, 4);
+  const causewayRoughness = configureRepeat(new THREE.CanvasTexture(cwrCanvas), 1, 4, false);
 
   return {
     albedo,
     bump,
+    normal,
     roughness,
     causewayAlbedo,
     causewayBump,
+    causewayNormal,
+    causewayRoughness,
     hazardCurb,
+    hazardCurbNormal,
+    hazardCurbRoughness,
     steelPlate,
+    steelPlateNormal,
+    steelPlateRoughness,
+    concreteNormal,
+    concreteRoughness,
+    armoryDeckNormal,
+    armoryDeckRoughness,
     tireTread,
   };
 }
@@ -361,9 +849,13 @@ export interface SkyDomeUniforms {
   readonly uLightningAmp: { value: number };
 }
 
+export type BiomeWeatherMode = 0 | 1 | 2 | 3; // 0: Storm Rain, 1: Rising Embers, 2: Arctic Snow, 3: Starlight Motes
+
 export interface BiomeVisualPalette {
   readonly id: number;
   readonly name: string;
+  readonly exposure: number;
+  readonly weatherMode: BiomeWeatherMode;
   // Sky dome shader uniforms (raw sRGB hex written directly by ShaderMaterial)
   readonly skyZenithHex: number;
   readonly skyUpperHex: number;
@@ -393,6 +885,7 @@ export interface BiomeVisualPalette {
   readonly waterSkyHex: number;
   readonly waterSpecHex: number;
   readonly waterFogHex: number;
+  readonly waterSssHex: number;
   // Bridge architectural materials & drifting motes
   readonly deckTintHex: number;
   readonly curbTintHex: number;
@@ -437,6 +930,8 @@ const UNICORN_BIOME_PALETTES: readonly BiomeVisualPalette[] = [
   {
     id: 0,
     name: 'Cotton-Candy Twilight',
+    exposure: 1.21,
+    weatherMode: 3,
     skyZenithHex: 0x1c0f38,
     skyUpperHex: 0x3d1e62,
     skyBandHex: 0x8c3b8e,
@@ -463,6 +958,7 @@ const UNICORN_BIOME_PALETTES: readonly BiomeVisualPalette[] = [
     waterSkyHex: 0xb86ca8,
     waterSpecHex: 0xffe39e,
     waterFogHex: 0x4c285e,
+    waterSssHex: 0xff8ad8,
     deckTintHex: 0xd8c6ee,
     curbTintHex: 0xffc6e4,
     towerTintHex: 0x53386e,
@@ -483,6 +979,8 @@ const UNICORN_BIOME_PALETTES: readonly BiomeVisualPalette[] = [
   {
     id: 1,
     name: 'Peach Sunset Skies',
+    exposure: 1.24,
+    weatherMode: 3,
     skyZenithHex: 0x28123c,
     skyUpperHex: 0x5c2658,
     skyBandHex: 0xc45672,
@@ -509,6 +1007,7 @@ const UNICORN_BIOME_PALETTES: readonly BiomeVisualPalette[] = [
     waterSkyHex: 0xd9848c,
     waterSpecHex: 0xffe496,
     waterFogHex: 0x683354,
+    waterSssHex: 0xffa67a,
     deckTintHex: 0xe6cde0,
     curbTintHex: 0xffd6b0,
     towerTintHex: 0x663d64,
@@ -529,6 +1028,8 @@ const UNICORN_BIOME_PALETTES: readonly BiomeVisualPalette[] = [
   {
     id: 2,
     name: 'Mint Aurora Magic',
+    exposure: 1.20,
+    weatherMode: 2,
     skyZenithHex: 0x161440,
     skyUpperHex: 0x2a2666,
     skyBandHex: 0x4d7ca8,
@@ -555,6 +1056,7 @@ const UNICORN_BIOME_PALETTES: readonly BiomeVisualPalette[] = [
     waterSkyHex: 0x78c8cc,
     waterSpecHex: 0xfff0b5,
     waterFogHex: 0x363d6e,
+    waterSssHex: 0x76ffe6,
     deckTintHex: 0xd6d8f2,
     curbTintHex: 0xd8f8f0,
     towerTintHex: 0x444278,
@@ -575,6 +1077,8 @@ const UNICORN_BIOME_PALETTES: readonly BiomeVisualPalette[] = [
   {
     id: 3,
     name: 'Berry Starlight',
+    exposure: 1.19,
+    weatherMode: 3,
     skyZenithHex: 0x220a2c,
     skyUpperHex: 0x50164e,
     skyBandHex: 0xa62c72,
@@ -601,6 +1105,7 @@ const UNICORN_BIOME_PALETTES: readonly BiomeVisualPalette[] = [
     waterSkyHex: 0xc85c94,
     waterSpecHex: 0xffe2a0,
     waterFogHex: 0x5a1e52,
+    waterSssHex: 0xff6ec0,
     deckTintHex: 0xe0c0e4,
     curbTintHex: 0xffb8dc,
     towerTintHex: 0x5e285c,
@@ -621,6 +1126,8 @@ const UNICORN_BIOME_PALETTES: readonly BiomeVisualPalette[] = [
   {
     id: 4,
     name: 'Royal Prism Storm',
+    exposure: 1.22,
+    weatherMode: 3,
     skyZenithHex: 0x160936,
     skyUpperHex: 0x3a1874,
     skyBandHex: 0x7634b8,
@@ -647,6 +1154,7 @@ const UNICORN_BIOME_PALETTES: readonly BiomeVisualPalette[] = [
     waterSkyHex: 0xa86ce0,
     waterSpecHex: 0xffe698,
     waterFogHex: 0x42206e,
+    waterSssHex: 0xd084ff,
     deckTintHex: 0xd8c4f4,
     curbTintHex: 0xe8c4ff,
     towerTintHex: 0x4a2c7c,
@@ -670,6 +1178,8 @@ const TACTICAL_BIOME_PALETTES: readonly BiomeVisualPalette[] = [
   {
     id: 0,
     name: 'Midnight Storm',
+    exposure: 1.15,
+    weatherMode: 0,
     skyZenithHex: 0x060c1d,
     skyUpperHex: 0x0f203c,
     skyBandHex: 0x184467,
@@ -696,6 +1206,7 @@ const TACTICAL_BIOME_PALETTES: readonly BiomeVisualPalette[] = [
     waterSkyHex: 0x2985ad,
     waterSpecHex: 0xb0f2ff,
     waterFogHex: 0x11273d,
+    waterSssHex: 0x28e8d8,
     deckTintHex: 0xffffff,
     curbTintHex: 0xffffff,
     towerTintHex: 0x243447,
@@ -716,6 +1227,8 @@ const TACTICAL_BIOME_PALETTES: readonly BiomeVisualPalette[] = [
   {
     id: 1,
     name: 'Golden Sunset Siege',
+    exposure: 1.25,
+    weatherMode: 1,
     skyZenithHex: 0x160d2a,
     skyUpperHex: 0x381d48,
     skyBandHex: 0x8c3c44,
@@ -742,6 +1255,7 @@ const TACTICAL_BIOME_PALETTES: readonly BiomeVisualPalette[] = [
     waterSkyHex: 0xb86246,
     waterSpecHex: 0xffd278,
     waterFogHex: 0x462634,
+    waterSssHex: 0xff9c48,
     deckTintHex: 0xf0e0d4,
     curbTintHex: 0xffe6cc,
     towerTintHex: 0x38283c,
@@ -762,6 +1276,8 @@ const TACTICAL_BIOME_PALETTES: readonly BiomeVisualPalette[] = [
   {
     id: 2,
     name: 'Arctic Aurora',
+    exposure: 1.19,
+    weatherMode: 2,
     skyZenithHex: 0x04121e,
     skyUpperHex: 0x0b2a38,
     skyBandHex: 0x146664,
@@ -788,6 +1304,7 @@ const TACTICAL_BIOME_PALETTES: readonly BiomeVisualPalette[] = [
     waterSkyHex: 0x32a89e,
     waterSpecHex: 0xb8ffee,
     waterFogHex: 0x123640,
+    waterSssHex: 0x4affd4,
     deckTintHex: 0xe4f6fa,
     curbTintHex: 0xd4fff4,
     towerTintHex: 0x1e3844,
@@ -808,6 +1325,8 @@ const TACTICAL_BIOME_PALETTES: readonly BiomeVisualPalette[] = [
   {
     id: 3,
     name: 'Volcanic Red-Alert',
+    exposure: 1.17,
+    weatherMode: 1,
     skyZenithHex: 0x14060c,
     skyUpperHex: 0x360e16,
     skyBandHex: 0x7c1c22,
@@ -834,6 +1353,7 @@ const TACTICAL_BIOME_PALETTES: readonly BiomeVisualPalette[] = [
     waterSkyHex: 0xa83630,
     waterSpecHex: 0xffa868,
     waterFogHex: 0x42161c,
+    waterSssHex: 0xff5838,
     deckTintHex: 0xe8d4d4,
     curbTintHex: 0xffd2cc,
     towerTintHex: 0x341c24,
@@ -854,6 +1374,8 @@ const TACTICAL_BIOME_PALETTES: readonly BiomeVisualPalette[] = [
   {
     id: 4,
     name: 'Omega Plasma',
+    exposure: 1.21,
+    weatherMode: 3,
     skyZenithHex: 0x0d0622,
     skyUpperHex: 0x240f4c,
     skyBandHex: 0x5a1c84,
@@ -880,6 +1402,7 @@ const TACTICAL_BIOME_PALETTES: readonly BiomeVisualPalette[] = [
     waterSkyHex: 0x8c3cb8,
     waterSpecHex: 0xf2a8ff,
     waterFogHex: 0x30144c,
+    waterSssHex: 0xd85cff,
     deckTintHex: 0xe0d4f0,
     curbTintHex: 0xecc8ff,
     towerTintHex: 0x2c1c48,
@@ -996,11 +1519,26 @@ export function createGoldenHourSkyDome(): {
         float siegeCos = max(0.0001, dot(dir, siegeDir));
         col += uFlareCol * pow(siegeCos, 8.5) * 0.36;
 
-        // Luminous celestial moon/sun halo & crisp disc gleaming in the upper horizon strip
+        // Luminous celestial moon/sun halo, crisp disc & subtle crepuscular god-rays
         vec3 moonDir = normalize(vec3(-0.24, 0.088, -0.966));
         float moonCos = max(0.0001, dot(dir, moonDir));
         col += uCelestialCol * pow(moonCos, 12.0) * 0.48;
         col += (uCelestialCol * 0.62 + vec3(0.76)) * smoothstep(0.9982, 0.9995, moonCos);
+
+        // Safe tangent-basis crepuscular sky rays radiating from celestial body (zero atan division!)
+        if (y > -0.01 && moonCos > 0.55) {
+          vec3 moonRight = normalize(cross(vec3(0.0, 1.0, 0.0), moonDir));
+          vec3 moonUp = cross(moonDir, moonRight);
+          vec2 rayOff = vec2(dot(dir, moonRight), dot(dir, moonUp));
+          float rayLen = max(0.0001, length(rayOff));
+          vec2 rayUnit = rayOff / rayLen;
+          float shaftPattern =
+            0.50 +
+            0.30 * sin(rayUnit.x * 13.0 + rayUnit.y * 5.0 + uTime * 0.14) +
+            0.20 * cos(rayUnit.x * 23.0 - rayUnit.y * 11.0 - uTime * 0.09);
+          float rayFade = pow(moonCos, 6.5) * smoothstep(-0.01, 0.09, y) * (1.0 - smoothstep(0.28, 0.56, y));
+          col += mix(uHorizon, uCelestialCol, 0.62) * pow(max(0.0001, shaftPattern), 2.4) * rayFade * 0.22;
+        }
 
         // Soft upper-sky aurora veil ribbon
         if (y > 0.05) {
@@ -1010,17 +1548,23 @@ export function createGoldenHourSkyDome(): {
           col += mix(uFlareCol, uCelestialCol, 0.45) * ribbon * 0.18;
         }
 
-        // Rolling atmospheric clouds rim-lit by celestial glow + biome-tuned lightning shimmer
+        // Rolling 3-octave domain-warped atmospheric clouds rim-lit by celestial glow + lightning shimmer
         float cloudCover = 0.0;
         if (y > 0.004) {
           vec2 cloudUv = dir.xz / (y + 0.16) * 1.55 + vec2(uTime * 0.018, -uTime * 0.009);
-          float c1 = noise2(cloudUv * 2.3);
-          float c2 = noise2(cloudUv * 5.4 - 2.8);
-          cloudCover = smoothstep(0.45, 0.78, c1 * 0.66 + c2 * 0.34) * smoothstep(0.004, 0.068, y) * (1.0 - smoothstep(0.38, 0.74, y));
+          float warpN = noise2(cloudUv * 1.15 + vec2(0.0, uTime * 0.006));
+          vec2 warpedUv = cloudUv + vec2(warpN - 0.5, (0.5 - warpN) * 0.7) * 0.38;
+          float c1 = noise2(warpedUv * 2.2);
+          float c2 = noise2(warpedUv * 5.1 - 2.8);
+          float c3 = noise2(warpedUv * 10.6 + 4.1);
+          float cloudDensity = c1 * 0.56 + c2 * 0.30 + c3 * 0.14;
+          cloudCover = smoothstep(0.45, 0.78, cloudDensity) * smoothstep(0.004, 0.068, y) * (1.0 - smoothstep(0.38, 0.74, y));
           float flash = pow(max(0.0001, 0.5 + 0.5 * sin(uTime * 1.9 + c1 * 4.2)), 14.0) * uLightningAmp;
           vec3 cloudRim = uCloudRim + (uCloudRim * 0.55 + vec3(0.35)) * flash;
-          vec3 cloudCol = mix(uCloudDark, cloudRim, pow(moonCos, 2.2) * 0.78 + 0.20);
-          col = mix(col, cloudCol, cloudCover * 0.70);
+          // Silver-lining edge lift where thin cloud fringes catch the evening sun/moon
+          float edgeRim = smoothstep(0.44, 0.58, cloudDensity) * (1.0 - smoothstep(0.60, 0.78, cloudDensity));
+          vec3 cloudCol = mix(uCloudDark, cloudRim, pow(moonCos, 2.2) * 0.78 + 0.20) + uCelestialCol * edgeRim * pow(moonCos, 3.0) * 0.24;
+          col = mix(col, cloudCol, cloudCover * 0.72);
         }
 
         // Subtle twinkling starlight high in the upper twilight vault
@@ -1053,6 +1597,10 @@ export function createGoldenHourSkyDome(): {
           vec3 mtnCol = mix(mtnBase, mtnRim, pow(moonCos, 3.0));
           col = mix(col, mtnCol, smoothstep(ridge1, ridge1 - 0.006, y));
         }
+
+        // Soft highlight compression ONLY on additive excess > 1.0 (preserves all 10 calibrated base palettes!)
+        vec3 excess = max(col - vec3(1.0), vec3(0.0));
+        col = min(col, vec3(1.0)) + excess / (vec3(1.0) + excess * 1.45);
 
         gl_FragColor = vec4(col, 1.0);
       }

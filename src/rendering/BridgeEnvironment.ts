@@ -4,10 +4,12 @@ import {
   SPLIT_LEFT_DIVIDER_X,
   SPLIT_RIGHT_DIVIDER_X,
 } from '../math/formationMath';
+import { applyAnalyticSkyIbl } from './AnalyticSkyIbl';
 import {
   createProceduralSurfaceTextures,
   getBiomeIndex,
   getBiomeVisualPalette,
+  getSharedStripShadowTexture,
   setRawShaderColorHex,
   type RoadwayTextures,
 } from './ProceduralTextures';
@@ -28,8 +30,16 @@ const WATER_FRAGMENT_SHADER = /* glsl */ `
   uniform vec3 uDeepCol;
   uniform vec3 uSeaCol;
   uniform vec3 uSkyCol;
+  uniform vec3 uZenithCol;
+  uniform vec3 uBandCol;
+  uniform vec3 uHorizonCol;
+  uniform vec3 uFlareCol;
   uniform vec3 uSpecCol;
   uniform vec3 uFogCol;
+  uniform vec3 uSssCol;
+  uniform vec3 uLampCol;
+  uniform vec3 uBeaconCol;
+  uniform float uTerminusZ;
   varying vec3 vWorldPos;
 
   void main() {
@@ -76,37 +86,77 @@ const WATER_FRAGMENT_SHADER = /* glsl */ `
     float rp3 = dot(pf, r3) + uTime * 2.31 + 2.7;
     float rp4 = dot(pf, r4) - uTime * 1.73 + 4.1;
 
-    // Multi-directional analytic wave derivatives for organic ocean normals
+    // Multi-directional analytic wave derivatives (slightly calmer for cleaner evening reflections)
     vec2 grad =
-      (k1 * (cos(ph1) * 1.15) + k2 * (cos(ph2) * 0.78)) * farGradSoften +
-      k3 * (cos(ph3) * 0.42 * swellDetailFade) +
-      k4 * (cos(ph4) * 0.24 * nearFade) +
-      r1 * (cos(rp1) * 0.24 * nearFade) +
-      r2 * (cos(rp2) * 0.17 * nearFade) +
-      r3 * (cos(rp3) * 0.10 * foamFade) +
-      r4 * (cos(rp4) * 0.06 * foamFade);
+      (k1 * (cos(ph1) * 0.96) + k2 * (cos(ph2) * 0.66)) * farGradSoften +
+      k3 * (cos(ph3) * 0.36 * swellDetailFade) +
+      k4 * (cos(ph4) * 0.20 * nearFade) +
+      r1 * (cos(rp1) * 0.20 * nearFade) +
+      r2 * (cos(rp2) * 0.14 * nearFade) +
+      r3 * (cos(rp3) * 0.08 * foamFade) +
+      r4 * (cos(rp4) * 0.05 * foamFade);
 
     vec3 N = normalize(vec3(-grad.x, 1.0, -grad.y));
     vec3 V = normalize(uCamPos - vWorldPos);
+    vec3 R = reflect(-V, N);
+    float ry = max(0.0, R.y);
 
-    // Schlick Fresnel sky reflection (strictly positive pow base for mobile GLSL ES)
+    // Schlick Fresnel sky mirror reflection (strictly positive pow base for mobile GLSL ES)
     float NoV = clamp(dot(N, V), 0.02, 0.9999);
-    float fresnel = pow(max(0.0001, 1.0 - NoV), 4.0);
+    float fresnel = pow(max(0.0001, 1.0 - NoV), 3.6);
 
-    vec3 skyReflect = mix(uSeaCol * 1.18, uSkyCol, smoothstep(-0.2, 0.85, -V.z));
+    // Analytic sky dome mirror: horizon -> band -> zenith + aurora ribbon + horizon blockade flare
+    vec3 skyMirror = mix(uHorizonCol, uBandCol, smoothstep(0.0, 0.19, ry));
+    skyMirror = mix(skyMirror, uZenithCol, smoothstep(0.16, 0.68, ry));
+    skyMirror = mix(skyMirror, uSkyCol, 0.24);
+
+    // Reflected right-horizon flare & soft aurora ribbon dancing on the bay
+    vec3 siegeDir = normalize(vec3(0.52, 0.06, -0.85));
+    float siegeCos = max(0.0001, dot(R, siegeDir));
+    skyMirror += uFlareCol * pow(siegeCos, 7.5) * 0.34;
+
+    float auroraWave = sin(R.x * 5.2 + R.z * 2.4 + uTime * 0.25) * 0.055;
+    float auroraDist = abs(ry - (0.20 + auroraWave));
+    float auroraRefl = exp(-auroraDist * auroraDist * 85.0) * smoothstep(0.03, 0.14, ry) * smoothstep(-0.2, 0.7, -R.z);
+    skyMirror += mix(uFlareCol, uSpecCol, 0.45) * auroraRefl * 0.26;
 
     float crestMix = smoothstep(-0.38, 0.42, waveElev);
     vec3 col = mix(uDeepCol, uSeaCol, crestMix);
-    col = mix(col, skyReflect, clamp(fresnel * 0.78 + 0.08, 0.0, 0.88));
+
+    // Thin-crest backlit subsurface scattering glow aligned to celestial direction
+    vec3 celestialDir = normalize(vec3(-0.26, 0.18, -0.94));
+    float sssForward = pow(max(0.0001, dot(V, -celestialDir) * 0.5 + 0.5), 2.4);
+    float crestSss = smoothstep(0.08, 0.50, waveElev) * sssForward * swellDetailFade;
+    col += uSssCol * crestSss * 0.24;
+
+    // Blend mirrored evening sky over ocean body via Fresnel
+    col = mix(col, skyMirror, clamp(fresnel * 0.84 + 0.10, 0.0, 0.92));
 
     // Celestial specular glitter path aligned with sky moon/sun across the bay
-    vec3 celestialDir = normalize(vec3(-0.30, 0.22, -0.92));
     vec3 H = normalize(celestialDir + V);
     float NoH = max(0.0001, dot(N, H));
-    float specTight = pow(NoH, 92.0);
+    float specTight = pow(NoH, 104.0);
     float specBroad = pow(NoH, 16.0);
-    col += uSpecCol * specTight * 1.45;
-    col += mix(uSkyCol, uSpecCol, 0.45) * specBroad * 0.36;
+    col += uSpecCol * specTight * 1.55;
+    col += mix(uHorizonCol, uSpecCol, 0.50) * specBroad * 0.40;
+
+    // Periodic analytic reflections of viaduct streetlamps (worldZ == 20 mod 40) & tower beacons (worldZ == 40 mod 80)
+    // Cleanly masked off behind uTerminusZ so open ocean behind Boss never reflects phantom bridge lights!
+    float hasBridge = smoothstep(uTerminusZ - 2.5, uTerminusZ + 3.5, p.y);
+    float reflFade = (1.0 - smoothstep(32.0, 175.0, dist)) * hasBridge;
+    if (reflFade > 0.005) {
+      vec2 pr = p + N.xz * 7.8;
+      float flankLampX = abs(abs(pr.x) - 8.4);
+      float lampDz = abs(mod(pr.y, 40.0) - 20.0);
+      float lampColRefl = exp(-flankLampX * flankLampX * 0.10) * exp(-lampDz * lampDz * 0.028);
+      float rippleSpark = 0.62 + 0.38 * smoothstep(-0.15, 0.45, sin(rp1) + cos(rp2) * 0.7);
+      col += uLampCol * lampColRefl * rippleSpark * reflFade * 0.46;
+
+      float flankTowerX = abs(abs(pr.x) - 10.2);
+      float towerDz = abs(mod(pr.y, 80.0) - 40.0);
+      float beaconColRefl = exp(-flankTowerX * flankTowerX * 0.055) * exp(-towerDz * towerDz * 0.012);
+      col += uBeaconCol * beaconColRefl * rippleSpark * reflFade * 0.34;
+    }
 
     // Organic summed whitecap foam ribbons riding warped swell crests (zero sin*cos grid product)
     float chop =
@@ -114,25 +164,129 @@ const WATER_FRAGMENT_SHADER = /* glsl */ `
       sin(rp2) * 0.28 +
       sin(rp3) * 0.22 +
       sin(rp4) * 0.16;
-    float whitecap = smoothstep(0.36, 0.62, waveElev + chop * 0.19) * foamFade;
+    float whitecap = smoothstep(0.38, 0.64, waveElev + chop * 0.18) * foamFade;
     vec3 foamCol = mix(vec3(0.88, 0.92, 0.96), uSpecCol, 0.38);
-    col = mix(col, foamCol, whitecap * 0.26);
+    col = mix(col, foamCol, whitecap * 0.22);
 
-    // Viaduct shadow band directly beneath widened roadway (X in [-7.1, +7.1])
-    float underBridge = 1.0 - smoothstep(6.5, 12.2, abs(p.x));
-    col *= (1.0 - underBridge * 0.46);
+    // Viaduct shadow band directly beneath widened roadway (masked off past finite campaign terminus!)
+    float underBridge = (1.0 - smoothstep(6.5, 12.2, abs(p.x))) * hasBridge;
+    col *= (1.0 - underBridge * 0.48);
 
     // Distance atmospheric horizon blend synchronized with active biome fog
     float dNorm = dist * 0.0044;
     float fogFactor = 1.0 - exp(-(dNorm * dNorm));
     col = mix(col, uFogCol, clamp(fogFactor, 0.0, 0.94));
 
+    // Soft highlight shoulder ONLY on excess > 1.0 (keeps calibrated biome water hues exact)
+    vec3 excess = max(col - vec3(1.0), vec3(0.0));
+    col = min(col, vec3(1.0)) + excess / (vec3(1.0) + excess * 1.45);
+
     gl_FragColor = vec4(col, 1.0);
+  }
+`;
+
+const VOLUMETRIC_CONE_VERTEX_SHADER = /* glsl */ `
+  varying vec3 vViewNormal;
+  varying vec3 vViewPos;
+  varying float vHeightFrac;
+
+  void main() {
+    // Cone geometry spans y in [-1.0, 0.0] in local unit height -> vHeightFrac = 0 at apex, 1 at base
+    vHeightFrac = clamp(-position.y, 0.0, 1.0);
+    mat4 instMat = modelMatrix;
+    #ifdef USE_INSTANCING
+      instMat = modelMatrix * instanceMatrix;
+    #endif
+    vec4 mvPos = viewMatrix * instMat * vec4(position, 1.0);
+    vViewPos = mvPos.xyz;
+    vec3 wn = mat3(instMat) * normal;
+    vViewNormal = normalize(mat3(viewMatrix) * wn);
+    gl_Position = projectionMatrix * mvPos;
+  }
+`;
+
+const VOLUMETRIC_CONE_FRAGMENT_SHADER = /* glsl */ `
+  uniform vec3 uConeColor;
+  uniform float uOpacity;
+  varying vec3 vViewNormal;
+  varying vec3 vViewPos;
+  varying float vHeightFrac;
+
+  void main() {
+    vec3 V = normalize(-vViewPos);
+    vec3 N = normalize(vViewNormal);
+    float edgeSoft = pow(max(0.0001, abs(dot(N, V))), 2.2);
+    // Smooth top entry + soft fade before reaching troop/gate height (~y=1.6m)
+    float verticalFade = smoothstep(0.0, 0.18, vHeightFrac) * pow(max(0.0001, 1.0 - vHeightFrac), 1.45);
+    // Dissolve smoothly near the camera so foreground cones never wash out outer-lane gates
+    float viewDist = length(vViewPos);
+    float nearClear = smoothstep(5.5, 14.5, viewDist);
+    float farFade = 1.0 - smoothstep(105.0, 215.0, viewDist);
+    float alpha = edgeSoft * verticalFade * nearClear * farFade * uOpacity;
+    if (alpha < 0.002) discard;
+    gl_FragColor = vec4(uConeColor * (1.25 - vHeightFrac * 0.35), alpha);
+  }
+`;
+
+const BEACON_HALO_VERTEX_SHADER = /* glsl */ `
+  varying vec2 vUv;
+  varying vec3 vTint;
+  varying float vDistFade;
+
+  void main() {
+    vUv = uv;
+    #ifdef USE_INSTANCING_COLOR
+      vTint = instanceColor;
+    #else
+      vTint = vec3(1.0);
+    #endif
+    mat4 instMat = modelMatrix;
+    #ifdef USE_INSTANCING
+      instMat = modelMatrix * instanceMatrix;
+    #endif
+    vec3 worldCenter = (instMat * vec4(0.0, 0.0, 0.0, 1.0)).xyz;
+    float sx = length(vec3(instMat[0].x, instMat[0].y, instMat[0].z));
+    float sy = length(vec3(instMat[1].x, instMat[1].y, instMat[1].z));
+    // View-aligned billboard right/up extracted directly from viewMatrix (zero CPU billboarding!)
+    vec3 camRight = vec3(viewMatrix[0][0], viewMatrix[1][0], viewMatrix[2][0]);
+    vec3 camUp = vec3(viewMatrix[0][1], viewMatrix[1][1], viewMatrix[2][1]);
+    vec3 worldPos = worldCenter + camRight * (position.x * sx) + camUp * (position.y * sy);
+    vec4 mvPos = viewMatrix * vec4(worldPos, 1.0);
+    float dist = length(mvPos.xyz);
+    vDistFade = smoothstep(3.0, 8.0, dist) * (1.0 - smoothstep(140.0, 260.0, dist));
+    gl_Position = projectionMatrix * mvPos;
+  }
+`;
+
+const BEACON_HALO_FRAGMENT_SHADER = /* glsl */ `
+  varying vec2 vUv;
+  varying vec3 vTint;
+  varying float vDistFade;
+
+  void main() {
+    vec2 p = (vUv - 0.5) * 2.0;
+    float r = length(p);
+    if (r > 1.0) discard;
+    float core = exp(-r * r * 14.0);
+    float glow = pow(max(0.0001, 1.0 - r), 2.4) * 0.55;
+    float crossStreak = exp(-abs(p.y) * 16.0) * exp(-abs(p.x) * 3.0) * 0.32;
+    float alpha = (core + glow + crossStreak) * vDistFade * 0.72;
+    vec3 col = mix(vTint, vec3(1.0), core * 0.55);
+    gl_FragColor = vec4(col, alpha);
   }
 `;
 
 const CHUNK_LENGTH = 40;
 const CHUNK_COUNT = 10; // 5 seamless 80m cable-stayed naval viaduct spans!
+const MAX_VOLUMETRIC_CONES = 28;
+const MAX_BEACON_HALOS = 44;
+
+const _vPos = new THREE.Vector3();
+const _vQuat = new THREE.Quaternion();
+const _vEuler = new THREE.Euler();
+const _vScale = new THREE.Vector3();
+const _vMat4 = new THREE.Matrix4();
+const _vColor = new THREE.Color();
 
 /**
  * Exact catenary height for each half of an 80m viaduct span:
@@ -175,9 +329,26 @@ export class BridgeEnvironment {
     uDeepCol: { value: THREE.Color };
     uSeaCol: { value: THREE.Color };
     uSkyCol: { value: THREE.Color };
+    uZenithCol: { value: THREE.Color };
+    uBandCol: { value: THREE.Color };
+    uHorizonCol: { value: THREE.Color };
+    uFlareCol: { value: THREE.Color };
     uSpecCol: { value: THREE.Color };
     uFogCol: { value: THREE.Color };
+    uSssCol: { value: THREE.Color };
+    uLampCol: { value: THREE.Color };
+    uBeaconCol: { value: THREE.Color };
+    uTerminusZ: { value: number };
   };
+  private readonly volumetricConeMesh: THREE.InstancedMesh;
+  private readonly volumetricConeUniforms: {
+    uConeColor: { value: THREE.Color };
+    uOpacity: { value: number };
+  };
+  private readonly beaconHaloMesh: THREE.InstancedMesh;
+  private readonly lampHaloColor = new THREE.Color(0x74f8ff);
+  private readonly beaconHaloColor = new THREE.Color(0xffa438);
+  private volumetricDirty = true;
   private readonly chunks: THREE.Group[] = [];
   private readonly bossPlatform: THREE.Group;
   private readonly endBulkheadGroup = new THREE.Group();
@@ -189,26 +360,35 @@ export class BridgeEnvironment {
   private readonly moteUniforms: {
     uTime: { value: number };
     uSquadZ: { value: number };
+    uWeatherMode: { value: number };
     uColorA: { value: THREE.Color };
     uColorB: { value: THREE.Color };
     uColorC: { value: THREE.Color };
   };
-  private readonly moteCount = 160;
+  private readonly moteCount = 220;
   private activeSkinTheme: SkinThemeId | null = null;
   private activeBiomeIndex = -1;
 
   constructor() {
     this.textures = createProceduralSurfaceTextures();
 
-    // 1. Per-Pixel Analytic Fresnel & Specular Ocean Water (zero desktop grid checkerboarding!)
+    // 1. Per-Pixel Analytic Sky/Aurora/Lamp Mirror Ocean Water + Wave-Crest SSS (zero FBOs!)
     this.waterUniforms = {
       uTime: { value: 0 },
       uCamPos: { value: new THREE.Vector3(0, 9, 14) },
       uDeepCol: { value: new THREE.Color() },
       uSeaCol: { value: new THREE.Color() },
       uSkyCol: { value: new THREE.Color() },
+      uZenithCol: { value: new THREE.Color() },
+      uBandCol: { value: new THREE.Color() },
+      uHorizonCol: { value: new THREE.Color() },
+      uFlareCol: { value: new THREE.Color() },
       uSpecCol: { value: new THREE.Color() },
       uFogCol: { value: new THREE.Color() },
+      uSssCol: { value: new THREE.Color() },
+      uLampCol: { value: new THREE.Color() },
+      uBeaconCol: { value: new THREE.Color() },
+      uTerminusZ: { value: -1e6 },
     };
     const waterGeo = new THREE.PlaneGeometry(520, 620, 24, 32);
     waterGeo.rotateX(-Math.PI / 2);
@@ -221,52 +401,67 @@ export class BridgeEnvironment {
     this.waterMesh.position.set(0, -4.6, -210);
     this.root.add(this.waterMesh);
 
-    // Shared PBR Viaduct Materials (tuned for direct 4-light forward pass, metalness <= 0.48)
+    // Shared PBR Viaduct Materials with Sobel Normal Maps, Calibrated Roughness Maps & Zero-FBO Analytic Sky IBL
     this.deckMat = new THREE.MeshStandardMaterial({
       map: this.textures.albedo,
-      bumpMap: this.textures.bump,
-      bumpScale: 0.045,
+      normalMap: this.textures.normal,
+      normalScale: new THREE.Vector2(0.48, 0.48),
       roughnessMap: this.textures.roughness,
-      roughness: 0.76,
-      metalness: 0.24,
+      roughness: 1.0,
+      metalness: 0.34,
+    });
+    applyAnalyticSkyIbl(this.deckMat, 'viaduct-deck-ibl-v1', {
+      strength: 1.05,
+      isDeck: true,
     });
 
     this.concreteBarrierMat = new THREE.MeshStandardMaterial({
       color: 0x38485c,
-      bumpMap: this.textures.bump,
-      bumpScale: 0.03,
-      roughness: 0.68,
-      metalness: 0.22,
+      normalMap: this.textures.concreteNormal,
+      normalScale: new THREE.Vector2(0.42, 0.42),
+      roughnessMap: this.textures.concreteRoughness,
+      roughness: 0.92,
+      metalness: 0.14,
     });
+    applyAnalyticSkyIbl(this.concreteBarrierMat, 'viaduct-concrete-ibl-v1', { strength: 0.45 });
 
     this.curbMat = new THREE.MeshStandardMaterial({
       map: this.textures.hazardCurb,
-      roughness: 0.48,
-      metalness: 0.22,
+      normalMap: this.textures.hazardCurbNormal,
+      normalScale: new THREE.Vector2(0.38, 0.38),
+      roughnessMap: this.textures.hazardCurbRoughness,
+      roughness: 0.88,
+      metalness: 0.24,
     });
+    applyAnalyticSkyIbl(this.curbMat, 'viaduct-curb-ibl-v1', { strength: 0.65 });
 
     this.gunmetalMat = new THREE.MeshStandardMaterial({
       color: 0x485c74,
-      bumpMap: this.textures.steelPlate,
-      bumpScale: 0.025,
-      roughness: 0.34,
-      metalness: 0.44,
+      normalMap: this.textures.steelPlateNormal,
+      normalScale: new THREE.Vector2(0.45, 0.45),
+      roughnessMap: this.textures.steelPlateRoughness,
+      roughness: 0.86,
+      metalness: 0.62,
     });
+    applyAnalyticSkyIbl(this.gunmetalMat, 'viaduct-steel-ibl-v1', { strength: 0.95 });
 
     const cableSteelMat = new THREE.MeshStandardMaterial({
       color: 0x7a96b2,
-      roughness: 0.28,
-      metalness: 0.48,
+      roughness: 0.24,
+      metalness: 0.72,
     });
+    applyAnalyticSkyIbl(cableSteelMat, 'viaduct-cable-ibl-v1', { strength: 1.0 });
 
     // Obsidian-Titanium Naval Truss Towers (tinted dynamically per skin & biome)
     this.towerMat = new THREE.MeshStandardMaterial({
       color: 0x243447,
-      bumpMap: this.textures.steelPlate,
-      bumpScale: 0.035,
-      roughness: 0.38,
-      metalness: 0.44,
+      normalMap: this.textures.steelPlateNormal,
+      normalScale: new THREE.Vector2(0.50, 0.50),
+      roughnessMap: this.textures.steelPlateRoughness,
+      roughness: 0.88,
+      metalness: 0.58,
     });
+    applyAnalyticSkyIbl(this.towerMat, 'viaduct-steel-ibl-v1', { strength: 0.95 });
 
     // Viaduct Arc-LED Floodlights (skin & biome reactive)
     this.lampGlowMat = new THREE.MeshStandardMaterial({
@@ -325,6 +520,43 @@ export class BridgeEnvironment {
     );
     this.root.add(this.bossPlatform);
 
+    // 3.2 Instanced Forward Volumetric Streetlamp/Floodlight Cones + Beacon Billboard Halos (2 draw calls total!)
+    const coneGeo = new THREE.ConeGeometry(1.0, 1.0, 16, 1, true);
+    coneGeo.translate(0, -0.5, 0); // Apex at y=0, base at y=-1.0
+    this.volumetricConeUniforms = {
+      uConeColor: { value: new THREE.Color(0x1ad8ff) },
+      uOpacity: { value: 0.11 },
+    };
+    const coneMat = new THREE.ShaderMaterial({
+      vertexShader: VOLUMETRIC_CONE_VERTEX_SHADER,
+      fragmentShader: VOLUMETRIC_CONE_FRAGMENT_SHADER,
+      uniforms: this.volumetricConeUniforms,
+      transparent: true,
+      depthWrite: false,
+      blending: THREE.AdditiveBlending,
+      side: THREE.FrontSide,
+    });
+    this.volumetricConeMesh = new THREE.InstancedMesh(coneGeo, coneMat, MAX_VOLUMETRIC_CONES);
+    this.volumetricConeMesh.frustumCulled = false;
+    this.volumetricConeMesh.count = 0;
+    this.root.add(this.volumetricConeMesh);
+
+    const haloGeo = new THREE.PlaneGeometry(1.0, 1.0);
+    const haloMat = new THREE.ShaderMaterial({
+      vertexShader: BEACON_HALO_VERTEX_SHADER,
+      fragmentShader: BEACON_HALO_FRAGMENT_SHADER,
+      transparent: true,
+      depthWrite: false,
+      blending: THREE.AdditiveBlending,
+    });
+    this.beaconHaloMesh = new THREE.InstancedMesh(haloGeo, haloMat, MAX_BEACON_HALOS);
+    this.beaconHaloMesh.frustumCulled = false;
+    this.beaconHaloMesh.count = 0;
+    for (let i = 0; i < MAX_BEACON_HALOS; i++) {
+      this.beaconHaloMesh.setColorAt(i, _vColor.setRGB(1, 1, 1));
+    }
+    this.root.add(this.beaconHaloMesh);
+
     // 3.5 Sculpted Split-Causeway Armored Naval Bulkhead Wall
     this.splitDividerGroup = this.createSplitDividerWall(
       this.concreteBarrierMat,
@@ -335,10 +567,11 @@ export class BridgeEnvironment {
     this.splitDividerGroup.visible = false;
     this.root.add(this.splitDividerGroup);
 
-    // 4. Wind-Driven Starlight Sparkles / Plasma Embers / Storm Spray Motes (100% GPU shader drift)
+    // 4. Biome-Matched GPU Weather Particles (Storm Rain SDF / Rising Embers / Arctic Snow / Starlight Sparkles)
     this.moteUniforms = {
       uTime: { value: 0 },
       uSquadZ: { value: 0 },
+      uWeatherMode: { value: 0 },
       uColorA: { value: new THREE.Color(0x5ef8e0) },
       uColorB: { value: new THREE.Color(0xffb44c) },
       uColorC: { value: new THREE.Color(0xaed8ff) },
@@ -347,7 +580,7 @@ export class BridgeEnvironment {
     const moteSeeds = new Float32Array(this.moteCount * 4);
     for (let i = 0; i < this.moteCount; i++) {
       const px = ((i * 37) % 36) - 18;
-      const py = 0.4 + ((i * 19) % 11) * 0.85;
+      const py = 0.4 + ((i * 19) % 13) * 0.78;
       const pz = -((i * 29) % 140) + 15;
       const colSlot = i % 3 === 0 ? 0.0 : i % 5 === 0 ? 1.0 : 2.0;
       const phaseFrac = ((i * 13) % 10) * 0.08;
@@ -368,30 +601,92 @@ export class BridgeEnvironment {
       vertexShader: /* glsl */ `
         uniform float uTime;
         uniform float uSquadZ;
+        uniform float uWeatherMode;
         attribute vec4 aSeed;
         varying float vColorIdx;
+        varying float vPhase;
         void main() {
-          float speedX = 0.85 + floor(mod(aSeed.w * 20.0, 4.0)) * 0.22;
-          float mx = mod(aSeed.x + uTime * speedX + 18.0, 36.0) - 18.0;
-          float my = 0.4 + mod(aSeed.y + sin(uTime * 1.6 + aSeed.z) * 0.55 + 9.2, 9.2);
+          float phase = fract(aSeed.w);
+          float mx;
+          float my;
+          float basePtSize = 15.0 + phase * 10.0;
+          if (uWeatherMode < 0.5) {
+            // Mode 0: Midnight Storm slanted falling rain streaks
+            float fallSpeed = 13.5 + phase * 5.0;
+            mx = mod(aSeed.x + uTime * 2.4 + 18.0, 36.0) - 18.0;
+            my = 0.4 + mod(aSeed.y - uTime * fallSpeed, 11.2);
+            basePtSize = 18.0 + phase * 8.0;
+          } else if (uWeatherMode < 1.5) {
+            // Mode 1: Rising sunset / volcanic embers with warm turbulent drift
+            float riseSpeed = 1.65 + phase * 1.4;
+            mx = mod(aSeed.x + sin(uTime * 1.4 + aSeed.z * 0.35) * 1.8 + uTime * 1.1 + 18.0, 36.0) - 18.0;
+            my = 0.3 + mod(aSeed.y + uTime * riseSpeed, 10.4);
+            basePtSize = 13.0 + phase * 9.0;
+          } else if (uWeatherMode < 2.5) {
+            // Mode 2: Drifting Arctic / Mint Aurora snow flurries
+            float snowSpeed = 2.1 + phase * 1.2;
+            mx = mod(aSeed.x + sin(uTime * 1.2 + aSeed.y) * 1.6 + uTime * 1.4 + 18.0, 36.0) - 18.0;
+            my = 0.4 + mod(aSeed.y - uTime * snowSpeed, 10.6);
+            basePtSize = 14.0 + phase * 10.0;
+          } else {
+            // Mode 3: Floating Starlight / Plasma twilight sparkles
+            float speedX = 0.85 + floor(mod(aSeed.w * 20.0, 4.0)) * 0.22;
+            mx = mod(aSeed.x + uTime * speedX + 18.0, 36.0) - 18.0;
+            my = 0.4 + mod(aSeed.y + sin(uTime * 1.6 + aSeed.z) * 0.55 + 9.2, 9.2);
+          }
           float mz = uSquadZ - 125.0 + mod((aSeed.z - (uSquadZ - 125.0)), 145.0);
           vec4 mvPosition = modelViewMatrix * vec4(mx, my, mz, 1.0);
           gl_Position = projectionMatrix * mvPosition;
-          gl_PointSize = clamp((15.0 + fract(aSeed.w) * 10.0) * (18.0 / max(4.0, -mvPosition.z)), 2.0, 16.0);
+          gl_PointSize = clamp(basePtSize * (18.0 / max(4.0, -mvPosition.z)), 2.0, 18.0);
           vColorIdx = floor(aSeed.w + 0.01);
+          vPhase = phase;
         }
       `,
       fragmentShader: /* glsl */ `
+        uniform float uTime;
+        uniform float uWeatherMode;
         uniform vec3 uColorA;
         uniform vec3 uColorB;
         uniform vec3 uColorC;
         varying float vColorIdx;
+        varying float vPhase;
         void main() {
           vec2 c = gl_PointCoord - 0.5;
-          float r = length(c) * 2.0;
-          if (r > 1.0) discard;
-          float alpha = pow(1.0 - r, 1.65) * 0.80;
           vec3 col = vColorIdx < 0.5 ? uColorA : (vColorIdx < 1.5 ? uColorB : uColorC);
+          float alpha = 0.0;
+          if (uWeatherMode < 0.5) {
+            // Crisp slanted raindrop line SDF inside point sprite
+            vec2 dir = normalize(vec2(0.22, 1.0));
+            float proj = clamp(dot(c, dir), -0.44, 0.44);
+            vec2 closest = dir * proj;
+            float distLine = length(c - closest);
+            float endTaper = 1.0 - smoothstep(0.24, 0.46, abs(proj));
+            alpha = smoothstep(0.085, 0.015, distLine) * endTaper * 0.42;
+            col = mix(vec3(0.75, 0.90, 1.0), col, 0.45);
+          } else if (uWeatherMode < 1.5) {
+            // Glowing embers with hot flicker core
+            float r = length(c) * 2.0;
+            if (r > 1.0) discard;
+            float flicker = 0.72 + 0.28 * sin(uTime * 7.5 + vPhase * 42.0);
+            alpha = pow(max(0.0001, 1.0 - r), 1.9) * 0.85 * flicker;
+            col = mix(col, vec3(1.0, 0.95, 0.72), smoothstep(0.45, 0.0, r) * 0.55);
+          } else if (uWeatherMode < 2.5) {
+            // Soft winter snow crystals
+            float r = length(c) * 2.0;
+            if (r > 1.0) discard;
+            alpha = pow(max(0.0001, 1.0 - r), 1.45) * 0.68;
+            col = mix(vec3(0.92, 0.98, 1.0), col, 0.32);
+          } else {
+            // Twinkling 4-point starlight sparkles
+            float r = length(c) * 2.0;
+            if (r > 1.0) discard;
+            float cross = exp(-abs(c.x) * 14.0) * exp(-abs(c.y) * 3.8) + exp(-abs(c.y) * 14.0) * exp(-abs(c.x) * 3.8);
+            float core = pow(max(0.0001, 1.0 - r), 2.1);
+            float twinkle = 0.68 + 0.32 * sin(uTime * 4.2 + vPhase * 52.0);
+            alpha = clamp((core * 0.75 + cross * 0.42), 0.0, 1.0) * 0.82 * twinkle;
+            col = mix(col, vec3(1.0), core * 0.40);
+          }
+          if (alpha < 0.01) discard;
           gl_FragColor = vec4(col, alpha);
         }
       `,
@@ -546,6 +841,25 @@ export class BridgeEnvironment {
           group.add(strut);
         }
       }
+
+      // Soft directional evening shadow bands cast back-right (+X, +Z) across deck from suspension tower legs
+      const towerShadowMat = new THREE.MeshBasicMaterial({
+        map: getSharedStripShadowTexture(),
+        transparent: true,
+        opacity: 0.30,
+        depthWrite: false,
+      });
+      const leftTowerShadow = new THREE.Mesh(new THREE.PlaneGeometry(11.6, 2.35), towerShadowMat);
+      leftTowerShadow.rotation.x = -Math.PI / 2;
+      leftTowerShadow.rotation.z = -0.38;
+      leftTowerShadow.position.set(-1.95, 0.014, 2.45);
+      group.add(leftTowerShadow);
+
+      const rightTowerShadow = new THREE.Mesh(new THREE.PlaneGeometry(3.2, 2.15), towerShadowMat);
+      rightTowerShadow.rotation.x = -Math.PI / 2;
+      rightTowerShadow.rotation.z = -0.38;
+      rightTowerShadow.position.set(5.45, 0.014, 1.35);
+      group.add(rightTowerShadow);
     }
 
     return group;
@@ -699,11 +1013,14 @@ export class BridgeEnvironment {
 
     const armorWallMat = new THREE.MeshStandardMaterial({
       color: 0x222933,
-      bumpMap: this.textures.steelPlate,
-      bumpScale: 0.03,
-      roughness: 0.42,
-      metalness: 0.38,
+      normalMap: this.textures.steelPlateNormal,
+      normalScale: new THREE.Vector2(0.45, 0.45),
+      roughnessMap: this.textures.steelPlateRoughness,
+      roughness: 0.88,
+      metalness: 0.52,
     });
+    applyAnalyticSkyIbl(armorWallMat, 'viaduct-steel-ibl-v1', { strength: 0.88 });
+
     const outlineMat = new THREE.MeshBasicMaterial({
       color: 0x090d14,
       side: THREE.BackSide,
@@ -712,11 +1029,11 @@ export class BridgeEnvironment {
       color: 0xffcf48,
     });
 
-    const shadowGeo = new THREE.PlaneGeometry(0.76, len + 0.6);
+    const shadowGeo = new THREE.PlaneGeometry(len + 0.6, 1.18);
     const shadowMat = new THREE.MeshBasicMaterial({
-      color: 0x05080d,
+      map: getSharedStripShadowTexture(),
       transparent: true,
-      opacity: 0.44,
+      opacity: 0.56,
       depthWrite: false,
     });
     const baseFootGeo = new THREE.BoxGeometry(0.36, 0.28, len);
@@ -750,7 +1067,8 @@ export class BridgeEnvironment {
 
       const shadow = new THREE.Mesh(shadowGeo, shadowMat);
       shadow.rotation.x = -Math.PI / 2;
-      shadow.position.set(0, 0.022, -len / 2);
+      shadow.rotation.z = Math.PI / 2;
+      shadow.position.set(0.14, 0.022, -len / 2);
       wallGroup.add(shadow);
 
       const baseFoot = new THREE.Mesh(baseFootGeo, concreteBarrierMat);
@@ -828,8 +1146,22 @@ export class BridgeEnvironment {
     setRawShaderColorHex(this.waterUniforms.uDeepCol.value, palette.waterDeepHex);
     setRawShaderColorHex(this.waterUniforms.uSeaCol.value, palette.waterSeaHex);
     setRawShaderColorHex(this.waterUniforms.uSkyCol.value, palette.waterSkyHex);
+    setRawShaderColorHex(this.waterUniforms.uZenithCol.value, palette.skyZenithHex);
+    setRawShaderColorHex(this.waterUniforms.uBandCol.value, palette.skyBandHex);
+    setRawShaderColorHex(this.waterUniforms.uHorizonCol.value, palette.skyHorizonHex);
+    setRawShaderColorHex(this.waterUniforms.uFlareCol.value, palette.skyFlareHex);
     setRawShaderColorHex(this.waterUniforms.uSpecCol.value, palette.waterSpecHex);
     setRawShaderColorHex(this.waterUniforms.uFogCol.value, palette.waterFogHex);
+    setRawShaderColorHex(this.waterUniforms.uSssCol.value, palette.waterSssHex);
+    setRawShaderColorHex(this.waterUniforms.uLampCol.value, palette.lampEmissiveHex);
+    setRawShaderColorHex(this.waterUniforms.uBeaconCol.value, palette.beaconEmissiveHex);
+
+    // 1b. Update volumetric lamp cones & billboard beacon halo colors
+    setRawShaderColorHex(this.volumetricConeUniforms.uConeColor.value, palette.lampEmissiveHex);
+    this.volumetricConeUniforms.uOpacity.value = skinTheme === 'UNICORN' ? 0.095 : 0.115;
+    setRawShaderColorHex(this.lampHaloColor, palette.lampHex);
+    setRawShaderColorHex(this.beaconHaloColor, palette.beaconHex);
+    this.volumetricDirty = true;
 
     // 2. Tint bridge deck, curbs, towers, barriers, lamps, beacons & conduits cohesively
     this.deckMat.color.setHex(palette.deckTintHex);
@@ -846,8 +1178,9 @@ export class BridgeEnvironment {
     this.leftConduitMat.color.setHex(palette.leftConduitHex);
     this.rightConduitMat.color.setHex(palette.rightConduitHex);
 
-    // 3. Tint GPU atmospheric motes cleanly via uniforms (zero buffer rebuild)
+    // 3. Tint & switch biome GPU weather mode cleanly via uniforms (zero buffer rebuild)
     const [moteA, moteB, moteC] = palette.moteHexes;
+    this.moteUniforms.uWeatherMode.value = palette.weatherMode;
     this.moteUniforms.uColorA.value.setHex(moteA);
     this.moteUniforms.uColorB.value.setHex(moteB);
     this.moteUniforms.uColorC.value.setHex(moteC);
@@ -859,10 +1192,12 @@ export class BridgeEnvironment {
   ): void {
     const isSplit = layout === 'SPLIT_CAUSEWAY';
     const nextAlbedo = isSplit ? this.textures.causewayAlbedo : this.textures.albedo;
-    const nextBump = isSplit ? this.textures.causewayBump : this.textures.bump;
+    const nextNormal = isSplit ? this.textures.causewayNormal : this.textures.normal;
+    const nextRoughness = isSplit ? this.textures.causewayRoughness : this.textures.roughness;
     if (this.deckMat.map !== nextAlbedo) {
       this.deckMat.map = nextAlbedo;
-      this.deckMat.bumpMap = nextBump;
+      this.deckMat.normalMap = nextNormal;
+      this.deckMat.roughnessMap = nextRoughness;
       this.deckMat.needsUpdate = true;
     }
     this.splitDividerGroup.visible = isSplit;
@@ -878,12 +1213,91 @@ export class BridgeEnvironment {
   public configureBossPlatformZ(bossStartZ: number, finiteCampaignTerminus = true): void {
     this.bossPlatform.position.set(0, 0.01, bossStartZ + 2);
     this.finiteTerminusZ = finiteCampaignTerminus ? bossStartZ - 18 : null;
+    this.waterUniforms.uTerminusZ.value = finiteCampaignTerminus ? bossStartZ - 23.8 : -1e6;
     this.endBulkheadGroup.visible = finiteCampaignTerminus;
     for (let i = 0; i < this.chunks.length; i++) {
       const chunk = this.chunks[i];
       chunk.visible =
         this.finiteTerminusZ === null || chunk.position.z - CHUNK_LENGTH >= this.finiteTerminusZ;
     }
+    this.volumetricDirty = true;
+  }
+
+  /**
+   * Synchronizes the 2 instanced volumetric meshes (streetlamp/floodlight cones & beacon halos)
+   * whenever bridge chunks recycle, biome colors shift, or the Boss Bastion repositions.
+   */
+  private syncVolumetricInstances(): void {
+    let coneCount = 0;
+    let haloCount = 0;
+    const pushCone = (
+      x: number,
+      y: number,
+      z: number,
+      rx: number,
+      rz: number,
+      radius: number,
+      height: number
+    ) => {
+      if (coneCount >= MAX_VOLUMETRIC_CONES) return;
+      _vPos.set(x, y, z);
+      _vEuler.set(rx, 0, rz);
+      _vQuat.setFromEuler(_vEuler);
+      _vScale.set(radius, height, radius);
+      _vMat4.compose(_vPos, _vQuat, _vScale);
+      this.volumetricConeMesh.setMatrixAt(coneCount++, _vMat4);
+    };
+    const pushHalo = (x: number, y: number, z: number, size: number, color: THREE.Color) => {
+      if (haloCount >= MAX_BEACON_HALOS) return;
+      _vPos.set(x, y, z);
+      _vQuat.identity();
+      _vScale.set(size, size, 1);
+      _vMat4.compose(_vPos, _vQuat, _vScale);
+      this.beaconHaloMesh.setMatrixAt(haloCount, _vMat4);
+      this.beaconHaloMesh.setColorAt(haloCount, color);
+      haloCount++;
+    };
+
+    for (let i = 0; i < this.chunks.length; i++) {
+      const chunk = this.chunks[i];
+      if (!chunk.visible) continue;
+      const cz = chunk.position.z;
+      const lampWorldZ = cz - 20;
+      for (const sign of [-1, 1]) {
+        // Streetlamp volumetric cone (apex at y=5.95, fades completely by y=1.65 above gates/troops)
+        pushCone(sign * 5.65, 5.95, lampWorldZ, 0, sign * 0.10, 2.05, 4.30);
+        pushHalo(sign * 5.65, 5.95, lampWorldZ, 1.35, this.lampHaloColor);
+      }
+      if (i % 2 === 0) {
+        // Phase-0 suspension tower aviation warning beacon halos
+        for (const sign of [-1, 1]) {
+          pushHalo(sign * 7.30, 34.3, cz, 2.35, this.beaconHaloColor);
+        }
+      }
+    }
+
+    // Boss Bastion floodlight cones & gantry/bulkhead beacon halos
+    const bz = this.bossPlatform.position.z;
+    for (const sign of [-1, 1]) {
+      pushCone(sign * 8.50, 9.28, bz - 23.5, 0.42, sign * 0.22, 3.4, 7.6);
+      pushHalo(sign * 8.50, 9.32, bz - 23.5, 2.15, this.lampHaloColor);
+      pushHalo(sign * 8.55, 11.75, bz - 23.6, 1.85, this.beaconHaloColor);
+    }
+    if (this.endBulkheadGroup.visible) {
+      for (const bx of [-5.4, 0, 5.4]) {
+        pushHalo(bx, 1.52, bz - 25.6, 1.15, this.beaconHaloColor);
+      }
+    }
+
+    this.volumetricConeMesh.count = coneCount;
+    this.volumetricConeMesh.instanceMatrix.needsUpdate = true;
+
+    this.beaconHaloMesh.count = haloCount;
+    this.beaconHaloMesh.instanceMatrix.needsUpdate = true;
+    if (this.beaconHaloMesh.instanceColor) {
+      this.beaconHaloMesh.instanceColor.needsUpdate = true;
+    }
+    this.volumetricDirty = false;
   }
 
   /**
@@ -914,6 +1328,8 @@ export class BridgeEnvironment {
     const totalSpan = CHUNK_COUNT * CHUNK_LENGTH;
     for (let i = 0; i < this.chunks.length; i++) {
       const chunk = this.chunks[i];
+      const prevZ = chunk.position.z;
+      const prevVis = chunk.visible;
       if (chunk.position.z - CHUNK_LENGTH > squadZ + 50) {
         chunk.position.z -= totalSpan;
       } else if (chunk.position.z < squadZ - totalSpan + 50) {
@@ -921,9 +1337,16 @@ export class BridgeEnvironment {
       }
       chunk.visible =
         this.finiteTerminusZ === null || chunk.position.z - CHUNK_LENGTH >= this.finiteTerminusZ;
+      if (chunk.position.z !== prevZ || chunk.visible !== prevVis) {
+        this.volumetricDirty = true;
+      }
     }
 
-    // Update GPU shader uniforms for drifting atmospheric motes (zero CPU loop or buffer upload)
+    if (this.volumetricDirty) {
+      this.syncVolumetricInstances();
+    }
+
+    // Update GPU shader uniforms for biome weather particles (zero CPU loop or buffer upload)
     this.moteUniforms.uTime.value = elapsedSeconds;
     this.moteUniforms.uSquadZ.value = squadZ;
   }

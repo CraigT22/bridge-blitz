@@ -267,6 +267,10 @@ export class BridgeBlitzGame {
 
     this.bridgeEnv = new BridgeEnvironment();
     this.sceneManager.scene.add(this.bridgeEnv.root);
+    this.sceneManager.setArmorySurfaceMaps(
+      this.bridgeEnv.textures.armoryDeckNormal,
+      this.bridgeEnv.textures.armoryDeckRoughness
+    );
 
     this.batchRenderer = new InstancedBatchRenderer(
       this.sceneManager.scene,
@@ -323,6 +327,7 @@ export class BridgeBlitzGame {
       onHubStateChange: (info) => {
         this.activeMenuTab = info.tab;
         this.hubPreviewWeaponTier = info.hubPreviewWeaponTier;
+        this.hud.setArmoryFocusMode(info.tab === 'ARMORY');
         if (info.tab === 'ARMORY') {
           if (info.armorySubTab === 'WEAPONS') {
             this.sceneManager.configureArmoryWeapon(info.armoryWeaponTier);
@@ -1183,6 +1188,7 @@ export class BridgeBlitzGame {
     this.squad.weaponTier = getStarterWeaponTier(save.upgrades.bulletPower);
     this.weaponEvolutionTimer = 0;
     this.weaponEvolutionGroup.visible = false;
+    this.hud.setArmoryFocusMode(false);
     this.hud.setStagingVisible(false);
     this.hud.syncFtue(save.ftueStep, 'RUNNING');
     this.stateMachine.transitionTo('RUNNING');
@@ -1405,6 +1411,7 @@ export class BridgeBlitzGame {
     this.vfx.spawnImpactSplash(this.squad.x, 1.55, this.squad.z, 2.2, 0xfff0a0);
     this.spawnGoldConfettiShower(this.squad.x, 1.85, this.squad.z - 0.8, 34);
     this.sound.playBossDefeat();
+    this.hud.flashScreenFeedback('hype_surge');
     this.hud.showWeaponEvolutionBanner(tier, skinTheme);
   }
 

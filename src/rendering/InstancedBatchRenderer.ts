@@ -1264,10 +1264,10 @@ export class InstancedBatchRenderer {
       _mat4.compose(_pos, _quat, _scale);
       activeWeaponMesh.setMatrixAt(i, _mat4);
 
-      _pos.set(wx, 0.022, wz);
-      _quat.identity();
       const shadowScale = Math.max(0.84, 1.38 - bobY * 0.85);
-      _scale.set(shadowScale, 1, shadowScale);
+      _pos.set(wx + 0.11 * shadowScale, 0.022, wz + 0.17 * shadowScale);
+      _quat.identity();
+      _scale.set(shadowScale, 1, shadowScale * 1.20);
       _mat4.compose(_pos, _quat, _scale);
       this.shadowDiscMesh.setMatrixAt(this.shadowDiscCursor++, _mat4);
     }
@@ -1327,10 +1327,10 @@ export class InstancedBatchRenderer {
     this.enemyArchetypePalette[slot].setX(idx, paletteId);
 
     if (this.shadowDiscCursor < MAX_SHADOW_DISCS) {
-      _pos.set(x, 0.022, z);
-      _quat.identity();
       const shadowScale = 1.32 * scaleFactor - bob * 0.9;
-      _scale.set(shadowScale, 1, shadowScale);
+      _pos.set(x + 0.11 * shadowScale, 0.022, z + 0.17 * shadowScale);
+      _quat.identity();
+      _scale.set(shadowScale, 1, shadowScale * 1.18);
       _mat4.compose(_pos, _quat, _scale);
       this.shadowDiscMesh.setMatrixAt(this.shadowDiscCursor++, _mat4);
     }
@@ -1369,9 +1369,9 @@ export class InstancedBatchRenderer {
     this.waveBarrelGlowMesh.setMatrixAt(idx, _mat4);
 
     if (this.shadowDiscCursor < MAX_SHADOW_DISCS) {
-      _pos.set(x, 0.022, z);
+      _pos.set(x + 0.16, 0.022, z + 0.24);
       _quat.identity();
-      _scale.set(1.55, 1, 1.55);
+      _scale.set(1.55, 1, 1.84);
       _mat4.compose(_pos, _quat, _scale);
       this.shadowDiscMesh.setMatrixAt(this.shadowDiscCursor++, _mat4);
     }
@@ -1405,10 +1405,10 @@ export class InstancedBatchRenderer {
     this.heavyStrideScaleAttr.setX(idx, isMarching ? 1.0 : 0.04);
 
     if (this.shadowDiscCursor < MAX_SHADOW_DISCS) {
-      _pos.set(x, 0.022, z);
-      _quat.identity();
       const shadowScale = 1.82 - bob * 0.9;
-      _scale.set(shadowScale, 1, shadowScale);
+      _pos.set(x + 0.12 * shadowScale, 0.022, z + 0.19 * shadowScale);
+      _quat.identity();
+      _scale.set(shadowScale, 1, shadowScale * 1.22);
       _mat4.compose(_pos, _quat, _scale);
       this.shadowDiscMesh.setMatrixAt(this.shadowDiscCursor++, _mat4);
     }

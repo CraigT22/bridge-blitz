@@ -8,16 +8,41 @@ import {
   type ShowcaseWeaponRig,
 } from '../rendering/WeaponRigFactory';
 
+import {
+  createPeriodicNormalMapFromCanvas,
+  getSharedRadialShadowTexture,
+} from '../rendering/ProceduralTextures';
+import { applyAnalyticSkyIbl } from '../rendering/AnalyticSkyIbl';
+
 const MAX_BARRICADE_TIERS = 5;
 const BARRICADE_HIT_RADIUS_X = 1.88;
 
-function createHexBlastArmorTexture(): THREE.CanvasTexture {
+interface BlastArmorMaps {
+  readonly albedo: THREE.CanvasTexture;
+  readonly normal: THREE.DataTexture;
+  readonly roughness: THREE.CanvasTexture;
+}
+
+function createHexBlastArmorMaps(): BlastArmorMaps {
   const canvas = document.createElement('canvas');
   canvas.width = 256;
   canvas.height = 128;
   const ctx = canvas.getContext('2d')!;
+  const hCanvas = document.createElement('canvas');
+  hCanvas.width = 256;
+  hCanvas.height = 128;
+  const hCtx = hCanvas.getContext('2d')!;
+  const rCanvas = document.createElement('canvas');
+  rCanvas.width = 256;
+  rCanvas.height = 128;
+  const rCtx = rCanvas.getContext('2d')!;
+
   ctx.fillStyle = '#243448';
   ctx.fillRect(0, 0, 256, 128);
+  hCtx.fillStyle = '#505050';
+  hCtx.fillRect(0, 0, 256, 128);
+  rCtx.fillStyle = '#b4b4b4';
+  rCtx.fillRect(0, 0, 256, 128);
 
   // Beveled reactive armor cassette blocks + caution chevrons
   for (let x = 0; x < 256; x += 32) {
@@ -27,29 +52,55 @@ function createHexBlastArmorTexture(): THREE.CanvasTexture {
     ctx.fillStyle = 'rgba(180, 224, 255, 0.38)';
     ctx.fillRect(x + 3, 6, 26, 3);
     ctx.fillRect(x + 3, 74, 26, 3);
+
+    hCtx.fillStyle = '#c4c4c4';
+    hCtx.fillRect(x + 3, 6, 26, 48);
+    hCtx.fillRect(x + 3, 74, 26, 48);
+    hCtx.fillStyle = '#e8e8e8';
+    hCtx.fillRect(x + 5, 8, 22, 44);
+    hCtx.fillRect(x + 5, 76, 22, 44);
+
+    rCtx.fillStyle = '#5e5e5e';
+    rCtx.fillRect(x + 3, 6, 26, 48);
+    rCtx.fillRect(x + 3, 74, 26, 48);
   }
   ctx.fillStyle = '#111a26';
   ctx.fillRect(0, 58, 256, 12);
+  hCtx.fillStyle = '#202020';
+  hCtx.fillRect(0, 58, 256, 12);
+  rCtx.fillStyle = '#d4d4d4';
+  rCtx.fillRect(0, 58, 256, 12);
+
   ctx.fillStyle = '#ffb42e';
+  rCtx.fillStyle = '#484848';
   for (let hx = 0; hx < 256; hx += 32) {
     ctx.fillRect(hx + 4, 61, 14, 6);
+    rCtx.fillRect(hx + 4, 61, 14, 6);
   }
 
-  const tex = new THREE.CanvasTexture(canvas);
-  tex.wrapS = THREE.RepeatWrapping;
-  tex.wrapT = THREE.RepeatWrapping;
-  tex.repeat.set(3, 1);
-  tex.colorSpace = THREE.SRGBColorSpace;
-  return tex;
+  const albedo = new THREE.CanvasTexture(canvas);
+  albedo.wrapS = THREE.RepeatWrapping;
+  albedo.wrapT = THREE.RepeatWrapping;
+  albedo.repeat.set(3, 1);
+  albedo.colorSpace = THREE.SRGBColorSpace;
+
+  const normal = createPeriodicNormalMapFromCanvas(hCanvas, 2.0, 3, 1);
+
+  const roughness = new THREE.CanvasTexture(rCanvas);
+  roughness.wrapS = THREE.RepeatWrapping;
+  roughness.wrapT = THREE.RepeatWrapping;
+  roughness.repeat.set(3, 1);
+
+  return { albedo, normal, roughness };
 }
 
-let _sharedBlastArmorTex: THREE.CanvasTexture | null = null;
+let _sharedBlastArmorMaps: BlastArmorMaps | null = null;
 
-function getSharedBlastArmorTexture(): THREE.CanvasTexture {
-  if (!_sharedBlastArmorTex) {
-    _sharedBlastArmorTex = createHexBlastArmorTexture();
+function getSharedBlastArmorMaps(): BlastArmorMaps {
+  if (!_sharedBlastArmorMaps) {
+    _sharedBlastArmorMaps = createHexBlastArmorMaps();
   }
-  return _sharedBlastArmorTex;
+  return _sharedBlastArmorMaps;
 }
 
 /**
@@ -86,22 +137,27 @@ export class TireWeaponStackSlot {
 
   constructor(slotIndex: number) {
     this.entityId = 500 + slotIndex;
-    const blastArmorTex = getSharedBlastArmorTexture();
+    const blastMaps = getSharedBlastArmorMaps();
 
     this.armorMat = new THREE.MeshStandardMaterial({
       color: 0xd8e8f8,
-      map: blastArmorTex,
-      bumpMap: blastArmorTex,
-      bumpScale: 0.035,
-      roughness: 0.38,
-      metalness: 0.42,
+      map: blastMaps.albedo,
+      normalMap: blastMaps.normal,
+      normalScale: new THREE.Vector2(0.55, 0.55),
+      roughnessMap: blastMaps.roughness,
+      roughness: 0.92,
+      metalness: 0.44,
       emissive: 0x000000,
     });
+    applyAnalyticSkyIbl(this.armorMat, 'barricade-armor-ibl-v1', { strength: 0.72 });
+
     const capSteelMat = new THREE.MeshStandardMaterial({
       color: 0x526a86,
       roughness: 0.30,
-      metalness: 0.48,
+      metalness: 0.52,
     });
+    applyAnalyticSkyIbl(capSteelMat, 'barricade-cap-ibl-v1', { strength: 0.78 });
+
     this.coreGlowMat = new THREE.MeshBasicMaterial({
       color: 0x24f2d2,
     });
@@ -110,18 +166,18 @@ export class TireWeaponStackSlot {
       side: THREE.BackSide,
     });
 
-    // Grounded hexagonal AO shadow beneath blast barricade
+    // Grounded soft feathered directional AO shadow beneath blast barricade (offset slightly along evening sun)
     const stackShadow = new THREE.Mesh(
-      new THREE.CircleGeometry(1.58, 6),
+      new THREE.PlaneGeometry(3.45, 3.85),
       new THREE.MeshBasicMaterial({
-        color: 0x05080d,
+        map: getSharedRadialShadowTexture(),
         transparent: true,
-        opacity: 0.54,
+        opacity: 0.76,
         depthWrite: false,
       })
     );
     stackShadow.rotation.x = -Math.PI / 2;
-    stackShadow.position.set(0, 0.02, 0.08);
+    stackShadow.position.set(0.24, 0.022, 0.36);
     this.root.add(stackShadow);
 
     // 5-tier stacked 6-sided reactive blast armor cassettes (zero rubber tires!)

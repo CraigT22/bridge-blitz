@@ -9,6 +9,7 @@ import {
 const MAX_SHOCKWAVES = 40;
 const MAX_MUZZLE_FLASHES = 64;
 const MAX_IMPACT_SPLASHES = 96;
+const MAX_IMPACT_SPARKS = 160;
 const MAX_FIREBALLS = 24;
 const MAX_TIRE_DEBRIS = 48;
 const MAX_MAGNET_COINS = 140;
@@ -21,6 +22,8 @@ const _mat4 = new THREE.Matrix4();
 const _color = new THREE.Color();
 const _camDir = new THREE.Vector3();
 const _coinTargetWorld = new THREE.Vector3();
+const _velDir = new THREE.Vector3();
+const _unitY = new THREE.Vector3(0, 1, 0);
 
 function createCartoonFireballGeometry(): THREE.BufferGeometry {
   const parts: THREE.BufferGeometry[] = [];
@@ -211,6 +214,22 @@ export class CombatVfxRenderer {
   private readonly coinSpin = new Float32Array(MAX_MAGNET_COINS);
   private activeCoins = 0;
   private coinSeed = 1;
+
+  // 7. Velocity-Stretched Additive Impact Sparks (thin 4-sided diamond needles, zero GC)
+  private readonly sparkMesh: THREE.InstancedMesh;
+  private readonly sparkX = new Float32Array(MAX_IMPACT_SPARKS);
+  private readonly sparkY = new Float32Array(MAX_IMPACT_SPARKS);
+  private readonly sparkZ = new Float32Array(MAX_IMPACT_SPARKS);
+  private readonly sparkVx = new Float32Array(MAX_IMPACT_SPARKS);
+  private readonly sparkVy = new Float32Array(MAX_IMPACT_SPARKS);
+  private readonly sparkVz = new Float32Array(MAX_IMPACT_SPARKS);
+  private readonly sparkAge = new Float32Array(MAX_IMPACT_SPARKS);
+  private readonly sparkMaxAge = new Float32Array(MAX_IMPACT_SPARKS);
+  private readonly sparkR = new Float32Array(MAX_IMPACT_SPARKS);
+  private readonly sparkG = new Float32Array(MAX_IMPACT_SPARKS);
+  private readonly sparkB = new Float32Array(MAX_IMPACT_SPARKS);
+  private activeSparks = 0;
+  private sparkSeed = 1;
 
   constructor(scene: THREE.Scene) {
     // 1. Soft-Edge Glowing Radial Shockwave InstancedMesh (Additive HDR glow)
@@ -416,6 +435,26 @@ export class CombatVfxRenderer {
     this.coinOutlineMesh.frustumCulled = false;
     this.coinOutlineMesh.count = 0;
     scene.add(this.coinOutlineMesh);
+
+    // 7. Velocity-Stretched Additive Impact Spark Needles (thin 4-sided octahedron stretched along +Y)
+    const sparkGeo = new THREE.OctahedronGeometry(0.032, 0);
+    sparkGeo.scale(1.0, 6.2, 1.0);
+    const sparkMat = new THREE.MeshBasicMaterial({
+      color: 0xffffff,
+      transparent: true,
+      opacity: 0.96,
+      blending: THREE.AdditiveBlending,
+      depthWrite: false,
+      toneMapped: false,
+    });
+    this.sparkMesh = new THREE.InstancedMesh(sparkGeo, sparkMat, MAX_IMPACT_SPARKS);
+    this.sparkMesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
+    this.sparkMesh.frustumCulled = false;
+    this.sparkMesh.count = 0;
+    for (let i = 0; i < MAX_IMPACT_SPARKS; i++) {
+      this.sparkMesh.setColorAt(i, _color.setRGB(1, 0.9, 0.6));
+    }
+    scene.add(this.sparkMesh);
   }
 
   public get activeFireballCount(): number {
@@ -437,6 +476,7 @@ export class CombatVfxRenderer {
     this.activeFireballs = 0;
     this.activeTires = 0;
     this.activeCoins = 0;
+    this.activeSparks = 0;
     this.ringMesh.count = 0;
     this.flashMesh.count = 0;
     this.splashMesh.count = 0;
@@ -446,6 +486,7 @@ export class CombatVfxRenderer {
     this.tireOutlineMesh.count = 0;
     this.coinMesh.count = 0;
     this.coinOutlineMesh.count = 0;
+    this.sparkMesh.count = 0;
   }
 
   public spawnShockwave(
@@ -495,6 +536,41 @@ export class CombatVfxRenderer {
     this.flashB[idx] = _color.b * 1.4;
   }
 
+  public spawnImpactSparks(
+    x: number,
+    y: number,
+    z: number,
+    count: number,
+    colorHex: number,
+    speed = 8.4
+  ): void {
+    _color.setHex(colorHex);
+    const cr = Math.min(2.0, 0.35 + _color.r * 1.45);
+    const cg = Math.min(2.0, 0.30 + _color.g * 1.40);
+    const cb = Math.min(2.0, 0.25 + _color.b * 1.35);
+
+    for (let k = 0; k < count; k++) {
+      if (this.activeSparks >= MAX_IMPACT_SPARKS) {
+        return;
+      }
+      const idx = this.activeSparks++;
+      const s = this.sparkSeed++;
+      const ang = (k / Math.max(1, count)) * Math.PI * 2 + (s % 13) * 0.48;
+      const spd = speed * (0.55 + ((s * 7) % 11) * 0.065);
+      this.sparkX[idx] = x;
+      this.sparkY[idx] = y;
+      this.sparkZ[idx] = z;
+      this.sparkVx[idx] = Math.cos(ang) * spd;
+      this.sparkVy[idx] = 2.6 + ((s * 5) % 9) * 0.62;
+      this.sparkVz[idx] = Math.sin(ang) * spd * 0.72 + 1.4;
+      this.sparkAge[idx] = 0;
+      this.sparkMaxAge[idx] = 0.16 + (s % 4) * 0.025;
+      this.sparkR[idx] = cr;
+      this.sparkG[idx] = cg;
+      this.sparkB[idx] = cb;
+    }
+  }
+
   public spawnImpactSplash(
     x: number,
     y: number,
@@ -518,6 +594,12 @@ export class CombatVfxRenderer {
     this.splashR[idx] = 0.14 + _color.r * 0.88;
     this.splashG[idx] = 0.14 + _color.g * 0.88;
     this.splashB[idx] = 0.14 + _color.b * 0.88;
+
+    // Emit crisp velocity-stretched additive spark burst on punchy impacts (skip dark smoke puffs)
+    if (durationSec <= 0.25 && this.activeSparks < MAX_IMPACT_SPARKS - 4) {
+      const sparkCount = scale >= 1.3 ? 5 : 3;
+      this.spawnImpactSparks(x, y, z, sparkCount, colorHex, scale >= 1.3 ? 9.8 : 7.6);
+    }
   }
 
   /**
@@ -979,7 +1061,8 @@ export class CombatVfxRenderer {
       _pos.set(cx, cy, cz);
       _euler.set(0.28, nextAge * this.coinSpin[c], Math.sin(nextAge * 8) * 0.2);
       _quat.setFromEuler(_euler);
-      _scale.set(coinScale, coinScale, coinScale);
+      const smearStretch = nextAge > popDur ? 1.0 + Math.sin(Math.min(1, (nextAge - popDur) / Math.max(0.05, this.coinMaxAge[c] - popDur)) * Math.PI) * 0.26 : 1.0;
+      _scale.set(coinScale, coinScale * smearStretch, coinScale);
       _mat4.compose(_pos, _quat, _scale);
       this.coinMesh.setMatrixAt(c, _mat4);
       c++;
@@ -988,6 +1071,72 @@ export class CombatVfxRenderer {
     this.coinOutlineMesh.count = this.activeCoins;
     if (this.activeCoins > 0) {
       this.coinMesh.instanceMatrix.needsUpdate = true;
+    }
+
+    // 7. Update Velocity-Stretched Additive Impact Sparks (O(1) swap-remove, zero GC)
+    let sp = 0;
+    while (sp < this.activeSparks) {
+      const nextAge = this.sparkAge[sp] + dt;
+      if (nextAge >= this.sparkMaxAge[sp]) {
+        const last = this.activeSparks - 1;
+        if (sp !== last) {
+          this.sparkX[sp] = this.sparkX[last];
+          this.sparkY[sp] = this.sparkY[last];
+          this.sparkZ[sp] = this.sparkZ[last];
+          this.sparkVx[sp] = this.sparkVx[last];
+          this.sparkVy[sp] = this.sparkVy[last];
+          this.sparkVz[sp] = this.sparkVz[last];
+          this.sparkAge[sp] = this.sparkAge[last];
+          this.sparkMaxAge[sp] = this.sparkMaxAge[last];
+          this.sparkR[sp] = this.sparkR[last];
+          this.sparkG[sp] = this.sparkG[last];
+          this.sparkB[sp] = this.sparkB[last];
+        }
+        this.activeSparks = last;
+        continue;
+      }
+      this.sparkAge[sp] = nextAge;
+      this.sparkVy[sp] -= 24.0 * dt;
+      this.sparkX[sp] += this.sparkVx[sp] * dt;
+      this.sparkY[sp] += this.sparkVy[sp] * dt;
+      this.sparkZ[sp] += this.sparkVz[sp] * dt;
+      if (this.sparkY[sp] < 0.05) {
+        this.sparkY[sp] = 0.05;
+        this.sparkVy[sp] = Math.abs(this.sparkVy[sp]) * 0.35;
+      }
+
+      const lifeLeft = 1 - nextAge / this.sparkMaxAge[sp];
+      const vx = this.sparkVx[sp];
+      const vy = this.sparkVy[sp];
+      const vz = this.sparkVz[sp];
+      const speed = Math.hypot(vx, vy, vz);
+      if (speed > 0.001) {
+        _velDir.set(vx / speed, vy / speed, vz / speed);
+        _quat.setFromUnitVectors(_unitY, _velDir);
+      } else {
+        _quat.identity();
+      }
+      const stretchLen = Math.max(0.45, Math.min(2.2, speed * 0.14)) * (0.45 + lifeLeft * 0.75);
+      const thick = 0.65 + lifeLeft * 0.55;
+      _pos.set(this.sparkX[sp], this.sparkY[sp], this.sparkZ[sp]);
+      _scale.set(thick, stretchLen, thick);
+      _mat4.compose(_pos, _quat, _scale);
+      this.sparkMesh.setMatrixAt(sp, _mat4);
+
+      _color.setRGB(
+        this.sparkR[sp] * lifeLeft,
+        this.sparkG[sp] * lifeLeft,
+        this.sparkB[sp] * lifeLeft
+      );
+      this.sparkMesh.setColorAt(sp, _color);
+      sp++;
+    }
+    this.sparkMesh.count = this.activeSparks;
+    if (this.activeSparks > 0) {
+      this.sparkMesh.instanceMatrix.needsUpdate = true;
+      if (this.sparkMesh.instanceColor) {
+        this.sparkMesh.instanceColor.needsUpdate = true;
+      }
     }
   }
 }

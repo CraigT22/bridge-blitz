@@ -10,8 +10,10 @@ import {
   SPLIT_SPAN_MIN_X,
   stepGatePassiveDecay,
 } from '../math/gateMath';
+import { applyAnalyticSkyIbl } from '../rendering/AnalyticSkyIbl';
 import { EditableGateTexture } from '../rendering/CanvasLabelCache';
 import { createPadlockMesh } from '../rendering/ProceduralGeometries';
+import { getSharedStripShadowTexture } from '../rendering/ProceduralTextures';
 
 interface SingleGateSlot {
   readonly entityId: number;
@@ -104,13 +106,16 @@ export class GatePairSlot {
   private readonly fullSlot: SingleGateSlot;
 
   constructor(pairIndex: number) {
-    const makePylonMat = () =>
-      new THREE.MeshStandardMaterial({
+    const makePylonMat = () => {
+      const m = new THREE.MeshStandardMaterial({
         color: 0x1fd8ff,
         emissive: 0x064866,
-        metalness: 0.22,
-        roughness: 0.30,
+        metalness: 0.36,
+        roughness: 0.28,
       });
+      applyAnalyticSkyIbl(m, 'gate-pylon-ibl-v1', { strength: 0.65 });
+      return m;
+    };
     this.leftPylonMat = makePylonMat();
     this.centerPylonMat = makePylonMat();
     this.innerLeftPylonMat = makePylonMat();
@@ -122,18 +127,18 @@ export class GatePairSlot {
       side: THREE.BackSide,
     });
 
-    // Grounded contact shadow strip
+    // Feathered directional AO contact shadow strip beneath gate gantry
     const gantryShadow = new THREE.Mesh(
-      new THREE.PlaneGeometry(12.6, 0.48),
+      new THREE.PlaneGeometry(12.8, 0.92),
       new THREE.MeshBasicMaterial({
-        color: 0x05080d,
+        map: getSharedStripShadowTexture(),
         transparent: true,
-        opacity: 0.28,
+        opacity: 0.42,
         depthWrite: false,
       })
     );
     gantryShadow.rotation.x = -Math.PI / 2;
-    gantryShadow.position.set(0, 0.018, 0.06);
+    gantryShadow.position.set(0.18, 0.018, 0.24);
     this.root.add(gantryShadow);
 
     const postGeo = new THREE.CylinderGeometry(0.15, 0.20, 3.12, 6);
