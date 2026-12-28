@@ -5,6 +5,7 @@ import type {
   DifficultyTier,
   GameMode,
   GameState,
+  GraphicsQuality,
   MenuTabId,
   RunSummary,
   SaveDataV1,
@@ -26,21 +27,27 @@ import {
   formatObstacleHp,
   formatUpgradeStatPreview,
   getDifficultyProfile,
+  getGemEvolutionJumpOffer,
+  getGemSoldierBoostCost,
   getStartingSquadCount,
   getWeaponEvolutionProgress,
   isDifficultyUnlocked,
   isEndlessModeUnlocked,
   isSplitModeUnlocked,
   isUnicornSkinUnlocked,
+  MAX_GEM_SOLDIER_BOOST,
   MAX_STARTING_SQUAD_LEVEL,
   UPGRADE_ORDER,
 } from '../math/progressionMath';
 import {
+  formatWeaponBadge,
   getArmoryWeaponMetrics,
   getWeaponDisplaySpec,
+  MAX_SQUAD_COUNT,
   OVERFLOW_SQUAD_COIN_BONUS,
   WEAPON_LOCK_BONUS_COINS,
   WEAPON_LOCK_BONUS_SQUAD,
+  WEAPON_OVERCHARGE_DPS_STEP,
 } from '../math/weaponMath';
 import type { SceneManager, ScreenProjection } from '../rendering/SceneManager';
 import { UnicornCelebrationOverlay } from './UnicornCelebrationOverlay';
@@ -49,6 +56,8 @@ export interface HudCallbacks {
   onStartMarch: () => void;
   onStartMarchPointerDown?: (pointerId: number, clientX: number) => void;
   onBuyUpgrade: (key: UpgradeKey) => void;
+  onBuyGemSoldier: () => void;
+  onBuyGemEvolve: () => void;
   onSelectMode: (mode: GameMode) => void;
   onSelectDifficulty: (tier: DifficultyTier) => void;
   onSelectStageDirect: (stageNumber: number) => void;
@@ -66,6 +75,7 @@ export interface HudCallbacks {
   onToggleSkin: () => void;
   onToggleMute: () => void;
   onToggleHaptics: () => void;
+  onToggleQuality: () => void;
   onExportSave: () => void;
   onResetSave: () => void;
   onSummaryContinue: () => void;
@@ -118,6 +128,9 @@ export class HudController {
   private readonly hubSectorKickerEl = mustEl<HTMLElement>('hub-sector-kicker');
   private readonly hubSectorTitleEl = mustEl<HTMLElement>('hub-sector-title');
   private readonly hubBossPreviewEl = mustEl<HTMLElement>('hub-boss-preview');
+  private readonly btnHubModeSummary = mustEl<HTMLButtonElement>('btn-hub-mode-summary');
+  private readonly hubModeSummaryTextEl = mustEl<HTMLElement>('hub-mode-summary-text');
+  private readonly hubControlsPopoverEl = mustEl<HTMLElement>('hub-controls-popover');
   private readonly btnHubSkinToggle = mustEl<HTMLButtonElement>('btn-hub-skin-toggle');
   private readonly hubSkinToggleIconEl = mustEl<HTMLElement>('hub-skin-toggle-icon');
   private readonly hubSkinToggleLabelEl = mustEl<HTMLElement>('hub-skin-toggle-label');
@@ -144,6 +157,9 @@ export class HudController {
 
   private readonly coinCountEl = mustEl<HTMLElement>('coin-count');
   private readonly coinPillEl: HTMLElement;
+  private readonly gemPillEl = mustEl<HTMLElement>('gem-pill');
+  private readonly gemCountEl = mustEl<HTMLElement>('gem-count');
+  private readonly gemSpendPopEl = mustEl<HTMLElement>('gem-spend-pop');
   private readonly liveCoinTickerEl = mustEl<HTMLElement>('live-coin-ticker');
   private readonly btnSettings = mustEl<HTMLButtonElement>('btn-settings');
   private readonly btnPause = mustEl<HTMLButtonElement>('btn-pause');
@@ -164,8 +180,17 @@ export class HudController {
   private readonly stagingOverlayEl = mustEl<HTMLElement>('pre-run-overlay');
   private readonly tabPanels: Record<'BATTLE' | 'ARMORY' | 'MAP', HTMLElement>;
   private readonly btnStartMarch = mustEl<HTMLButtonElement>('start-march-btn');
+  private readonly sideRecruitRailEl = mustEl<HTMLElement>('side-recruit-rail');
+  private readonly btnGemSoldier = mustEl<HTMLButtonElement>('btn-gem-soldier');
+  private readonly gemSoldierQueuedEl = mustEl<HTMLElement>('gem-soldier-queued');
+  private readonly gemSoldierTitleEl = mustEl<HTMLElement>('gem-soldier-title');
+  private readonly gemSoldierCostEl = mustEl<HTMLElement>('gem-soldier-cost');
   private readonly btnAddSoldier = mustEl<HTMLButtonElement>('btn-add-soldier');
   private readonly recruitBtnTitleEl = mustEl<HTMLElement>('recruit-btn-title');
+  private readonly damageUpgradeSlotEl = mustEl<HTMLElement>('damage-upgrade-slot');
+  private readonly btnGemEvolve = mustEl<HTMLButtonElement>('btn-gem-evolve');
+  private readonly gemEvolveLabelEl = mustEl<HTMLElement>('gem-evolve-label');
+  private readonly gemEvolveCostEl = mustEl<HTMLElement>('gem-evolve-cost');
   private readonly upgradeTitleEls: Record<'fireRate' | 'bulletPower' | 'warChest', HTMLElement | null>;
 
   // Armory Overlay Elements
@@ -188,10 +213,13 @@ export class HudController {
   private readonly settingsDrawerTitleEl = mustEl<HTMLElement>('settings-drawer-title');
   private readonly btnToggleSkin = mustEl<HTMLButtonElement>('btn-toggle-skin');
   private readonly btnPauseSkin = mustEl<HTMLButtonElement>('btn-pause-skin');
+  private readonly btnToggleQuality = mustEl<HTMLButtonElement>('btn-toggle-quality');
+  private readonly btnPauseQuality = mustEl<HTMLButtonElement>('btn-pause-quality');
   private readonly btnResetSave = mustEl<HTMLButtonElement>('btn-reset-save');
   private readonly badgeSkinEl = mustEl<HTMLElement>('badge-skin');
   private readonly badgeMuteEl = mustEl<HTMLElement>('badge-mute');
   private readonly badgeHapticsEl = mustEl<HTMLElement>('badge-haptics');
+  private readonly badgeQualityEl = mustEl<HTMLElement>('badge-quality');
   private readonly recordSquadEl = mustEl<HTMLElement>('record-squad');
   private readonly recordSplitEl = mustEl<HTMLElement>('record-split');
   private readonly recordEndlessEl = mustEl<HTMLElement>('record-endless');
@@ -205,6 +233,7 @@ export class HudController {
   private readonly badgePauseSkinEl = mustEl<HTMLElement>('badge-pause-skin');
   private readonly badgePauseMuteEl = mustEl<HTMLElement>('badge-pause-mute');
   private readonly badgePauseHapticsEl = mustEl<HTMLElement>('badge-pause-haptics');
+  private readonly badgePauseQualityEl = mustEl<HTMLElement>('badge-pause-quality');
 
   // Summary Payout Modal
   private readonly summaryModalEl = mustEl<HTMLElement>('run-summary-modal');
@@ -224,6 +253,7 @@ export class HudController {
   private readonly sumBonusCoinsEl = mustEl<HTMLElement>('sum-bonus-coins');
   private readonly sumMultEl = mustEl<HTMLElement>('sum-mult');
   private readonly sumTotalCoinsEl = mustEl<HTMLElement>('sum-total-coins');
+  private readonly sumGemsEarnedEl = mustEl<HTMLElement>('sum-gems-earned');
   private readonly btnSummarySecondChance = mustEl<HTMLButtonElement>('btn-summary-second-chance');
   private readonly btnSummaryRetry = mustEl<HTMLButtonElement>('btn-summary-retry');
   private readonly btnSummaryContinue = mustEl<HTMLButtonElement>('btn-summary-continue');
@@ -232,7 +262,6 @@ export class HudController {
   private readonly coinSpendPopEl = mustEl<HTMLElement>('coin-spend-pop');
   private readonly damageEvolveMeterEl = mustEl<HTMLElement>('damage-evolve-meter');
   private readonly damageEvolveLabelEl = mustEl<HTMLElement>('damage-evolve-label');
-  private readonly damageEvolveFillEl = mustEl<HTMLElement>('damage-evolve-fill');
   private readonly weaponEvolveBannerEl = mustEl<HTMLElement>('weapon-evolve-banner');
   private readonly weaponEvolveKickerEl = mustEl<HTMLElement>('weapon-evolve-kicker');
   private readonly weaponEvolveTitleEl = mustEl<HTMLElement>('weapon-evolve-title');
@@ -252,12 +281,14 @@ export class HudController {
   private latestGameState: GameState = 'PRE_RUN';
   private isCombatState = false;
   private currentSkinTheme: SkinThemeId = 'TACTICAL';
+  private currentGraphicsQuality: GraphicsQuality = 'hd';
   private readonly unicornCelebration: UnicornCelebrationOverlay;
   private holdUpgradeDelayId = 0;
   private holdUpgradeIntervalId = 0;
   private lastPointerBuyTs = 0;
   private lastStartMarchPointerDownTs = 0;
   private coinSpendPopTimerId = 0;
+  private gemSpendPopTimerId = 0;
   private weaponEvolveBannerTimerId = 0;
   private toastTimerId = 0;
   private resetConfirmArmed = false;
@@ -270,6 +301,7 @@ export class HudController {
   private irisWipeInProgress = false;
 
   private lastWeaponTier = -1;
+  private lastWeaponOvercharge = -1;
   private lastLogicalSquad = -1;
   private squadAnimTimer = 0;
   private vignetteFlashTimer = 0;
@@ -343,6 +375,52 @@ export class HudController {
     return !this.settingsDrawerEl.classList.contains('is-hidden');
   }
 
+  public get isModePopoverOpen(): boolean {
+    return !this.hubControlsPopoverEl.classList.contains('is-hidden');
+  }
+
+  private openModePopover(): void {
+    this.closeSettingsDrawer();
+    this.hubControlsPopoverEl.classList.remove('is-hidden');
+    this.btnHubModeSummary.classList.add('is-open');
+    this.btnHubModeSummary.setAttribute('aria-expanded', 'true');
+    this.gameViewportEl.classList.add('is-mode-popover-open');
+    this.syncFtue(this.currentFtueStep, this.latestGameState);
+  }
+
+  public closeModePopover(): void {
+    const wasOpen = this.isModePopoverOpen;
+    this.hubControlsPopoverEl.classList.add('is-hidden');
+    this.btnHubModeSummary.classList.remove('is-open');
+    this.btnHubModeSummary.setAttribute('aria-expanded', 'false');
+    this.gameViewportEl.classList.remove('is-mode-popover-open');
+    if (wasOpen) {
+      this.syncFtue(this.currentFtueStep, this.latestGameState);
+    }
+  }
+
+  public setGraphicsQuality(quality: GraphicsQuality): void {
+    const normalized: GraphicsQuality = quality === 'med' ? 'med' : 'hd';
+    this.currentGraphicsQuality = normalized;
+    this.unicornCelebration.setGraphicsQuality(normalized);
+    this.syncQualityBadges(normalized);
+  }
+
+  private syncQualityBadges(quality: GraphicsQuality): void {
+    const isHd = quality !== 'med';
+    const label = isHd ? 'HD' : 'MED';
+    this.badgeQualityEl.textContent = label;
+    this.badgeQualityEl.classList.toggle('is-hd', isHd);
+    this.badgeQualityEl.classList.toggle('is-med', !isHd);
+    this.badgePauseQualityEl.textContent = label;
+    this.badgePauseQualityEl.classList.toggle('is-hd', isHd);
+    this.badgePauseQualityEl.classList.toggle('is-med', !isHd);
+    this.btnToggleQuality.setAttribute('aria-pressed', String(isHd));
+    this.btnToggleQuality.setAttribute('aria-label', `Graphics Quality: ${label}`);
+    this.btnPauseQuality.setAttribute('aria-pressed', String(isHd));
+    this.btnPauseQuality.setAttribute('aria-label', `Graphics Quality: ${label}`);
+  }
+
   private clearResetConfirm(): void {
     this.resetConfirmArmed = false;
     if (this.resetConfirmTimerId) {
@@ -367,6 +445,7 @@ export class HudController {
       if (e.button !== 0 && e.pointerType === 'mouse') {
         return;
       }
+      this.closeModePopover();
       this.lastStartMarchPointerDownTs = performance.now();
       if (this.callbacks.onStartMarchPointerDown) {
         this.callbacks.onStartMarchPointerDown(e.pointerId, e.clientX);
@@ -376,7 +455,85 @@ export class HudController {
       if (performance.now() - this.lastStartMarchPointerDownTs < 350) {
         return;
       }
+      this.closeModePopover();
       this.callbacks.onStartMarch();
+    });
+
+    // Collapsed Mode / Difficulty Summary Pill & Popover (bubble-phase outside tap dismiss)
+    this.btnHubModeSummary.addEventListener('pointerdown', (e) => {
+      e.stopPropagation();
+    });
+    this.btnHubModeSummary.addEventListener('click', (e) => {
+      e.stopPropagation();
+      if (this.isModePopoverOpen) {
+        this.closeModePopover();
+      } else {
+        this.openModePopover();
+      }
+    });
+    this.hubControlsPopoverEl.addEventListener('pointerdown', (e) => {
+      e.stopPropagation();
+    });
+    this.hubControlsPopoverEl.addEventListener('click', (e) => {
+      e.stopPropagation();
+    });
+    document.addEventListener(
+      'pointerdown',
+      (e) => {
+        if (!this.isModePopoverOpen) {
+          return;
+        }
+        const target = e.target as Node | null;
+        if (
+          target &&
+          (this.btnHubModeSummary.contains(target) || this.hubControlsPopoverEl.contains(target))
+        ) {
+          return;
+        }
+        this.closeModePopover();
+      },
+      false
+    );
+    window.addEventListener('keydown', (e) => {
+      if (e.key === 'Escape' && this.isModePopoverOpen) {
+        this.closeModePopover();
+      }
+    });
+
+    // Right Thumb Zone Recruit Rail & Star Gems +1 SOLDIER Boost (strict input isolation)
+    this.sideRecruitRailEl.addEventListener('pointerdown', (e) => {
+      e.stopPropagation();
+      this.closeModePopover();
+    });
+    this.sideRecruitRailEl.addEventListener('click', (e) => {
+      e.stopPropagation();
+    });
+    this.btnGemSoldier.addEventListener('pointerdown', (e) => {
+      e.stopPropagation();
+      this.closeModePopover();
+    });
+    this.btnGemSoldier.addEventListener('click', (e) => {
+      e.stopPropagation();
+      this.closeModePopover();
+      this.callbacks.onBuyGemSoldier();
+    });
+
+    // Damage Card Slot & Optional Gem Evolution Jump Pill (zero nested buttons, bubble-phase shield)
+    this.damageUpgradeSlotEl.addEventListener('pointerdown', (e) => {
+      e.stopPropagation();
+      this.closeModePopover();
+    });
+    this.damageUpgradeSlotEl.addEventListener('click', (e) => {
+      e.stopPropagation();
+    });
+    this.btnGemEvolve.addEventListener('pointerdown', (e) => {
+      e.stopPropagation();
+      this.closeModePopover();
+    });
+    this.btnGemEvolve.addEventListener('click', (e) => {
+      e.stopPropagation();
+      this.closeModePopover();
+      this.callbacks.onBuyGemEvolve();
     });
 
     let holdStartX = 0;
@@ -402,6 +559,7 @@ export class HudController {
           return;
         }
         e.stopPropagation();
+        this.closeModePopover();
         stopHoldUpgrade();
         holdStartX = e.clientX;
         holdStartY = e.clientY;
@@ -434,6 +592,7 @@ export class HudController {
       btn.addEventListener('pointercancel', stopHoldUpgrade);
       btn.addEventListener('click', (e) => {
         e.stopPropagation();
+        this.closeModePopover();
         // Avoid double-firing right after pointerdown, while still supporting keyboard/programmatic clicks
         if (performance.now() - this.lastPointerBuyTs < 350) {
           return;
@@ -458,6 +617,9 @@ export class HudController {
     const modeButtons = document.querySelectorAll<HTMLButtonElement>('[data-select-mode]');
     modeButtons.forEach((btn) => {
       const mode = btn.dataset.selectMode as GameMode;
+      btn.addEventListener('pointerdown', (e) => {
+        e.stopPropagation();
+      });
       btn.addEventListener('click', (e) => {
         e.stopPropagation();
         this.callbacks.onSelectMode(mode);
@@ -467,6 +629,9 @@ export class HudController {
     const diffButtons = document.querySelectorAll<HTMLButtonElement>('[data-select-difficulty]');
     diffButtons.forEach((btn) => {
       const tier = btn.dataset.selectDifficulty as DifficultyTier;
+      btn.addEventListener('pointerdown', (e) => {
+        e.stopPropagation();
+      });
       btn.addEventListener('click', (e) => {
         e.stopPropagation();
         this.callbacks.onSelectDifficulty(tier);
@@ -474,8 +639,12 @@ export class HudController {
     });
 
     // Skin Toggle Controls (Hub 1-Tap Pill, Settings Drawer, Mid-Run Pause Modal)
+    this.btnHubSkinToggle.addEventListener('pointerdown', (e) => {
+      e.stopPropagation();
+    });
     this.btnHubSkinToggle.addEventListener('click', (e) => {
       e.stopPropagation();
+      this.closeModePopover();
       this.callbacks.onToggleSkin();
     });
     this.btnToggleSkin.addEventListener('click', (e) => {
@@ -511,8 +680,12 @@ export class HudController {
     this.settingsBackdropEl.addEventListener('click', () => {
       this.closeSettingsDrawer();
     });
+    this.btnSettings.addEventListener('pointerdown', (e) => {
+      e.stopPropagation();
+    });
     this.btnSettings.addEventListener('click', (e) => {
       e.stopPropagation();
+      this.closeModePopover();
       const willShow = this.settingsDrawerEl.classList.contains('is-hidden');
       if (willShow) {
         this.settingsBackdropEl.classList.remove('is-hidden');
@@ -549,6 +722,20 @@ export class HudController {
     });
     mustEl<HTMLButtonElement>('btn-pause-haptics').addEventListener('click', () => {
       this.callbacks.onToggleHaptics();
+    });
+    this.btnToggleQuality.addEventListener('pointerdown', (e) => {
+      e.stopPropagation();
+    });
+    this.btnToggleQuality.addEventListener('click', (e) => {
+      e.stopPropagation();
+      this.callbacks.onToggleQuality();
+    });
+    this.btnPauseQuality.addEventListener('pointerdown', (e) => {
+      e.stopPropagation();
+    });
+    this.btnPauseQuality.addEventListener('click', (e) => {
+      e.stopPropagation();
+      this.callbacks.onToggleQuality();
     });
 
     mustEl<HTMLButtonElement>('btn-export-save').addEventListener('click', () => {
@@ -595,8 +782,12 @@ export class HudController {
 
   public switchHubTab(tab: MenuTabId): void {
     const normalized = tab === 'UPGRADES' ? 'BATTLE' : tab;
+    const shouldClosePopover = normalized !== 'BATTLE' || this.activeTab !== normalized;
     this.activeTab = normalized;
     this.closeSettingsDrawer();
+    if (shouldClosePopover) {
+      this.closeModePopover();
+    }
 
     this.tabPanels.BATTLE.classList.toggle('is-hidden', normalized !== 'BATTLE');
     this.tabPanels.ARMORY.classList.toggle('is-hidden', normalized !== 'ARMORY');
@@ -646,11 +837,14 @@ export class HudController {
       this.liveCoinTickerEl.classList.add('is-hidden');
       this.wildcardPillEl.classList.add('is-hidden');
       this.wildcardPillEl.classList.remove('is-spread', 'is-blast', 'is-coin');
+      this.topWeaponPill.classList.remove('is-overcharged');
+      this.lastWeaponOvercharge = -1;
       this.updateCombatMeters(0, false, false, false);
     }
 
     if (!inHub) {
       this.closeSettingsDrawer();
+      this.closeModePopover();
     } else {
       this.resetLiveCoinTicker();
       this.lastLogicalSquad = -1;
@@ -674,6 +868,7 @@ export class HudController {
       this.switchHubTab('BATTLE');
     } else {
       this.closeSettingsDrawer();
+      this.closeModePopover();
     }
   }
 
@@ -681,15 +876,23 @@ export class HudController {
     squadCount: number,
     weaponTier: WeaponTierId,
     progressRatio: number,
-    enemiesDefeated: number
+    enemiesDefeated: number,
+    weaponOvercharge = 0
   ): void {
+    this.closeModePopover();
+    const clampedOvercharge = Math.max(0, Math.floor(weaponOvercharge));
     this.pauseSquadEl.textContent = `${squadCount}`;
-    this.pauseWeaponEl.textContent = getWeaponDisplaySpec(
+    this.pauseWeaponEl.textContent = formatWeaponBadge(
       weaponTier,
+      clampedOvercharge,
       this.currentSkinTheme
-    ).shortBadge;
+    );
+    this.pauseWeaponEl.classList.toggle('is-overcharged', clampedOvercharge > 0);
     this.pauseProgressEl.textContent = `${Math.round(progressRatio * 100)}%`;
     this.pauseKillsEl.textContent = `${enemiesDefeated}`;
+    this.syncQualityBadges(
+      this.latestSaveSnapshot?.settings.quality ?? this.currentGraphicsQuality
+    );
     this.pauseModalEl.classList.remove('is-hidden');
   }
 
@@ -786,7 +989,7 @@ export class HudController {
   }
 
   public showCoinSpendPop(cost: number): void {
-    if (cost <= 0) {
+    if (!Number.isFinite(cost) || cost <= 0) {
       return;
     }
     if (this.coinSpendPopTimerId) {
@@ -805,6 +1008,57 @@ export class HudController {
       this.coinSpendPopEl.classList.add('is-hidden');
       this.coinSpendPopTimerId = 0;
     }, 880);
+  }
+
+  public updateGems(gems: number): void {
+    const safeGems = Number.isFinite(gems) ? Math.max(0, Math.floor(gems)) : 0;
+    this.gemCountEl.textContent = formatCoinAmount(safeGems);
+  }
+
+  public showGemSpendPop(cost: number): void {
+    if (!Number.isFinite(cost) || cost <= 0) {
+      return;
+    }
+    if (this.gemSpendPopTimerId) {
+      window.clearTimeout(this.gemSpendPopTimerId);
+      this.gemSpendPopTimerId = 0;
+    }
+    this.gemSpendPopEl.textContent = `-${formatCoinAmount(cost)} 💎`;
+    this.gemSpendPopEl.classList.remove('is-hidden', 'is-popping');
+    void this.gemSpendPopEl.offsetWidth;
+    this.gemSpendPopEl.classList.add('is-popping');
+    this.gemPillEl.classList.remove('is-bouncing');
+    void this.gemPillEl.offsetWidth;
+    this.gemPillEl.classList.add('is-bouncing');
+    this.gemSpendPopTimerId = window.setTimeout(() => {
+      this.gemSpendPopEl.classList.remove('is-popping');
+      this.gemSpendPopEl.classList.add('is-hidden');
+      this.gemSpendPopTimerId = 0;
+    }, 880);
+  }
+
+  public flashGemBoostPurchase(): void {
+    this.btnGemSoldier.classList.remove('is-just-bought');
+    void this.btnGemSoldier.offsetWidth;
+    this.btnGemSoldier.classList.add('is-just-bought');
+  }
+
+  public triggerGemSoldierDeniedFeedback(): void {
+    this.btnGemSoldier.classList.remove('is-denied-shake');
+    void this.btnGemSoldier.offsetWidth;
+    this.btnGemSoldier.classList.add('is-denied-shake');
+    window.setTimeout(() => {
+      this.btnGemSoldier.classList.remove('is-denied-shake');
+    }, 260);
+  }
+
+  public triggerGemEvolveDeniedFeedback(): void {
+    this.btnGemEvolve.classList.remove('is-denied-shake');
+    void this.btnGemEvolve.offsetWidth;
+    this.btnGemEvolve.classList.add('is-denied-shake');
+    window.setTimeout(() => {
+      this.btnGemEvolve.classList.remove('is-denied-shake');
+    }, 260);
   }
 
   public setHubPreviewWeaponTier(tier: WeaponTierId): void {
@@ -881,12 +1135,14 @@ export class HudController {
     stageTitle: string,
     bossName: string,
     endlessWave: number,
-    boardLayout: BoardLayout = 'STANDARD_BRIDGE'
+    boardLayout: BoardLayout = 'STANDARD_BRIDGE',
+    runGemBoostSoldiers = 0
   ): void {
     this.latestSaveSnapshot = save;
     this.displayedWalletCoins = save.coins;
     this.coinCountEl.textContent = formatCoinAmount(save.coins);
     this.coinNdcDirty = true;
+    this.updateGems(save.gems);
 
     const skinTheme: SkinThemeId =
       save.settings.skinTheme === 'UNICORN' ? 'UNICORN' : 'TACTICAL';
@@ -934,6 +1190,7 @@ export class HudController {
 
     if (skinChanged) {
       this.lastWeaponTier = -1;
+      this.lastWeaponOvercharge = -1;
       if (this.activeTab === 'ARMORY') {
         this.renderArmoryPanel();
       }
@@ -959,6 +1216,15 @@ export class HudController {
       pill.classList.toggle('is-active', tier === activeDiff);
       pill.classList.toggle('is-locked', !isDifficultyUnlocked(save, tier));
     });
+    const modeShort =
+      save.selectedMode === 'SPLIT_CAUSEWAY'
+        ? 'SPLIT'
+        : save.selectedMode === 'ENDLESS'
+          ? 'ENDLESS'
+          : 'CAMPAIGN';
+    this.hubModeSummaryTextEl.textContent = `${modeShort} • ${diffProfile.shortBadge}`;
+    this.btnHubModeSummary.classList.toggle('is-hard', activeDiff === 'HARD');
+    this.btnHubModeSummary.classList.toggle('is-nightmare', activeDiff === 'NIGHTMARE');
     this.topDifficultyLabel.textContent = diffProfile.shortBadge;
     this.topDifficultyPill.classList.toggle('is-nightmare', activeDiff === 'NIGHTMARE');
 
@@ -993,6 +1259,7 @@ export class HudController {
     this.badgePauseMuteEl.textContent = muteLabel;
     this.badgeHapticsEl.textContent = hapticsLabel;
     this.badgePauseHapticsEl.textContent = hapticsLabel;
+    this.syncQualityBadges(save.settings.quality);
 
     this.recordSquadEl.textContent = `${save.highScoreSquad}`;
     this.recordSplitEl.textContent = `S${save.bestSplitStage}`;
@@ -1007,6 +1274,7 @@ export class HudController {
         const maxed = lvl >= MAX_STARTING_SQUAD_LEVEL;
         const affordable = !maxed && save.coins >= cost;
         this.btnAddSoldier.classList.toggle('is-affordable', affordable);
+        this.btnAddSoldier.classList.toggle('is-hidden', maxed);
         this.btnAddSoldier.disabled = maxed;
         const countNow = getStartingSquadCount(lvl);
         const sLvl = document.querySelector<HTMLElement>('[data-lvl="startingSquad"]');
@@ -1039,9 +1307,7 @@ export class HudController {
         if (evo.nextTier !== null) {
           const nextSpec = getWeaponDisplaySpec(evo.nextTier, skinTheme);
           const cleanName = nextSpec.shortBadge.replace(/^Lv\d+\s+/i, '');
-          const pct = Math.max(4, Math.round((evo.currentStep / evo.requiredSteps) * 100));
           this.damageEvolveMeterEl.classList.remove('is-hidden');
-          this.damageEvolveFillEl.style.width = `${pct}%`;
           this.damageEvolveLabelEl.textContent = evo.oneTapAway
             ? `★ ${nextSpec.shortBadge}!`
             : `${evo.currentStep}/${evo.requiredSteps} → ${cleanName}`;
@@ -1055,7 +1321,6 @@ export class HudController {
         } else {
           const curSpec = getWeaponDisplaySpec(evo.currentTier, skinTheme);
           this.damageEvolveMeterEl.classList.remove('is-hidden');
-          this.damageEvolveFillEl.style.width = '100%';
           this.damageEvolveLabelEl.textContent = `★ ${curSpec.shortBadge} MAX`;
           if (card) {
             card.classList.remove('is-evolve-ready');
@@ -1063,6 +1328,23 @@ export class HudController {
           if (ctaLabelEl) {
             ctaLabelEl.textContent = 'UPGRADE';
           }
+        }
+
+        const gemOffer = getGemEvolutionJumpOffer(lvl);
+        if (gemOffer && gemOffer.available) {
+          const targetSpec = getWeaponDisplaySpec(gemOffer.targetTier, skinTheme);
+          const canAffordSkip = save.gems >= gemOffer.gemCost;
+          this.btnGemEvolve.classList.remove('is-hidden');
+          this.btnGemEvolve.classList.toggle('is-affordable', canAffordSkip);
+          this.btnGemEvolve.disabled = false;
+          this.btnGemEvolve.setAttribute('aria-disabled', String(!canAffordSkip));
+          this.gemEvolveLabelEl.textContent = `★ ${targetSpec.shortBadge}`;
+          this.gemEvolveCostEl.textContent = `${gemOffer.gemCost}💎`;
+        } else {
+          this.btnGemEvolve.classList.add('is-hidden');
+          this.btnGemEvolve.classList.remove('is-affordable');
+          this.btnGemEvolve.disabled = true;
+          this.btnGemEvolve.setAttribute('aria-disabled', 'true');
         }
       }
 
@@ -1077,6 +1359,29 @@ export class HudController {
         }
       }
     }
+
+    // Sync Right-Thumb Star Gems +1 SOLDIER pill (takes over Vanguard slot at 9/9 MAX)
+    const vanguardMaxed = save.upgrades.startingSquad >= MAX_STARTING_SQUAD_LEVEL;
+    const stacked = Math.max(
+      0,
+      Math.min(MAX_GEM_SOLDIER_BOOST, Math.floor(runGemBoostSoldiers))
+    );
+    const gemMaxed = stacked >= MAX_GEM_SOLDIER_BOOST;
+    const gemCost = getGemSoldierBoostCost(stacked);
+    const canAffordGem = !gemMaxed && save.gems >= gemCost;
+
+    this.btnGemSoldier.classList.toggle('is-primary-slot', vanguardMaxed);
+    this.btnGemSoldier.classList.toggle('is-affordable', canAffordGem);
+    this.btnGemSoldier.classList.toggle('is-maxed', gemMaxed);
+    this.btnGemSoldier.classList.toggle('is-queued', stacked > 0);
+    this.btnGemSoldier.disabled = false;
+    this.btnGemSoldier.setAttribute('aria-disabled', String(gemMaxed || !canAffordGem));
+    this.gemSoldierTitleEl.textContent = isUnicorn ? '+1 GIRL' : '+1 SOLDIER';
+    this.gemSoldierCostEl.textContent = gemMaxed
+      ? `MAX +${MAX_GEM_SOLDIER_BOOST}`
+      : `${gemCost}💎`;
+    this.gemSoldierQueuedEl.textContent = `+${stacked}`;
+    this.gemSoldierQueuedEl.classList.toggle('is-hidden', stacked <= 0);
 
     this.mapProgressBadge.textContent = `${save.unlockedStage} / 10`;
 
@@ -1143,12 +1448,13 @@ export class HudController {
         </div>
       `;
       const unitWord = isUnicorn ? 'Pink Girl' : 'Commando';
+      const overchargePct = Math.round(WEAPON_OVERCHARGE_DPS_STEP * 100);
       this.armoryItemNote.textContent =
         spec.tier === 1
           ? isUnicorn
-            ? 'Sparkle Star Wand equipped at launch. Breach Pods & Barricades to unlock Spiral Unicorn Horns & Alicorn Wands live!'
-            : 'Standard sidearm equipped at launch. Breach Hex Ordnance Pods & Blast Barricades on the viaduct to upgrade live!'
-          : `Weapon Lock Rule: Breaking lower/equal drops keeps this ${isUnicorn ? 'magic wand/horn' : 'gun'} and awards +${WEAPON_LOCK_BONUS_COINS} Coins & +${WEAPON_LOCK_BONUS_SQUAD} ${unitWord} (overflow >40 converts to +${OVERFLOW_SQUAD_COIN_BONUS} Coins).`;
+            ? `Sparkle Star Wand equipped at launch. Every mid-run drop upgrades +1 tier up to Lv5 Alicorn, then stacks Magic Overcharge (MK-II → MK-IV, +${overchargePct}% DPS/rank)!`
+            : `Standard sidearm equipped at launch. Every mid-run drop upgrades +1 tier up to Lv5 Plasma, then stacks Overcharge (MK-II → MK-IV, +${overchargePct}% DPS/rank)!`
+          : `Always-Upgrade Overcharge: Mid-run drops advance +1 tier up to Lv5, then stack MK-II → MK-IV (+${overchargePct}% DPS/rank). At MK-IV MAX, extra drops award +${WEAPON_LOCK_BONUS_COINS} Coins & +${WEAPON_LOCK_BONUS_SQUAD} ${unitWord} (overflow >${MAX_SQUAD_COUNT} converts to +${OVERFLOW_SQUAD_COIN_BONUS} Coins).`;
     } else {
       for (const stage of CAMPAIGN_STAGES) {
         const chip = document.createElement('button');
@@ -1485,16 +1791,24 @@ export class HudController {
     bossMaxHp: number,
     bossSegments: number,
     splitCauseway?: SplitCausewayController,
-    bossEnraged = false
+    bossEnraged = false,
+    weaponOvercharge = 0
   ): void {
     const inCombat = state === 'RUNNING' || state === 'BOSS_FIGHT';
+    const clampedOvercharge = Math.max(0, Math.floor(weaponOvercharge));
 
-    if (weaponTier !== this.lastWeaponTier) {
+    if (
+      weaponTier !== this.lastWeaponTier ||
+      clampedOvercharge !== this.lastWeaponOvercharge
+    ) {
       this.lastWeaponTier = weaponTier;
-      this.squadWeaponEl.textContent = getWeaponDisplaySpec(
+      this.lastWeaponOvercharge = clampedOvercharge;
+      this.squadWeaponEl.textContent = formatWeaponBadge(
         weaponTier,
+        clampedOvercharge,
         this.currentSkinTheme
-      ).shortBadge;
+      );
+      this.topWeaponPill.classList.toggle('is-overcharged', clampedOvercharge > 0);
     }
 
     // Live Squad Counter anchored dynamically above vanguard crown so squad meshes never occlude it (zero-GC hot path)
@@ -1511,7 +1825,7 @@ export class HudController {
         if (logicalSquad !== this.lastLogicalSquad) {
           const prev = this.lastLogicalSquad;
           this.lastLogicalSquad = logicalSquad;
-          const isMaxed = logicalSquad >= 40;
+          const isMaxed = logicalSquad >= MAX_SQUAD_COUNT;
           this.squadCountTextEl.textContent = isMaxed ? `${logicalSquad} ★` : `${logicalSquad}`;
           this.squadPillEl.classList.toggle('is-maxed', isMaxed);
 
@@ -1540,88 +1854,80 @@ export class HudController {
       }
     }
 
-    // Project compact mini HP bars ONLY on damaged swarm units, prioritizing Heavy Juggernauts first!
+    // Project compact micro-HP bars ONLY on wounded Heavy/Elite units (zero grunt bar clutter)
     let usedBars = 0;
     if (inCombat) {
-      for (let pass = 0; pass < 2 && usedBars < MAX_HEAVY_HP_BARS; pass++) {
-        const wantHeavy = pass === 0 ? 1 : 0;
-        for (let w = 0; w < enemyWaves.length && usedBars < MAX_HEAVY_HP_BARS; w++) {
-          const wave = enemyWaves[w];
-          if (!wave || !wave.active || wave.aliveCount <= 0) {
+      for (let w = 0; w < enemyWaves.length && usedBars < MAX_HEAVY_HP_BARS; w++) {
+        const wave = enemyWaves[w];
+        if (!wave || !wave.active || wave.aliveCount <= 0) {
+          continue;
+        }
+        const totalUnits = wave.getConfiguredCount();
+        for (let u = 0; u < totalUnits && usedBars < MAX_HEAVY_HP_BARS; u++) {
+          if (
+            wave.unitAlive[u] === 0 ||
+            wave.unitIsHeavy[u] !== 1 ||
+            wave.unitHp[u] >= wave.unitMaxHp[u] - 0.01
+          ) {
             continue;
           }
-          const totalUnits = wave.getConfiguredCount();
-          for (let u = 0; u < totalUnits && usedBars < MAX_HEAVY_HP_BARS; u++) {
-            if (
-              wave.unitAlive[u] === 0 ||
-              wave.unitIsHeavy[u] !== wantHeavy ||
-              wave.unitHp[u] >= wave.unitMaxHp[u] - 0.01
-            ) {
-              continue;
-            }
-            const uz = wave.unitZ[u];
-            const distAhead = squadZ - uz;
-            if (distAhead > 34 || distAhead < -3) {
-              continue;
-            }
-            const isElite = wantHeavy === 1;
-            const headY = isElite ? 1.98 : 1.56;
-            sceneManager.projectToScreen(wave.unitX[u], headY, uz, _projScratch);
-            if (!_projScratch.visible) {
-              continue;
-            }
-
-            const bar = this.heavyHpBars[usedBars];
-            const fill = this.heavyHpFills[usedBars];
-            const ratio = Math.max(0, Math.min(1, wave.unitHp[u] / Math.max(1, wave.unitMaxHp[u])));
-            bar.classList.remove('is-hidden');
-            bar.classList.toggle('heavy-hp-bar--elite', isElite);
-            bar.style.transform = `translate3d(${_projScratch.x.toFixed(1)}px, ${_projScratch.y.toFixed(1)}px, 0) translate(-50%, -100%)`;
-            fill.style.width = `${(ratio * 100).toFixed(1)}%`;
-            usedBars++;
+          const uz = wave.unitZ[u];
+          const distAhead = squadZ - uz;
+          if (distAhead > 34 || distAhead < -3) {
+            continue;
           }
+          sceneManager.projectToScreen(wave.unitX[u], 1.98, uz, _projScratch);
+          if (!_projScratch.visible) {
+            continue;
+          }
+
+          const bar = this.heavyHpBars[usedBars];
+          const fill = this.heavyHpFills[usedBars];
+          const ratio = Math.max(0, Math.min(1, wave.unitHp[u] / Math.max(1, wave.unitMaxHp[u])));
+          bar.classList.remove('is-hidden');
+          bar.classList.add('heavy-hp-bar--elite');
+          bar.style.transform = `translate3d(${_projScratch.x.toFixed(1)}px, ${_projScratch.y.toFixed(1)}px, 0) translate(-50%, -100%)`;
+          fill.style.width = `${(ratio * 100).toFixed(1)}%`;
+          usedBars++;
         }
+      }
 
-        if (
-          splitCauseway &&
-          splitCauseway.active &&
-          splitCauseway.rightAliveCount > 0 &&
-          usedBars < MAX_HEAVY_HP_BARS
-        ) {
-          const totalTroopers = splitCauseway.totalTroopers;
-          for (let u = 0; u < totalTroopers && usedBars < MAX_HEAVY_HP_BARS; u++) {
-            const isHeavyUnit = splitCauseway.unitRank[u] === 2 ? 1 : 0;
-            if (
-              splitCauseway.unitAlive[u] === 0 ||
-              isHeavyUnit !== wantHeavy ||
-              splitCauseway.unitHp[u] >= splitCauseway.unitMaxHp[u] - 0.01
-            ) {
-              continue;
-            }
-            const uz = splitCauseway.unitZ[u];
-            const distAhead = squadZ - uz;
-            if (distAhead > 38 || distAhead < -3) {
-              continue;
-            }
-            const isElite = wantHeavy === 1;
-            const headY = isElite ? 1.98 : 1.56;
-            sceneManager.projectToScreen(splitCauseway.unitX[u], headY, uz, _projScratch);
-            if (!_projScratch.visible) {
-              continue;
-            }
-
-            const bar = this.heavyHpBars[usedBars];
-            const fill = this.heavyHpFills[usedBars];
-            const ratio = Math.max(
-              0,
-              Math.min(1, splitCauseway.unitHp[u] / Math.max(1, splitCauseway.unitMaxHp[u]))
-            );
-            bar.classList.remove('is-hidden');
-            bar.classList.toggle('heavy-hp-bar--elite', isElite);
-            bar.style.transform = `translate3d(${_projScratch.x.toFixed(1)}px, ${_projScratch.y.toFixed(1)}px, 0) translate(-50%, -100%)`;
-            fill.style.width = `${(ratio * 100).toFixed(1)}%`;
-            usedBars++;
+      if (
+        splitCauseway &&
+        splitCauseway.active &&
+        splitCauseway.rightAliveCount > 0 &&
+        usedBars < MAX_HEAVY_HP_BARS
+      ) {
+        const totalTroopers = splitCauseway.totalTroopers;
+        for (let u = 0; u < totalTroopers && usedBars < MAX_HEAVY_HP_BARS; u++) {
+          if (
+            splitCauseway.unitAlive[u] === 0 ||
+            splitCauseway.unitRank[u] !== 2 ||
+            splitCauseway.unitHp[u] >= splitCauseway.unitMaxHp[u] - 0.01
+          ) {
+            continue;
           }
+          const uz = splitCauseway.unitZ[u];
+          const distAhead = squadZ - uz;
+          if (distAhead > 38 || distAhead < -3) {
+            continue;
+          }
+          sceneManager.projectToScreen(splitCauseway.unitX[u], 1.98, uz, _projScratch);
+          if (!_projScratch.visible) {
+            continue;
+          }
+
+          const bar = this.heavyHpBars[usedBars];
+          const fill = this.heavyHpFills[usedBars];
+          const ratio = Math.max(
+            0,
+            Math.min(1, splitCauseway.unitHp[u] / Math.max(1, splitCauseway.unitMaxHp[u]))
+          );
+          bar.classList.remove('is-hidden');
+          bar.classList.add('heavy-hp-bar--elite');
+          bar.style.transform = `translate3d(${_projScratch.x.toFixed(1)}px, ${_projScratch.y.toFixed(1)}px, 0) translate(-50%, -100%)`;
+          fill.style.width = `${(ratio * 100).toFixed(1)}%`;
+          usedBars++;
         }
       }
     }
@@ -1702,7 +2008,13 @@ export class HudController {
   public syncFtue(step: number, state: GameState): void {
     this.currentFtueStep = step;
     this.latestGameState = state;
-    if (step >= 3 || state === 'PAUSED' || state === 'VICTORY' || state === 'DEFEAT') {
+    if (
+      step >= 3 ||
+      state === 'PAUSED' ||
+      state === 'VICTORY' ||
+      state === 'DEFEAT' ||
+      this.isModePopoverOpen
+    ) {
       this.ftueTooltipEl.classList.add('is-hidden');
       return;
     }
@@ -1766,6 +2078,7 @@ export class HudController {
           ? 'CAMPAIGN COMPLETE!'
           : 'MISSION VICTORY!';
 
+    this.closeModePopover();
     this.ftueTooltipEl.classList.add('is-hidden');
     this.summaryModalEl.classList.add('is-hidden');
     this.unicornCelebration.startVictoryFinale(
@@ -1802,6 +2115,7 @@ export class HudController {
     secondChanceEligible = false,
     unicornJustUnlocked = false
   ): void {
+    this.closeModePopover();
     this.ftueTooltipEl.classList.add('is-hidden');
     this.liveCoinTickerEl.classList.add('is-hidden');
     const isVictory = summary.outcome === 'VICTORY';
@@ -1877,6 +2191,12 @@ export class HudController {
     this.sumBonusCoinsEl.textContent = `+${formatCoinAmount(endBonusEarned)}`;
     this.sumBonusRowEl.classList.toggle('is-hidden', !isVictory && endBonusEarned < 15);
     this.sumMultEl.textContent = `Applied: ×${combinedMult.toFixed(2)}`;
+    const rawGems = summary.gemsEarned;
+    const gemsEarned =
+      typeof rawGems === 'number' && Number.isFinite(rawGems)
+        ? Math.max(0, Math.floor(rawGems))
+        : 0;
+    this.sumGemsEarnedEl.textContent = `+${gemsEarned}`;
 
     this.btnSummarySecondChance.classList.toggle(
       'is-hidden',

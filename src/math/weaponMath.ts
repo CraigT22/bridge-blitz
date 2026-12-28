@@ -2,6 +2,27 @@ import type { SkinThemeId, WeaponSpec, WeaponTierId } from '../core/types';
 
 export const WEAPON_LOCK_BONUS_COINS = 25;
 export const WEAPON_LOCK_BONUS_SQUAD = 1;
+export const MAX_WEAPON_OVERCHARGE = 3;
+export const WEAPON_OVERCHARGE_DPS_STEP = 0.18;
+
+const OVERCHARGE_MK_LABELS: readonly string[] = ['', 'MK-II', 'MK-III', 'MK-IV'];
+const OVERCHARGE_BADGE_SUFFIXES: readonly string[] = ['', ' ★II', ' ★III', ' ★IV'];
+
+function clampOverchargeRank(overchargeRank?: number): number {
+  if (typeof overchargeRank !== 'number' || !Number.isFinite(overchargeRank)) {
+    return 0;
+  }
+  return Math.max(0, Math.min(MAX_WEAPON_OVERCHARGE, Math.floor(overchargeRank)));
+}
+
+export function getWeaponOverchargeMultiplier(overchargeRank: number): number {
+  return 1 + clampOverchargeRank(overchargeRank) * WEAPON_OVERCHARGE_DPS_STEP;
+}
+
+export function getWeaponOverchargeLabel(overchargeRank: number): string {
+  return OVERCHARGE_MK_LABELS[clampOverchargeRank(overchargeRank)] ?? '';
+}
+
 export const MAX_SQUAD_COUNT = 60;
 export const MAX_VISUAL_SOLDIERS = 40;
 export const MAX_ACTIVE_VOLLEY_EMITTERS = 26;
@@ -140,6 +161,16 @@ export function getWeaponDisplaySpec(
   return skinTheme === 'UNICORN' ? UNICORN_WEAPON_SPECS[tier] : WEAPON_SPECS[tier];
 }
 
+export function formatWeaponBadge(
+  tier: WeaponTierId,
+  overchargeRank = 0,
+  skinTheme: SkinThemeId = 'TACTICAL'
+): string {
+  const spec = getWeaponDisplaySpec(tier, skinTheme);
+  const rank = clampOverchargeRank(overchargeRank);
+  return rank > 0 ? `${spec.shortBadge}${OVERCHARGE_BADGE_SUFFIXES[rank]}` : spec.shortBadge;
+}
+
 export interface ArmoryWeaponMetrics {
   readonly shotsPerVolley: number;
   readonly effectiveFireRate: number;
@@ -167,7 +198,9 @@ export function getArmoryWeaponMetrics(spec: WeaponSpec): ArmoryWeaponMetrics {
 
 export interface WeaponPickupResolution {
   readonly equippedTier: WeaponTierId;
+  readonly overchargeRank: number;
   readonly upgraded: boolean;
+  readonly overcharged: boolean;
   readonly lockedBonusTriggered: boolean;
   readonly bonusCoins: number;
   readonly bonusSquad: number;
@@ -175,20 +208,25 @@ export interface WeaponPickupResolution {
 }
 
 /**
- * Mandatory Weapon Lock Rule:
- * Breaking an ordnance pod or blast barricade with a lower or equal tier weapon NEVER downgrades the player's weapon;
- * instead it keeps their higher-tier weapon and grants +25 coins and +1 elite commando.
+ * v9.3.0 Always-Upgrade & Overcharge Pickup Rule:
+ * - While below Lv5, every mid-run weapon drop advances at least +1 tier (or jumps directly to a higher drop tier).
+ * - Once at Lv5, additional drops stack Overcharge ranks MK-II -> MK-IV (+18% DPS per rank).
+ * - At max Lv5 MK-IV, extra drops convert into bonus Coins + Squad reinforcement.
  */
 export function resolveWeaponPickup(
   currentTier: WeaponTierId,
   pickupTier: WeaponTierId,
-  skinTheme: SkinThemeId = 'TACTICAL'
+  skinTheme: SkinThemeId = 'TACTICAL',
+  currentOvercharge = 0
 ): WeaponPickupResolution {
-  if (pickupTier > currentTier) {
-    const spec = getWeaponDisplaySpec(pickupTier, skinTheme);
+  if (currentTier < 5) {
+    const nextTier = Math.min(5, Math.max(currentTier + 1, pickupTier)) as WeaponTierId;
+    const spec = getWeaponDisplaySpec(nextTier, skinTheme);
     return {
-      equippedTier: pickupTier,
+      equippedTier: nextTier,
+      overchargeRank: 0,
       upgraded: true,
+      overcharged: false,
       lockedBonusTriggered: false,
       bonusCoins: 0,
       bonusSquad: 0,
@@ -196,16 +234,38 @@ export function resolveWeaponPickup(
     };
   }
 
+  const clampedOvercharge = clampOverchargeRank(currentOvercharge);
+  if (clampedOvercharge < MAX_WEAPON_OVERCHARGE) {
+    const nextRank = clampedOvercharge + 1;
+    const mkLabel = getWeaponOverchargeLabel(nextRank);
+    const stepPct = Math.round(WEAPON_OVERCHARGE_DPS_STEP * 100);
+    return {
+      equippedTier: 5,
+      overchargeRank: nextRank,
+      upgraded: true,
+      overcharged: true,
+      lockedBonusTriggered: false,
+      bonusCoins: 0,
+      bonusSquad: 0,
+      bannerText:
+        skinTheme === 'UNICORN'
+          ? `MAGIC OVERCHARGE ${mkLabel}! +${stepPct}% DPS`
+          : `OVERCHARGE ${mkLabel}! +${stepPct}% DPS`,
+    };
+  }
+
   return {
-    equippedTier: currentTier,
+    equippedTier: 5,
+    overchargeRank: MAX_WEAPON_OVERCHARGE,
     upgraded: false,
+    overcharged: false,
     lockedBonusTriggered: true,
     bonusCoins: WEAPON_LOCK_BONUS_COINS,
     bonusSquad: WEAPON_LOCK_BONUS_SQUAD,
     bannerText:
       skinTheme === 'UNICORN'
-        ? `WAND LOCKED: +${WEAPON_LOCK_BONUS_COINS} COINS`
-        : `WEAPON LOCKED: +${WEAPON_LOCK_BONUS_COINS} COINS`,
+        ? `MAX ALICORN MK-IV! +${WEAPON_LOCK_BONUS_COINS} COINS`
+        : `MAX OVERCHARGE MK-IV! +${WEAPON_LOCK_BONUS_COINS} COINS`,
   };
 }
 
@@ -225,7 +285,7 @@ export interface VolleyDamagePlan {
  * - 41..60 overflow super-squad ranks fire at 0.36x efficiency
  */
 export function computeEffectiveFiringSquad(logicalSquad: number): number {
-  if (logicalSquad <= 0) {
+  if (typeof logicalSquad !== 'number' || !Number.isFinite(logicalSquad) || logicalSquad <= 0) {
     return 0;
   }
   if (logicalSquad <= 6) {
@@ -248,9 +308,10 @@ export function computeSquadVolleyPlan(
   logicalSquad: number,
   weaponTier: WeaponTierId,
   fireRateMultiplier: number,
-  bulletPowerMultiplier: number
+  bulletPowerMultiplier: number,
+  overchargeRank = 0
 ): VolleyDamagePlan {
-  if (logicalSquad <= 0) {
+  if (typeof logicalSquad !== 'number' || !Number.isFinite(logicalSquad) || logicalSquad <= 0) {
     return {
       visualSoldiers: 0,
       activeEmitters: 0,
@@ -268,8 +329,12 @@ export function computeSquadVolleyPlan(
   const projectilesPerEmitter =
     spec.pattern === 'BURST_2' || spec.pattern === 'TWIN_CONVERGE' ? 2 : 1;
 
+  const overchargeMult = getWeaponOverchargeMultiplier(overchargeRank);
   const perEventDamage =
-    BASE_SOLDIER_BULLET_DAMAGE * bulletPowerMultiplier * spec.damageMultiplier;
+    BASE_SOLDIER_BULLET_DAMAGE *
+    bulletPowerMultiplier *
+    spec.damageMultiplier *
+    overchargeMult;
   const effectiveSquad = computeEffectiveFiringSquad(clampedSquad);
   const squadScale = effectiveSquad / activeEmitters;
   const damagePerProjectile = (perEventDamage / projectilesPerEmitter) * squadScale;

@@ -1,4 +1,4 @@
-import type { SaveDataV1 } from './types';
+import type { GraphicsQuality, SaveDataV1 } from './types';
 
 export const SAVE_STORAGE_KEY = 'bridge_blitz_save_v1';
 
@@ -6,6 +6,7 @@ export function createDefaultSaveData(): SaveDataV1 {
   return {
     version: 1,
     coins: 0,
+    gems: 0,
     unlockedStage: 1,
     selectedStage: 1,
     selectedMode: 'CAMPAIGN',
@@ -27,6 +28,7 @@ export function createDefaultSaveData(): SaveDataV1 {
       haptics: true,
       skinTheme: 'TACTICAL',
       skinDefaultV72Applied: true,
+      quality: 'hd',
     },
   };
 }
@@ -93,6 +95,13 @@ export function sanitizeSaveData(raw: unknown): SaveDataV1 {
         ? 'TACTICAL'
         : defaults.settings.skinTheme;
 
+  const sanitizedQuality: GraphicsQuality =
+    rawSettings.quality === 'med'
+      ? 'med'
+      : rawSettings.quality === 'hd'
+        ? 'hd'
+        : defaults.settings.quality;
+
   const ftueStep =
     typeof obj.ftueStep === 'number' && Number.isFinite(obj.ftueStep)
       ? Math.max(0, Math.min(3, Math.floor(obj.ftueStep)))
@@ -103,6 +112,7 @@ export function sanitizeSaveData(raw: unknown): SaveDataV1 {
   return {
     version: 1,
     coins: clampNonNegativeInt(obj.coins, defaults.coins),
+    gems: clampNonNegativeInt(obj.gems, defaults.gems),
     unlockedStage,
     selectedStage,
     selectedMode,
@@ -128,6 +138,7 @@ export function sanitizeSaveData(raw: unknown): SaveDataV1 {
         typeof rawSettings.skinDefaultV72Applied === 'boolean'
           ? rawSettings.skinDefaultV72Applied
           : true,
+      quality: sanitizedQuality,
     },
   };
 }

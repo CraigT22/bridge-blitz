@@ -672,6 +672,8 @@ export class EnemyWaveSlot {
 
     this.aliveCount = alive;
     if (alive <= 0) {
+      this.barrelAlive.fill(0);
+      this.barrelHitFlash.fill(0);
       this.active = false;
     } else {
       this.x = sumX / alive;
@@ -821,16 +823,9 @@ export class EnemyWaveSlot {
     }
 
     if (this.aliveCount <= 0) {
-      let anyBarrel = false;
-      for (let b = 0; b < this.barrelCount; b++) {
-        if (this.barrelAlive[b] === 1) {
-          anyBarrel = true;
-          break;
-        }
-      }
-      if (!anyBarrel) {
-        this.active = false;
-      }
+      this.barrelAlive.fill(0);
+      this.barrelHitFlash.fill(0);
+      this.active = false;
     }
     return kills;
   }
@@ -907,6 +902,8 @@ export class EnemyWaveSlot {
       this.lastKillCount = 1;
 
       if (this.aliveCount <= 0) {
+        this.barrelAlive.fill(0);
+        this.barrelHitFlash.fill(0);
         this.active = false;
       }
       return 1;
@@ -968,6 +965,8 @@ export class EnemyWaveSlot {
     }
 
     if (this.aliveCount <= 0) {
+      this.barrelAlive.fill(0);
+      this.barrelHitFlash.fill(0);
       this.active = false;
     }
 

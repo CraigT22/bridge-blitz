@@ -60,33 +60,42 @@ export class SoundSynthesizer {
   }
 
   public unlockOnGesture(): void {
-    if (this.settings.muted) {
+    if (this.settings.muted || typeof window === 'undefined') {
       return;
     }
-    if (!this.ctx) {
-      const AudioCtx =
-        window.AudioContext ||
-        (window as unknown as { webkitAudioContext?: typeof AudioContext }).webkitAudioContext;
-      if (AudioCtx) {
-        this.ctx = new AudioCtx();
+    try {
+      if (!this.ctx) {
+        const AudioCtx =
+          window.AudioContext ||
+          (window as unknown as { webkitAudioContext?: typeof AudioContext }).webkitAudioContext;
+        if (AudioCtx) {
+          this.ctx = new AudioCtx();
+        }
       }
-    }
-    if (this.ctx) {
-      this.ensureOutputBus(this.ctx);
-    }
-    if (this.ctx && !this.noiseBuffer) {
-      const sampleRate = this.ctx.sampleRate;
-      const buf = this.ctx.createBuffer(1, sampleRate, sampleRate);
-      const data = buf.getChannelData(0);
-      let seed = 0x9e3779b9;
-      for (let i = 0; i < sampleRate; i++) {
-        seed = (seed * 1664525 + 1013904223) | 0;
-        data[i] = ((seed >>> 0) / 0xffffffff) * 2 - 1;
+      if (this.ctx) {
+        this.ensureOutputBus(this.ctx);
       }
-      this.noiseBuffer = buf;
-    }
-    if (this.ctx && this.ctx.state === 'suspended') {
-      void this.ctx.resume();
+      if (this.ctx && !this.noiseBuffer) {
+        const sampleRate = Math.max(8000, Math.floor(this.ctx.sampleRate || 44100));
+        const buf = this.ctx.createBuffer(1, sampleRate, sampleRate);
+        const data = buf.getChannelData(0);
+        let seed = 0x9e3779b9;
+        for (let i = 0; i < sampleRate; i++) {
+          seed = (seed * 1664525 + 1013904223) | 0;
+          data[i] = ((seed >>> 0) / 0xffffffff) * 2 - 1;
+        }
+        this.noiseBuffer = buf;
+      }
+      if (this.ctx && this.ctx.state === 'suspended') {
+        void Promise.resolve(this.ctx.resume()).catch(() => {
+          // Ignore browser/WebView autoplay policy rejections
+        });
+      }
+    } catch {
+      this.ctx = null;
+      this.masterGain = null;
+      this.compressor = null;
+      this.noiseBuffer = null;
     }
   }
 
@@ -781,5 +790,63 @@ export class SoundSynthesizer {
       osc.stop(t + 0.26);
     }
     this.playFilteredNoise(ctx, base, 0.28, 'lowpass', 720, 1.2, 0.085);
+  }
+
+  public playGemSpend(isEvolutionJump = false): void {
+    this.vibrate(isEvolutionJump ? 'success' : 'light');
+    const ctx = this.ensureReady();
+    if (!ctx) {
+      return;
+    }
+    const base = ctx.currentTime;
+    const out = this.outputNode(ctx);
+    const notes = isEvolutionJump
+      ? [1046.5, 1318.51, 1567.98, 2093.0, 2637.02]
+      : [1046.5, 1318.51, 1567.98, 2093.0];
+
+    for (let i = 0; i < notes.length; i++) {
+      const osc = ctx.createOscillator();
+      const gain = ctx.createGain();
+      osc.type = 'sine';
+      const t = base + i * 0.034;
+      const isPeak = i === notes.length - 1;
+      const decay = isPeak ? 0.26 : 0.16;
+      osc.frequency.setValueAtTime(notes[i], t);
+      gain.gain.setValueAtTime(isPeak ? 0.064 : 0.056, t);
+      gain.gain.exponentialRampToValueAtTime(0.0008, t + decay);
+      osc.connect(gain).connect(out);
+      osc.start(t);
+      osc.stop(t + decay + 0.015);
+    }
+
+    this.playFilteredNoise(ctx, base, 0.032, 'bandpass', 4600, 3.2, 0.016);
+  }
+
+  public playWeaponOvercharge(overchargeRank = 1): void {
+    this.vibrate('success');
+    const ctx = this.ensureReady();
+    if (!ctx) {
+      return;
+    }
+    const base = ctx.currentTime;
+    const out = this.outputNode(ctx);
+    const safeRank = Number.isFinite(overchargeRank) ? Math.floor(overchargeRank) : 1;
+    const pitch = 1 + Math.max(0, Math.min(2, safeRank - 1)) * 0.085;
+    const notes = [659.25, 987.77, 1318.51, 1975.53];
+
+    for (let i = 0; i < notes.length; i++) {
+      const osc = ctx.createOscillator();
+      const gain = ctx.createGain();
+      osc.type = i < 2 ? 'triangle' : 'sine';
+      const t = base + i * 0.038;
+      osc.frequency.setValueAtTime(notes[i] * pitch, t);
+      gain.gain.setValueAtTime(0.062, t);
+      gain.gain.exponentialRampToValueAtTime(0.0008, t + 0.22);
+      osc.connect(gain).connect(out);
+      osc.start(t);
+      osc.stop(t + 0.24);
+    }
+
+    this.playFilteredNoise(ctx, base + 0.06, 0.05, 'bandpass', 3800, 2.4, 0.02);
   }
 }

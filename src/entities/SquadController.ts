@@ -13,6 +13,7 @@ import {
   getWeaponDisplaySpec,
   MAX_SQUAD_COUNT,
   MAX_VISUAL_SOLDIERS,
+  MAX_WEAPON_OVERCHARGE,
   PARALLEL_SHOT_RANGE,
   WEAPON_SPECS,
   type ParallelShotTrajectory,
@@ -29,6 +30,7 @@ export class SquadController {
   public logicalCount = 1;
   public peakCount = 1;
   public weaponTier: WeaponTierId = 1;
+  public weaponOvercharge = 0;
   public skinTheme: SkinThemeId = 'UNICORN';
   public x = 0;
   public z = 0;
@@ -52,6 +54,7 @@ export class SquadController {
   private readonly soldierBurstDamage = new Float32Array(MAX_VISUAL_SOLDIERS);
   private readonly soldierBurstPierce = new Int16Array(MAX_VISUAL_SOLDIERS);
   private readonly soldierBurstExplosive = new Uint8Array(MAX_VISUAL_SOLDIERS);
+  private readonly soldierBurstOvercharge = new Uint8Array(MAX_VISUAL_SOLDIERS);
 
   // Zero-GC list of soldier indices that fired during the latest updateAutoFire tick (for muzzle VFX)
   public readonly lastFiredSoldierIndices = new Uint8Array(MAX_VISUAL_SOLDIERS);
@@ -59,10 +62,19 @@ export class SquadController {
   public readonly lastFiredMuzzleZ = new Float32Array(MAX_VISUAL_SOLDIERS);
   public lastFiredCount = 0;
 
+  public get activeVisualEmitterCount(): number {
+    if (!Number.isFinite(this.logicalCount) || this.logicalCount <= 0) {
+      return 0;
+    }
+    return Math.min(Math.floor(this.logicalCount), MAX_VISUAL_SOLDIERS);
+  }
+
   public resetForRun(startingSquad: number): void {
-    this.logicalCount = Math.max(1, Math.min(MAX_SQUAD_COUNT, Math.floor(startingSquad)));
+    const safeStart = Number.isFinite(startingSquad) ? Math.floor(startingSquad) : 1;
+    this.logicalCount = Math.max(1, Math.min(MAX_SQUAD_COUNT, safeStart));
     this.peakCount = this.logicalCount;
     this.weaponTier = 1;
+    this.weaponOvercharge = 0;
     this.x = 0;
     this.z = 0;
     this.marchPhase = 0;
@@ -84,6 +96,7 @@ export class SquadController {
       this.soldierBurstDamage[i] = 0;
       this.soldierBurstPierce[i] = 1;
       this.soldierBurstExplosive[i] = 0;
+      this.soldierBurstOvercharge[i] = 0;
     }
 
     const vis = Math.min(this.logicalCount, MAX_VISUAL_SOLDIERS);
@@ -99,18 +112,28 @@ export class SquadController {
    * above the cap so the caller can convert excess reinforcements into bonus War Chest coins!
    */
   public setLogicalCount(nextCount: number): number {
-    const prevVis = Math.min(this.logicalCount, MAX_VISUAL_SOLDIERS);
-    const floored = Math.max(0, Math.floor(nextCount));
-    const overflow = Math.max(0, floored - MAX_SQUAD_COUNT);
+    const prevVis = this.activeVisualEmitterCount;
+    let floored: number;
+    let overflow: number;
+    if (!Number.isFinite(nextCount)) {
+      floored = nextCount === Infinity ? MAX_SQUAD_COUNT : 0;
+      overflow = 0;
+    } else {
+      floored = Math.max(0, Math.floor(nextCount));
+      overflow = Math.max(0, floored - MAX_SQUAD_COUNT);
+    }
     this.logicalCount = Math.min(MAX_SQUAD_COUNT, floored);
 
-    if (this.logicalCount > this.peakCount) {
-      this.peakCount = this.logicalCount;
+    if (!Number.isFinite(this.peakCount) || this.logicalCount > this.peakCount) {
+      this.peakCount = Math.max(0, this.logicalCount);
     }
-    this.x = clampSquadCenterX(this.x, this.logicalCount);
+    this.x = clampSquadCenterX(Number.isFinite(this.x) ? this.x : 0, this.logicalCount);
+    if (!Number.isFinite(this.z)) {
+      this.z = 0;
+    }
 
     const baseInterval = 1 / Math.max(0.5, WEAPON_SPECS[this.weaponTier].fireRate);
-    const nextVis = Math.min(this.logicalCount, MAX_VISUAL_SOLDIERS);
+    const nextVis = this.activeVisualEmitterCount;
     for (let i = prevVis; i < nextVis; i++) {
       getEliteFormationOffset(i, nextVis, _slotOffset);
       this.soldierWorldX[i] = this.x + _slotOffset.x * 0.35;
@@ -119,6 +142,17 @@ export class SquadController {
       this.soldierVelZ[i] = 0;
       this.soldierFireTimer[i] = ((i * GOLDEN_RATIO_CONJ) % 1) * baseInterval;
       this.soldierBurstTimer[i] = -1;
+      this.soldierBurstDamage[i] = 0;
+      this.soldierBurstPierce[i] = 1;
+      this.soldierBurstExplosive[i] = 0;
+      this.soldierBurstOvercharge[i] = 0;
+    }
+    for (let i = nextVis; i < MAX_VISUAL_SOLDIERS; i++) {
+      this.soldierBurstTimer[i] = -1;
+      this.soldierBurstDamage[i] = 0;
+      this.soldierBurstPierce[i] = 1;
+      this.soldierBurstExplosive[i] = 0;
+      this.soldierBurstOvercharge[i] = 0;
     }
 
     return overflow;
@@ -131,12 +165,14 @@ export class SquadController {
     animateMarch: boolean,
     _splitDividerActive = false
   ): void {
-    if (this.logicalCount <= 0) {
+    const vis = this.activeVisualEmitterCount;
+    if (vis <= 0 || !Number.isFinite(dt) || dt < 0) {
       return;
     }
+    const safeHorizontalDelta = Number.isFinite(horizontalDelta) ? horizontalDelta : 0;
 
     const prevX = this.x;
-    this.x = clampSquadCenterX(this.x + horizontalDelta, this.logicalCount);
+    this.x = clampSquadCenterX(this.x + safeHorizontalDelta, this.logicalCount);
     const actualVelX = dt > 0 ? (this.x - prevX) / dt : 0;
 
     // Subtle body bank + decoupled lower-body diagonal strafe yaw (legs turn into swipe while torso stays locked straight!)
@@ -169,7 +205,6 @@ export class SquadController {
     // - Outer flanking soldiers are allowed to push visually slightly past the bridge curb (±6.24m)
     // - On Split Causeway, squad is NOT compressed onto one side so straddling SPLIT_DIVIDER_X (-0.88m)
     //   naturally splits parallel fire across the Left Power-Up Column and Right Enemy Column simultaneously!
-    const vis = Math.min(this.logicalCount, MAX_VISUAL_SOLDIERS);
     if (dt <= 0) {
       for (let i = 0; i < vis; i++) {
         getEliteFormationOffset(i, vis, _slotOffset);
@@ -229,8 +264,16 @@ export class SquadController {
     radiusZ: number,
     dt: number
   ): void {
-    const vis = Math.min(this.logicalCount, MAX_VISUAL_SOLDIERS);
-    if (vis <= 0) {
+    const vis = this.activeVisualEmitterCount;
+    if (
+      vis <= 0 ||
+      !Number.isFinite(obsX) ||
+      !Number.isFinite(obsZ) ||
+      !Number.isFinite(radiusX) ||
+      !Number.isFinite(radiusZ) ||
+      !Number.isFinite(dt) ||
+      dt < 0
+    ) {
       return;
     }
     const pushSign = this.x >= obsX ? 1 : -1;
@@ -273,20 +316,34 @@ export class SquadController {
     wildcard: WildcardModifierId = 'NONE'
   ): boolean {
     this.lastFiredCount = 0;
-    if (this.logicalCount <= 0 || dt <= 0) {
+    const vis = this.activeVisualEmitterCount;
+    if (vis <= 0 || !Number.isFinite(dt) || dt <= 0) {
       return false;
     }
 
-    const vis = Math.min(this.logicalCount, MAX_VISUAL_SOLDIERS);
-    if (vis <= 0) {
-      return false;
-    }
+    const overchargeRank = Number.isFinite(this.weaponOvercharge)
+      ? Math.max(0, Math.min(MAX_WEAPON_OVERCHARGE, Math.floor(this.weaponOvercharge)))
+      : 0;
+    const safeFireRate =
+      Number.isFinite(fireRateMultiplier) && fireRateMultiplier > 0 ? fireRateMultiplier : 1.0;
+    const safeBulletPower =
+      Number.isFinite(bulletPowerMultiplier) && bulletPowerMultiplier > 0
+        ? bulletPowerMultiplier
+        : 1.0;
+    const safeMaxRange =
+      Number.isFinite(maxRangeMeters) && maxRangeMeters > 0
+        ? maxRangeMeters
+        : PARALLEL_SHOT_RANGE;
+    const safeExtraPierce = Number.isFinite(extraPierce)
+      ? Math.max(0, Math.floor(extraPierce))
+      : 0;
 
     const plan = computeSquadVolleyPlan(
       this.logicalCount,
       this.weaponTier,
-      fireRateMultiplier,
-      bulletPowerMultiplier
+      safeFireRate,
+      safeBulletPower,
+      overchargeRank
     );
     const spec = getWeaponDisplaySpec(this.weaponTier, this.skinTheme);
     const interval = Math.max(0.035, plan.intervalSeconds);
@@ -297,10 +354,10 @@ export class SquadController {
     const muzzleY = 0.548 * COMMANDO_MODEL_SCALE;
     const muzzleLocalZ = -0.68 * COMMANDO_MODEL_SCALE;
     const bulletScale = 1.22;
-    const effPierce = spec.pierceCount + Math.max(0, extraPierce);
+    const effPierce = spec.pierceCount + safeExtraPierce;
     const explosiveFlag = wildcard === 'BLAST_BOLTS' ? 1 : 0;
 
-    computeParallelShotTrajectory(speed, maxRangeMeters, _shotTraj);
+    computeParallelShotTrajectory(speed, safeMaxRange, _shotTraj);
 
     let firedAny = false;
 
@@ -324,7 +381,8 @@ export class SquadController {
             bulletScale,
             this.weaponTier,
             spec.colorHex,
-            this.soldierBurstExplosive[i]
+            this.soldierBurstExplosive[i],
+            this.soldierBurstOvercharge[i]
           );
           this.recordMuzzleEvent(i, sx, sz);
           firedAny = true;
@@ -364,7 +422,8 @@ export class SquadController {
           bulletScale,
           this.weaponTier,
           spec.colorHex,
-          explosiveFlag
+          explosiveFlag,
+          overchargeRank
         );
         bulletPool.spawn(
           rightX,
@@ -378,7 +437,8 @@ export class SquadController {
           bulletScale,
           this.weaponTier,
           spec.colorHex,
-          explosiveFlag
+          explosiveFlag,
+          overchargeRank
         );
       } else {
         bulletPool.spawn(
@@ -393,13 +453,15 @@ export class SquadController {
           bulletScale,
           this.weaponTier,
           spec.colorHex,
-          explosiveFlag
+          explosiveFlag,
+          overchargeRank
         );
         if (spec.pattern === 'BURST_2') {
           this.soldierBurstTimer[i] = 0.058;
           this.soldierBurstDamage[i] = damagePerShot;
           this.soldierBurstPierce[i] = effPierce;
           this.soldierBurstExplosive[i] = explosiveFlag;
+          this.soldierBurstOvercharge[i] = overchargeRank;
         }
       }
 
@@ -417,7 +479,8 @@ export class SquadController {
           bulletScale * 0.92,
           this.weaponTier,
           spec.colorHex,
-          explosiveFlag
+          explosiveFlag,
+          overchargeRank
         );
         bulletPool.spawn(
           sx,
@@ -431,7 +494,8 @@ export class SquadController {
           bulletScale * 0.92,
           this.weaponTier,
           spec.colorHex,
-          explosiveFlag
+          explosiveFlag,
+          overchargeRank
         );
       }
 

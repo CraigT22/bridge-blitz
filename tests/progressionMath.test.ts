@@ -1,14 +1,19 @@
 import { describe, expect, it } from 'vitest';
 import {
+  attemptGemEvolutionJump,
   attemptPurchaseUpgrade,
   computeRunCoinPayout,
+  computeRunGemPayout,
   computeUpgradeCost,
   DIFFICULTY_ORDER,
   formatCoinAmount,
   formatObstacleHp,
+  GEM_EVOLVE_MAX_GAP,
   getBulletPowerMultiplier,
   getDifficultyProfile,
   getFireRateMultiplier,
+  getGemEvolutionJumpOffer,
+  getGemSoldierBoostCost,
   getStarterWeaponTier,
   getStartingSquadCount,
   getUpgradeDisplayTitle,
@@ -18,6 +23,7 @@ import {
   isEndlessModeUnlocked,
   isSplitModeUnlocked,
   isUnicornSkinUnlocked,
+  MAX_GEM_SOLDIER_BOOST,
   MAX_STARTING_SQUAD_LEVEL,
 } from '../src/math/progressionMath';
 
@@ -358,4 +364,572 @@ describe('progressionMath', () => {
     expect(p15.requiredSteps).toBe(1);
     expect(p15.oneTapAway).toBe(false);
   });
+
+  it('computes Star Gem run payouts with guaranteed floors, monotonic component scaling, and invalid-input clamping', async () => {
+    // 0% instant defeat -> guaranteed floor of 1 Gem
+    const instantDefeat = computeRunGemPayout({
+      enemiesDefeated: 0,
+      tiresBroken: 0,
+      drumsAndNodesBroken: 0,
+      bossHits: 0,
+      bossSegmentsBroken: 0,
+      clearedStage: false,
+      progressRatio: 0,
+    });
+    expect(instantDefeat.killGems).toBe(0);
+    expect(instantDefeat.tireBreakGems).toBe(0);
+    expect(instantDefeat.bossHitGems).toBe(0);
+    expect(instantDefeat.clearGems).toBe(0);
+    expect(instantDefeat.floorApplied).toBe(true);
+    expect(instantDefeat.totalGems).toBe(1);
+
+    // Sub-threshold progress with zero combat still grants 1 Gem floor
+    const subThreshold = computeRunGemPayout({
+      enemiesDefeated: 0,
+      tiresBroken: 0,
+      drumsAndNodesBroken: 0,
+      bossHits: 0,
+      bossSegmentsBroken: 0,
+      clearedStage: false,
+      progressRatio: 0.079,
+    });
+    expect(subThreshold.floorApplied).toBe(true);
+    expect(subThreshold.totalGems).toBe(1);
+
+    // Any combat, break, boss hit, segment, or >= 8% progress raises floor to >= 2 Gems
+    const triggers = [
+      { progressRatio: 0.08 },
+      { enemiesDefeated: 1 },
+      { tiresBroken: 1 },
+      { drumsAndNodesBroken: 1 },
+      { bossHits: 1 },
+      { bossSegmentsBroken: 1 },
+    ];
+    for (const override of triggers) {
+      const res = computeRunGemPayout({
+        enemiesDefeated: 0,
+        tiresBroken: 0,
+        drumsAndNodesBroken: 0,
+        bossHits: 0,
+        bossSegmentsBroken: 0,
+        clearedStage: false,
+        progressRatio: 0,
+        ...override,
+      });
+      expect(res.floorApplied).toBe(true);
+      expect(res.totalGems).toBeGreaterThanOrEqual(2);
+    }
+
+    // Component threshold checks
+    expect(
+      computeRunGemPayout({
+        enemiesDefeated: 75,
+        tiresBroken: 0,
+        drumsAndNodesBroken: 0,
+        bossHits: 0,
+        bossSegmentsBroken: 0,
+        clearedStage: false,
+        progressRatio: 0.2,
+      }).killGems
+    ).toBe(1);
+    expect(
+      computeRunGemPayout({
+        enemiesDefeated: 150,
+        tiresBroken: 0,
+        drumsAndNodesBroken: 0,
+        bossHits: 0,
+        bossSegmentsBroken: 0,
+        clearedStage: false,
+        progressRatio: 0.4,
+      }).killGems
+    ).toBe(2);
+    expect(
+      computeRunGemPayout({
+        enemiesDefeated: 600,
+        tiresBroken: 0,
+        drumsAndNodesBroken: 0,
+        bossHits: 0,
+        bossSegmentsBroken: 0,
+        clearedStage: false,
+        progressRatio: 0.8,
+      }).killGems
+    ).toBe(4);
+
+    expect(
+      computeRunGemPayout({
+        enemiesDefeated: 0,
+        tiresBroken: 4,
+        drumsAndNodesBroken: 0,
+        bossHits: 0,
+        bossSegmentsBroken: 0,
+        clearedStage: false,
+        progressRatio: 0.2,
+      }).tireBreakGems
+    ).toBe(1);
+    expect(
+      computeRunGemPayout({
+        enemiesDefeated: 0,
+        tiresBroken: 4,
+        drumsAndNodesBroken: 4,
+        bossHits: 0,
+        bossSegmentsBroken: 0,
+        clearedStage: false,
+        progressRatio: 0.4,
+      }).tireBreakGems
+    ).toBe(2);
+    expect(
+      computeRunGemPayout({
+        enemiesDefeated: 0,
+        tiresBroken: 8,
+        drumsAndNodesBroken: 8,
+        bossHits: 0,
+        bossSegmentsBroken: 0,
+        clearedStage: false,
+        progressRatio: 0.8,
+      }).tireBreakGems
+    ).toBe(3);
+
+    expect(
+      computeRunGemPayout({
+        enemiesDefeated: 0,
+        tiresBroken: 0,
+        drumsAndNodesBroken: 0,
+        bossHits: 30,
+        bossSegmentsBroken: 0,
+        clearedStage: false,
+        progressRatio: 0.9,
+      }).bossHitGems
+    ).toBe(1);
+    expect(
+      computeRunGemPayout({
+        enemiesDefeated: 0,
+        tiresBroken: 0,
+        drumsAndNodesBroken: 0,
+        bossHits: 60,
+        bossSegmentsBroken: 1,
+        clearedStage: false,
+        progressRatio: 0.9,
+      }).bossHitGems
+    ).toBe(3);
+    expect(
+      computeRunGemPayout({
+        enemiesDefeated: 0,
+        tiresBroken: 0,
+        drumsAndNodesBroken: 0,
+        bossHits: 90,
+        bossSegmentsBroken: 6,
+        clearedStage: false,
+        progressRatio: 0.95,
+      }).bossHitGems
+    ).toBe(4);
+
+    // Full stage clear payout
+    const fullClear = computeRunGemPayout({
+      enemiesDefeated: 600,
+      tiresBroken: 4,
+      drumsAndNodesBroken: 6,
+      bossHits: 150,
+      bossSegmentsBroken: 6,
+      clearedStage: true,
+      progressRatio: 1.0,
+    });
+    expect(fullClear.killGems).toBe(4);
+    expect(fullClear.tireBreakGems).toBe(2);
+    expect(fullClear.bossHitGems).toBe(4);
+    expect(fullClear.clearGems).toBe(2);
+    expect(fullClear.floorApplied).toBe(false);
+    expect(fullClear.totalGems).toBe(
+      fullClear.killGems + fullClear.tireBreakGems + fullClear.bossHitGems + fullClear.clearGems
+    );
+    expect(fullClear.totalGems).toBe(12);
+
+    // Endless multi-boss clear scaling
+    const endlessRun = computeRunGemPayout({
+      enemiesDefeated: 900,
+      tiresBroken: 5,
+      drumsAndNodesBroken: 10,
+      bossHits: 200,
+      bossSegmentsBroken: 12,
+      clearedStage: false,
+      endlessBossesDefeated: 2,
+      progressRatio: 1.0,
+    });
+    expect(endlessRun.clearGems).toBe(4);
+    expect(endlessRun.totalGems).toBe(15);
+
+    // Negative / NaN / Infinity inputs sanitize safely to 0 components + floor 1
+    const corrupt = computeRunGemPayout({
+      enemiesDefeated: -50,
+      tiresBroken: Number.NaN,
+      drumsAndNodesBroken: Number.POSITIVE_INFINITY,
+      bossHits: Number.NEGATIVE_INFINITY,
+      bossSegmentsBroken: -3,
+      clearedStage: false,
+      endlessBossesDefeated: Number.NaN,
+      progressRatio: Number.NaN,
+    });
+    expect(corrupt.killGems).toBe(0);
+    expect(corrupt.tireBreakGems).toBe(0);
+    expect(corrupt.bossHitGems).toBe(0);
+    expect(corrupt.clearGems).toBe(0);
+    expect(corrupt.floorApplied).toBe(true);
+    expect(corrupt.totalGems).toBe(1);
+    expect(Number.isFinite(corrupt.totalGems)).toBe(true);
+
+    // Regression (F4): huge finite endlessBossesDefeated values stay finite safe integers without overflowing
+    const { sanitizeSaveData } = await import('../src/core/SaveManager');
+    for (const hugeCount of [
+      Math.floor(Number.MAX_SAFE_INTEGER / 2),
+      1e308,
+      Number.MAX_VALUE,
+    ]) {
+      const hugePayout = computeRunGemPayout({
+        enemiesDefeated: hugeCount,
+        tiresBroken: hugeCount,
+        drumsAndNodesBroken: hugeCount,
+        bossHits: hugeCount,
+        bossSegmentsBroken: hugeCount,
+        clearedStage: true,
+        endlessBossesDefeated: hugeCount,
+        progressRatio: hugeCount,
+      });
+      for (const field of [
+        hugePayout.killGems,
+        hugePayout.tireBreakGems,
+        hugePayout.bossHitGems,
+        hugePayout.clearGems,
+        hugePayout.totalGems,
+      ]) {
+        expect(Number.isFinite(field)).toBe(true);
+        expect(Number.isSafeInteger(field)).toBe(true);
+        expect(field).toBeGreaterThanOrEqual(0);
+      }
+      expect(hugePayout.floorApplied).toBe(false);
+      expect(hugePayout.totalGems).toBe(
+        hugePayout.killGems +
+          hugePayout.tireBreakGems +
+          hugePayout.bossHitGems +
+          hugePayout.clearGems
+      );
+      expect(hugePayout.totalGems).toBeGreaterThan(endlessRun.totalGems);
+
+      const credited = sanitizeSaveData({ gems: 50 + hugePayout.totalGems });
+      expect(credited.gems).toBe(50 + hugePayout.totalGems);
+      expect(Number.isSafeInteger(credited.gems)).toBe(true);
+    }
+  });
+
+  it('escalates Hub +1 SOLDIER Gem boost costs 1 -> 2 -> 3 with safe clamping', () => {
+    expect(MAX_GEM_SOLDIER_BOOST).toBe(3);
+    expect(getGemSoldierBoostCost(0)).toBe(1);
+    expect(getGemSoldierBoostCost(1)).toBe(2);
+    expect(getGemSoldierBoostCost(2)).toBe(3);
+    expect(getGemSoldierBoostCost(3)).toBe(3);
+    expect(getGemSoldierBoostCost(99)).toBe(3);
+    expect(getGemSoldierBoostCost(-3)).toBe(1);
+    expect(getGemSoldierBoostCost(Number.NaN)).toBe(1);
+    expect(getGemSoldierBoostCost(Number.POSITIVE_INFINITY)).toBe(1);
+    expect(getGemSoldierBoostCost(0.9)).toBe(1);
+    expect(getGemSoldierBoostCost(1.8)).toBe(2);
+  });
+
+  it('surfaces Gem Evolution Jump offers only within 1..2 levels of Lv4/Lv9/Lv15 and applies immutable jumps safely', async () => {
+    const { createDefaultSaveData } = await import('../src/core/SaveManager');
+
+    expect(GEM_EVOLVE_MAX_GAP).toBe(2);
+
+    const expectedOffers: Record<
+      number,
+      { targetLevel: number; targetTier: 2 | 3 | 4; remainingLevels: number; gemCost: number }
+    > = {
+      2: { targetLevel: 4, targetTier: 2, remainingLevels: 2, gemCost: 4 },
+      3: { targetLevel: 4, targetTier: 2, remainingLevels: 1, gemCost: 2 },
+      7: { targetLevel: 9, targetTier: 3, remainingLevels: 2, gemCost: 6 },
+      8: { targetLevel: 9, targetTier: 3, remainingLevels: 1, gemCost: 3 },
+      13: { targetLevel: 15, targetTier: 4, remainingLevels: 2, gemCost: 8 },
+      14: { targetLevel: 15, targetTier: 4, remainingLevels: 1, gemCost: 4 },
+    };
+
+    for (let lv = 0; lv <= 20; lv++) {
+      const offer = getGemEvolutionJumpOffer(lv);
+      const expected = expectedOffers[lv];
+      if (!expected) {
+        expect(offer).toBeNull();
+      } else {
+        expect(offer).toEqual({
+          available: true,
+          currentLevel: lv,
+          ...expected,
+        });
+      }
+    }
+    expect(getGemEvolutionJumpOffer(-5)).toBeNull();
+    expect(getGemEvolutionJumpOffer(Number.NaN)).toBeNull();
+
+    // Unavailable level (Lv0) rejects without mutating save
+    const baseSave = createDefaultSaveData();
+    const lv0Save = { ...baseSave, gems: 50 };
+    const noOfferRes = attemptGemEvolutionJump(lv0Save);
+    expect(noOfferRes.ok).toBe(false);
+    expect(noOfferRes.offer).toBeNull();
+    expect(noOfferRes.save).toBe(lv0Save);
+
+    // Insufficient gems at Lv2 (needs 4 Gems) returns offer metadata without mutating save
+    const poorSave = {
+      ...baseSave,
+      gems: 3,
+      upgrades: { ...baseSave.upgrades, bulletPower: 2 },
+    };
+    const poorRes = attemptGemEvolutionJump(poorSave);
+    expect(poorRes.ok).toBe(false);
+    expect(poorRes.offer?.gemCost).toBe(4);
+    expect(poorRes.save).toBe(poorSave);
+    expect(poorSave.gems).toBe(3);
+    expect(poorSave.upgrades.bulletPower).toBe(2);
+
+    // Affordable jump at Lv2 -> Lv4 deducts 4 Gems immutably and unlocks Tier 2 starter
+    const richSave = {
+      ...baseSave,
+      gems: 10,
+      upgrades: { ...baseSave.upgrades, bulletPower: 2 },
+      settings: { ...baseSave.settings },
+    };
+    const jumpRes = attemptGemEvolutionJump(richSave);
+    expect(jumpRes.ok).toBe(true);
+    expect(jumpRes.offer?.targetLevel).toBe(4);
+    expect(jumpRes.save.gems).toBe(6);
+    expect(jumpRes.save.upgrades.bulletPower).toBe(4);
+    expect(getStarterWeaponTier(jumpRes.save.upgrades.bulletPower)).toBe(2);
+    // Strict immutability check
+    expect(jumpRes.save).not.toBe(richSave);
+    expect(jumpRes.save.upgrades).not.toBe(richSave.upgrades);
+    expect(jumpRes.save.settings).not.toBe(richSave.settings);
+    expect(richSave.gems).toBe(10);
+    expect(richSave.upgrades.bulletPower).toBe(2);
+    // Chained jump immediately after reaching Lv4 has no offer
+    const secondJump = attemptGemEvolutionJump(jumpRes.save);
+    expect(secondJump.ok).toBe(false);
+    expect(secondJump.offer).toBeNull();
+
+    // Exact-gem jump at Lv14 -> Lv15 (cost 4) leaves 0 Gems and unlocks Tier 4 starter
+    const exactSave = {
+      ...baseSave,
+      gems: 4,
+      upgrades: { ...baseSave.upgrades, bulletPower: 14 },
+    };
+    const exactRes = attemptGemEvolutionJump(exactSave);
+    expect(exactRes.ok).toBe(true);
+    expect(exactRes.save.gems).toBe(0);
+    expect(exactRes.save.upgrades.bulletPower).toBe(15);
+    expect(getStarterWeaponTier(exactRes.save.upgrades.bulletPower)).toBe(4);
+
+    // Fractional & corrupt gems clamp to non-negative integers safely
+    const fracReject = attemptGemEvolutionJump({
+      ...baseSave,
+      gems: 3.9,
+      upgrades: { ...baseSave.upgrades, bulletPower: 2 },
+    });
+    expect(fracReject.ok).toBe(false);
+
+    const fracOk = attemptGemEvolutionJump({
+      ...baseSave,
+      gems: 5.9,
+      upgrades: { ...baseSave.upgrades, bulletPower: 2 },
+    });
+    expect(fracOk.ok).toBe(true);
+    expect(fracOk.save.gems).toBe(1);
+
+    expect(
+      attemptGemEvolutionJump({
+        ...baseSave,
+        gems: -5,
+        upgrades: { ...baseSave.upgrades, bulletPower: 3 },
+      }).ok
+    ).toBe(false);
+    expect(
+      attemptGemEvolutionJump({
+        ...baseSave,
+        gems: Number.NaN,
+        upgrades: { ...baseSave.upgrades, bulletPower: 3 },
+      }).ok
+    ).toBe(false);
+  });
+
+  it('preserves 100% backward compatibility in sanitizeSaveData for legacy bridge_blitz_save_v1 payloads missing gems and settings.quality', async () => {
+    const { createDefaultSaveData, sanitizeSaveData, SAVE_STORAGE_KEY } = await import(
+      '../src/core/SaveManager'
+    );
+
+    expect(SAVE_STORAGE_KEY).toBe('bridge_blitz_save_v1');
+
+    const defaults = createDefaultSaveData();
+    expect(defaults.version).toBe(1);
+    expect(defaults.gems).toBe(0);
+    expect(defaults.settings.quality).toBe('hd');
+
+    // Legacy v9.2 bridge_blitz_save_v1 payload without gems or settings.quality preserves every field identically
+    const legacyV92Payload = {
+      version: 1,
+      coins: 1840,
+      unlockedStage: 5,
+      selectedStage: 4,
+      selectedMode: 'SPLIT_CAUSEWAY',
+      difficulty: 'HARD',
+      splitCausewayStage: 3,
+      bestSplitStage: 4,
+      unicornUnlocked: true,
+      ftueStep: 3,
+      upgrades: {
+        fireRate: 6,
+        bulletPower: 7,
+        startingSquad: 4,
+        warChest: 5,
+      },
+      highScoreSquad: 54,
+      bestEndlessDistance: 1290,
+      settings: {
+        muted: true,
+        haptics: false,
+        skinTheme: 'UNICORN',
+        skinDefaultV72Applied: true,
+      },
+    };
+    const migrated = sanitizeSaveData(legacyV92Payload);
+    expect(migrated.version).toBe(1);
+    expect(migrated.coins).toBe(1840);
+    expect(migrated.gems).toBe(0);
+    expect(migrated.unlockedStage).toBe(5);
+    expect(migrated.selectedStage).toBe(4);
+    expect(migrated.selectedMode).toBe('SPLIT_CAUSEWAY');
+    expect(migrated.difficulty).toBe('HARD');
+    expect(migrated.splitCausewayStage).toBe(3);
+    expect(migrated.bestSplitStage).toBe(4);
+    expect(migrated.unicornUnlocked).toBe(true);
+    expect(migrated.ftueStep).toBe(3);
+    expect(migrated.upgrades).toEqual({
+      fireRate: 6,
+      bulletPower: 7,
+      startingSquad: 4,
+      warChest: 5,
+    });
+    expect(migrated.highScoreSquad).toBe(54);
+    expect(migrated.bestEndlessDistance).toBe(1290);
+    expect(migrated.settings).toEqual({
+      muted: true,
+      haptics: false,
+      skinTheme: 'UNICORN',
+      skinDefaultV72Applied: true,
+      quality: 'hd',
+    });
+
+    // Explicit valid v9.3.0 fields preserve cleanly
+    const explicitV93 = sanitizeSaveData({
+      gems: 24,
+      settings: { quality: 'med' },
+    });
+    expect(explicitV93.gems).toBe(24);
+    expect(explicitV93.settings.quality).toBe('med');
+
+    // Corrupt / edge-case gems values sanitize cleanly to non-negative integers
+    expect(sanitizeSaveData({ gems: 9.8 }).gems).toBe(9);
+    expect(sanitizeSaveData({ gems: 0 }).gems).toBe(0);
+    expect(Object.is(sanitizeSaveData({ gems: -0 }).gems, 0)).toBe(true);
+    expect(sanitizeSaveData({ gems: -9 }).gems).toBe(0);
+    expect(sanitizeSaveData({ gems: -0.2 }).gems).toBe(0);
+    expect(sanitizeSaveData({ gems: Number.NaN }).gems).toBe(0);
+    expect(sanitizeSaveData({ gems: Number.POSITIVE_INFINITY }).gems).toBe(0);
+    expect(sanitizeSaveData({ gems: Number.NEGATIVE_INFINITY }).gems).toBe(0);
+    expect(sanitizeSaveData({ gems: '12' }).gems).toBe(0);
+    expect(sanitizeSaveData({ gems: null }).gems).toBe(0);
+    expect(sanitizeSaveData({ gems: true }).gems).toBe(0);
+    expect(sanitizeSaveData({ gems: {} }).gems).toBe(0);
+
+    // Corrupt / non-canonical settings.quality values fall back strictly to 'hd'
+    for (const badQuality of ['HD', 'MED', 'low', 'ultra', '', null, 123, true, {}, []]) {
+      expect(sanitizeSaveData({ settings: { quality: badQuality } }).settings.quality).toBe('hd');
+    }
+    expect(sanitizeSaveData({ settings: { quality: 'hd' } }).settings.quality).toBe('hd');
+
+    // Corrupt top-level or settings container inputs fall back cleanly
+    for (const badRaw of [null, undefined, 'corrupt', { settings: null }, { settings: 'invalid' }, { settings: [] }]) {
+      const sanitized = sanitizeSaveData(badRaw);
+      expect(sanitized.gems).toBe(0);
+      expect(sanitized.settings.quality).toBe('hd');
+    }
+  });
+
+  it('round-trips legacy bridge_blitz_save_v1 loads, gems, and settings.quality through SaveManager localStorage persistence', async () => {
+    const { SaveManager, SAVE_STORAGE_KEY } = await import('../src/core/SaveManager');
+
+    const storage = new Map<string, string>();
+    const prevWindow = (globalThis as unknown as { window?: unknown }).window;
+    const prevDocument = (globalThis as unknown as { document?: unknown }).document;
+
+    (globalThis as unknown as { window: unknown }).window = {
+      localStorage: {
+        getItem: (key: string) => storage.get(key) ?? null,
+        setItem: (key: string, val: string) => {
+          storage.set(key, val);
+        },
+      },
+      addEventListener: () => {},
+    };
+    (globalThis as unknown as { document?: unknown }).document = undefined;
+
+    try {
+      // Seed legacy v9.2 save JSON missing gems & settings.quality
+      storage.set(
+        SAVE_STORAGE_KEY,
+        JSON.stringify({
+          version: 1,
+          coins: 777,
+          unlockedStage: 3,
+          selectedStage: 2,
+          settings: { muted: true, haptics: false, skinTheme: 'UNICORN' },
+        })
+      );
+
+      const mgr1 = new SaveManager();
+      expect(mgr1.getData().coins).toBe(777);
+      expect(mgr1.getData().unlockedStage).toBe(3);
+      expect(mgr1.getData().gems).toBe(0);
+      expect(mgr1.getData().settings.quality).toBe('hd');
+      expect(mgr1.getData().settings.skinTheme).toBe('UNICORN');
+
+      mgr1.update((draft) => {
+        draft.gems += 6;
+        draft.settings.quality = 'med';
+      });
+
+      const mgr2 = new SaveManager();
+      expect(mgr2.getData().gems).toBe(6);
+      expect(mgr2.getData().settings.quality).toBe('med');
+
+      mgr2.updateDeferred((draft) => {
+        draft.gems += 4;
+      });
+      expect(mgr2.getData().gems).toBe(10);
+
+      const exported = JSON.parse(mgr2.exportJson()) as {
+        gems: number;
+        settings: { quality: string };
+      };
+      expect(exported.gems).toBe(10);
+      expect(exported.settings.quality).toBe('med');
+
+      mgr2.update((draft) => {
+        draft.gems = -50;
+      });
+      expect(mgr2.getData().gems).toBe(0);
+
+      mgr2.reset();
+      const mgr3 = new SaveManager();
+      expect(mgr3.getData().gems).toBe(0);
+      expect(mgr3.getData().settings.quality).toBe('hd');
+    } finally {
+      (globalThis as unknown as { window?: unknown }).window = prevWindow;
+      (globalThis as unknown as { document?: unknown }).document = prevDocument;
+    }
+  });
 });
+

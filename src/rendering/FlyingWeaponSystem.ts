@@ -129,6 +129,9 @@ export class FlyingWeaponSystem {
     originY: number,
     originZ: number
   ): void {
+    if (!Number.isFinite(originX) || !Number.isFinite(originY) || !Number.isFinite(originZ)) {
+      return;
+    }
     // Pick first inactive slot, or recycle the oldest active slot
     let chosen = this.slots[0];
     for (let i = 0; i < MAX_FLYING_WEAPONS; i++) {
@@ -173,6 +176,9 @@ export class FlyingWeaponSystem {
     onArrive: (tier: WeaponTierId, x: number, z: number) => void,
     onTrailSpark?: (x: number, y: number, z: number, tier: WeaponTierId) => void
   ): void {
+    if (!Number.isFinite(dt) || dt < 0 || !Number.isFinite(squadX) || !Number.isFinite(squadZ)) {
+      return;
+    }
     for (let i = 0; i < MAX_FLYING_WEAPONS; i++) {
       const slot = this.slots[i];
       if (!slot.active) {

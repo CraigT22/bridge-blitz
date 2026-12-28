@@ -4,13 +4,19 @@ import type {
   SkinThemeId,
   SplitBarrelNodeDefinition,
   SplitCausewayDefinition,
+  SplitLaneCount,
   SplitNodeReward,
   WeaponTierId,
 } from '../core/types';
 import {
+  BRIDGE_PLAYABLE_HALF_WIDTH,
   computeSquadOuterRadius,
   evalSplitQueueOffsetZ,
   SOLDIER_SAFE_LIMIT_X,
+  SPLIT_2LANE_DIVIDER_X,
+  SPLIT_2LANE_HORDE_CENTER_X,
+  SPLIT_2LANE_LEFT_CENTER_X,
+  SPLIT_DIVIDER_BULLET_HALF_WIDTH,
   SPLIT_LEFT_DIVIDER_X,
   SPLIT_RIGHT_DIVIDER_X,
   SPLIT_QUEUE_VISIBLE_SLOTS,
@@ -18,6 +24,7 @@ import {
 import { getWeaponDisplaySpec } from '../math/weaponMath';
 import {
   createStaticCoinBadgeTexture,
+  createStaticWeaponBadgeTexture,
   EditableArcadeHpTexture,
   EditableGateTexture,
 } from '../rendering/CanvasLabelCache';
@@ -43,13 +50,29 @@ export const RIGHT_VAULT_CENTER_X = 4.08;
 const VISIBLE_LEFT_SLOTS = SPLIT_QUEUE_VISIBLE_SLOTS;
 const VISIBLE_RIGHT_SLOTS = 7;
 const MAX_TIRE_LAYERS = 5;
-const BARREL_HIT_HALF_WIDTH_X = 1.92;
+const LEFT_2LANE_BARREL_HIT_HALF_WIDTH_X = 2.33;
+const THREE_LANE_BARREL_HIT_HALF_WIDTH_X = 2.05;
 const SIDE_GATE_PANEL_WIDTH = 3.24;
 const SIDE_GATE_PANEL_HEIGHT = 1.72;
 const MAX_CAUSEWAY_TROOPERS = 2600;
 const MAX_SPLIT_BARRELS = 12;
 const CELEBRATION_SPARK_COUNT = 14;
 const SPLIT_CHARGER_TELEGRAPH_BASE_SEC = 0.56;
+const SPLIT_QUEUE_ADVANCE_LOCK_SEC = 0.10;
+const SPLIT_QUEUE_SLIDE_DECAY = 18.0;
+const MAX_SPLIT_SLIDE_PICKUPS = 12;
+const SLIDE_PICKUP_SPEED_Z = 18.0;
+const SLIDE_PICKUP_LINGER_EXPIRE_SEC = 3.0;
+const SLIDE_PICKUP_MAX_TOTAL_AGE_SEC = 6.0;
+const SLIDE_PICKUP_CLAIM_PAD_X = 1.45;
+const SLIDE_PICKUP_CLAIM_HALF_Z = 1.65;
+
+export interface SplitSlidePickupClaim {
+  readonly reward: SplitNodeReward;
+  readonly x: number;
+  readonly z: number;
+  readonly isRightMegaVault: boolean;
+}
 
 export type SplitBarrelHitResult =
   | { readonly type: 'NONE' }
@@ -302,6 +325,49 @@ interface SideQueueVisualSlot {
   flashCooldown: number;
 }
 
+interface SplitSlidePickupSlot {
+  active: boolean;
+  arrived: boolean;
+  x: number;
+  z: number;
+  totalAge: number;
+  lingerAge: number;
+  spawnSeq: number;
+  isRightMegaVault: boolean;
+  reward: SplitNodeReward;
+  readonly slotIndex: number;
+  readonly group: THREE.Group;
+  readonly bobPivot: THREE.Group;
+  readonly groundRingMesh: THREE.Mesh;
+  readonly groundRingMat: THREE.MeshBasicMaterial;
+  readonly groundDiscMesh: THREE.Mesh;
+  readonly groundDiscMat: THREE.MeshBasicMaterial;
+  readonly beaconMesh: THREE.Mesh;
+  readonly beaconMat: THREE.MeshBasicMaterial;
+  readonly haloMesh: THREE.Mesh;
+  readonly haloMat: THREE.MeshBasicMaterial;
+  readonly gateCardMesh: THREE.Mesh;
+  readonly gateCardMat: THREE.MeshBasicMaterial;
+  readonly gateTex: EditableGateTexture;
+  readonly coinGroup: THREE.Group;
+  readonly badgeMesh: THREE.Mesh;
+  readonly badgeMat: THREE.MeshBasicMaterial;
+  readonly weaponRigsByTheme: Record<
+    SkinThemeId,
+    Partial<Record<WeaponTierId, ShowcaseWeaponRig>>
+  >;
+}
+
+interface SharedPickupMeshes {
+  readonly ringGeo: THREE.RingGeometry;
+  readonly discGeo: THREE.CircleGeometry;
+  readonly beaconGeo: THREE.CylinderGeometry;
+  readonly haloGeo: THREE.PlaneGeometry;
+  readonly gateCardGeo: THREE.PlaneGeometry;
+  readonly badgeGeo: THREE.PlaneGeometry;
+  readonly beamTex: THREE.Texture;
+}
+
 interface SharedQueueMeshes {
   readonly tireTreadTex: THREE.Texture;
   readonly tireGeo: THREE.CylinderGeometry;
@@ -415,6 +481,18 @@ export class SplitCausewayController {
   private readonly visualSlots: SideQueueVisualSlot[] = [];
   private readonly rightVisualSlots: SideQueueVisualSlot[] = [];
 
+  private _laneCount: SplitLaneCount = 3;
+  private _leftDividerX = SPLIT_LEFT_DIVIDER_X;
+  private _rightDividerX: number | null = SPLIT_RIGHT_DIVIDER_X;
+  private _leftLaneCenterX = LEFT_LANE_CENTER_X;
+  private _hordeCenterX = CENTER_HORDE_X;
+  private _hordeMinX = SPLIT_LEFT_DIVIDER_X + 0.52;
+  private _hordeMaxX = SPLIT_RIGHT_DIVIDER_X - 0.52;
+  private _bruteMinX = -1.08;
+  private _bruteMaxX = 1.08;
+  private leftBarrelHitHalfWidthX = THREE_LANE_BARREL_HIT_HALF_WIDTH_X;
+  private lastSquadZ = 0;
+
   private slideProgress = 0;
   private advanceLockTimer = 0;
   private rightSlideProgress = 0;
@@ -422,6 +500,12 @@ export class SplitCausewayController {
   private spinClock = 0;
   private queueSinkY = 0;
   private chargerCooldown = 1.9;
+
+  // Zero-GC pooled physical slide-out rewards
+  private readonly slidePickupSlots: SplitSlidePickupSlot[] = [];
+  private readonly slidePickupTickMask = new Uint8Array(MAX_SPLIT_SLIDE_PICKUPS);
+  private slidePickupClock = 0;
+  private slidePickupSpawnSeq = 0;
 
   // Golden Squad Celebration Ring + Rising Starburst (triggered on tire stack + gate break!)
   private readonly celebrationGroup = new THREE.Group();
@@ -431,6 +515,52 @@ export class SplitCausewayController {
   private readonly celebrationSparks: THREE.Mesh[] = [];
   private readonly celebrationSparkMat: THREE.MeshBasicMaterial;
   private celebrationTimer = 0;
+
+  public get laneCount(): SplitLaneCount {
+    return this._laneCount;
+  }
+
+  public get leftDividerX(): number {
+    return this._leftDividerX;
+  }
+
+  public get rightDividerX(): number | null {
+    return this._rightDividerX;
+  }
+
+  public get leftLaneCenterX(): number {
+    return this._leftLaneCenterX;
+  }
+
+  public get hordeCenterX(): number {
+    return this._hordeCenterX;
+  }
+
+  public get hordeMinX(): number {
+    return this._hordeMinX;
+  }
+
+  public get hordeMaxX(): number {
+    return this._hordeMaxX;
+  }
+
+  public get bruteMinX(): number {
+    return this._bruteMinX;
+  }
+
+  public get bruteMaxX(): number {
+    return this._bruteMaxX;
+  }
+
+  public get activeSlidePickupCount(): number {
+    let count = 0;
+    for (let i = 0; i < this.slidePickupSlots.length; i++) {
+      if (this.slidePickupSlots[i].active) {
+        count++;
+      }
+    }
+    return count;
+  }
 
   constructor() {
     this.leftPylonMat = new THREE.MeshStandardMaterial({
@@ -605,6 +735,20 @@ export class SplitCausewayController {
       const spark = new THREE.Mesh(sparkGeo, this.celebrationSparkMat);
       this.celebrationSparks.push(spark);
       this.celebrationGroup.add(spark);
+    }
+
+    // --- PRE-ALLOCATED ZERO-GC PHYSICAL SLIDE-OUT REWARD POOL (CAPACITY 12) ---
+    const sharedPickup: SharedPickupMeshes = {
+      ringGeo: new THREE.RingGeometry(1.05, 1.38, 24),
+      discGeo: new THREE.CircleGeometry(1.12, 24),
+      beaconGeo: new THREE.CylinderGeometry(0.46, 0.78, 2.25, 12, 1, true),
+      haloGeo: new THREE.PlaneGeometry(2.15, 2.15),
+      gateCardGeo: new THREE.PlaneGeometry(2.36, 1.18),
+      badgeGeo: new THREE.PlaneGeometry(2.05, 0.58),
+      beamTex: shared.beamTex,
+    };
+    for (let p = 0; p < MAX_SPLIT_SLIDE_PICKUPS; p++) {
+      this.slidePickupSlots.push(this.createSlidePickupSlot(p, sharedPickup));
     }
 
     this.celebrationGroup.visible = false;
@@ -839,6 +983,393 @@ export class SplitCausewayController {
     slot.hpMesh.position.y = 0.56 + Math.max(0, visibleTires - 1) * 0.24;
   }
 
+  private createSlidePickupSlot(
+    slotIndex: number,
+    shared: SharedPickupMeshes
+  ): SplitSlidePickupSlot {
+    const group = new THREE.Group();
+
+    const groundDiscMat = new THREE.MeshBasicMaterial({
+      color: 0x18f2c8,
+      transparent: true,
+      opacity: 0.28,
+      blending: THREE.AdditiveBlending,
+      depthWrite: false,
+    });
+    const groundDiscMesh = new THREE.Mesh(shared.discGeo, groundDiscMat);
+    groundDiscMesh.rotation.x = -Math.PI / 2;
+    groundDiscMesh.position.y = 0.042;
+    group.add(groundDiscMesh);
+
+    const groundRingMat = new THREE.MeshBasicMaterial({
+      color: 0xffd244,
+      transparent: true,
+      opacity: 0.88,
+      side: THREE.DoubleSide,
+      blending: THREE.AdditiveBlending,
+      depthWrite: false,
+    });
+    const groundRingMesh = new THREE.Mesh(shared.ringGeo, groundRingMat);
+    groundRingMesh.rotation.x = -Math.PI / 2;
+    groundRingMesh.position.y = 0.058;
+    group.add(groundRingMesh);
+
+    const beaconMat = new THREE.MeshBasicMaterial({
+      map: shared.beamTex,
+      color: 0xffd244,
+      transparent: true,
+      opacity: 0.34,
+      blending: THREE.AdditiveBlending,
+      side: THREE.DoubleSide,
+      depthWrite: false,
+    });
+    const beaconMesh = new THREE.Mesh(shared.beaconGeo, beaconMat);
+    beaconMesh.position.y = 1.12;
+    group.add(beaconMesh);
+
+    const bobPivot = new THREE.Group();
+    bobPivot.position.y = 1.24;
+    group.add(bobPivot);
+
+    const haloMat = new THREE.MeshBasicMaterial({
+      map: SHARED_GLOW_TEX,
+      color: 0xffdf66,
+      transparent: true,
+      opacity: 0.85,
+      blending: THREE.AdditiveBlending,
+      depthWrite: false,
+      toneMapped: false,
+    });
+    const haloMesh = new THREE.Mesh(shared.haloGeo, haloMat);
+    haloMesh.position.set(0, 0, -0.14);
+    bobPivot.add(haloMesh);
+
+    const gateTex = new EditableGateTexture(false);
+    const gateCardMat = new THREE.MeshBasicMaterial({
+      map: gateTex.texture,
+      transparent: true,
+      opacity: 1,
+      side: THREE.DoubleSide,
+      depthWrite: false,
+    });
+    const gateCardMesh = new THREE.Mesh(shared.gateCardGeo, gateCardMat);
+    gateCardMesh.renderOrder = 22 + slotIndex;
+    gateCardMesh.visible = false;
+    bobPivot.add(gateCardMesh);
+
+    const coinGroup = createGoldCoinPickupGroup();
+    coinGroup.scale.setScalar(1.06);
+    coinGroup.visible = false;
+    bobPivot.add(coinGroup);
+
+    const badgeMat = new THREE.MeshBasicMaterial({
+      map: createStaticCoinBadgeTexture(50, this.skinTheme),
+      transparent: true,
+      opacity: 1,
+      depthWrite: false,
+    });
+    const badgeMesh = new THREE.Mesh(shared.badgeGeo, badgeMat);
+    badgeMesh.position.set(0, 0.88, 0.14);
+    badgeMesh.renderOrder = 23 + slotIndex;
+    badgeMesh.visible = false;
+    bobPivot.add(badgeMesh);
+
+    const weaponRigsByTheme: Record<
+      SkinThemeId,
+      Partial<Record<WeaponTierId, ShowcaseWeaponRig>>
+    > = {
+      TACTICAL: {},
+      UNICORN: {},
+    };
+
+    group.visible = false;
+    this.root.add(group);
+
+    return {
+      active: false,
+      arrived: false,
+      x: 0,
+      z: 0,
+      totalAge: 0,
+      lingerAge: 0,
+      spawnSeq: 0,
+      isRightMegaVault: false,
+      reward: { kind: 'COINS', coins: 50 },
+      slotIndex,
+      group,
+      bobPivot,
+      groundRingMesh,
+      groundRingMat,
+      groundDiscMesh,
+      groundDiscMat,
+      beaconMesh,
+      beaconMat,
+      haloMesh,
+      haloMat,
+      gateCardMesh,
+      gateCardMat,
+      gateTex,
+      coinGroup,
+      badgeMesh,
+      badgeMat,
+      weaponRigsByTheme,
+    };
+  }
+
+  private ensurePickupWeaponRig(
+    slot: SplitSlidePickupSlot,
+    theme: SkinThemeId,
+    tier: WeaponTierId
+  ): ShowcaseWeaponRig {
+    const existing = slot.weaponRigsByTheme[theme][tier];
+    if (existing) {
+      return existing;
+    }
+    const rig = createShowcaseWeaponGroup(tier, theme);
+    rig.root.scale.setScalar(1.45);
+    rig.root.rotation.z = 0.14;
+    rig.root.visible = false;
+    slot.bobPivot.add(rig.root);
+    slot.weaponRigsByTheme[theme][tier] = rig;
+    return rig;
+  }
+
+  private syncSlidePickupVisual(slot: SplitSlidePickupSlot): void {
+    const isUnicorn = this.skinTheme === 'UNICORN';
+    const reward = slot.reward;
+
+    slot.group.scale.setScalar(1);
+    slot.groundDiscMat.opacity = 0.28;
+    slot.groundRingMat.opacity = 0.90;
+    slot.beaconMat.opacity = 0.34;
+    slot.haloMat.opacity = 0.85;
+    slot.gateCardMat.opacity = 1.0;
+    slot.badgeMat.opacity = 1.0;
+
+    for (const theme of ['TACTICAL', 'UNICORN'] as const) {
+      for (const t of [1, 2, 3, 4, 5] as const) {
+        const rig = slot.weaponRigsByTheme[theme][t];
+        if (rig) {
+          rig.root.visible = false;
+        }
+      }
+    }
+
+    if (reward.kind === 'GATE') {
+      const isJackpot = slot.isRightMegaVault || reward.operator === 'MUL';
+      const accentHex = isJackpot ? 0xffd244 : isUnicorn ? 0xff66cc : 0x18f2c8;
+      slot.groundDiscMat.color.setHex(accentHex);
+      slot.groundRingMat.color.setHex(accentHex);
+      slot.beaconMat.color.setHex(accentHex);
+      slot.haloMat.color.setHex(accentHex);
+      slot.gateCardMesh.visible = true;
+      slot.coinGroup.visible = false;
+      slot.badgeMesh.visible = false;
+      slot.gateTex.redrawIfDirty(
+        reward.operator,
+        reward.value,
+        true,
+        0,
+        0,
+        2.36,
+        0,
+        isJackpot ? 'JACKPOT' : 'DEFAULT'
+      );
+    } else if (reward.kind === 'WEAPON') {
+      const spec = getWeaponDisplaySpec(reward.weaponTier, this.skinTheme);
+      const accentHex = slot.isRightMegaVault ? 0xffd244 : spec.colorHex;
+      slot.groundDiscMat.color.setHex(accentHex);
+      slot.groundRingMat.color.setHex(accentHex);
+      slot.beaconMat.color.setHex(spec.colorHex);
+      slot.haloMat.color.setHex(spec.colorHex);
+      slot.gateCardMesh.visible = false;
+      slot.coinGroup.visible = false;
+      slot.badgeMesh.visible = true;
+      slot.badgeMat.map = createStaticWeaponBadgeTexture(reward.weaponTier, this.skinTheme);
+      slot.badgeMat.needsUpdate = true;
+      const rig = this.ensurePickupWeaponRig(slot, this.skinTheme, reward.weaponTier);
+      rig.root.visible = true;
+    } else {
+      slot.groundDiscMat.color.setHex(0xffd244);
+      slot.groundRingMat.color.setHex(0xffdf66);
+      slot.beaconMat.color.setHex(0xffcf48);
+      slot.haloMat.color.setHex(0xffdf66);
+      slot.gateCardMesh.visible = false;
+      slot.coinGroup.visible = true;
+      slot.badgeMesh.visible = true;
+      slot.badgeMat.map = createStaticCoinBadgeTexture(reward.coins, this.skinTheme);
+      slot.badgeMat.needsUpdate = true;
+    }
+  }
+
+  public spawnSlideOutReward(
+    laneX: number,
+    startZ: number,
+    reward: SplitNodeReward,
+    isRightMegaVault: boolean
+  ): void {
+    if (!Number.isFinite(laneX) || !Number.isFinite(startZ)) {
+      return;
+    }
+    let chosen: SplitSlidePickupSlot | null = null;
+    for (let i = 0; i < this.slidePickupSlots.length; i++) {
+      if (!this.slidePickupSlots[i].active) {
+        chosen = this.slidePickupSlots[i];
+        break;
+      }
+    }
+    if (!chosen) {
+      let oldestIdx = 0;
+      for (let i = 1; i < this.slidePickupSlots.length; i++) {
+        const cur = this.slidePickupSlots[i];
+        const best = this.slidePickupSlots[oldestIdx];
+        if (
+          cur.totalAge > best.totalAge ||
+          (cur.totalAge === best.totalAge &&
+            (cur.lingerAge > best.lingerAge ||
+              (cur.lingerAge === best.lingerAge && cur.spawnSeq < best.spawnSeq)))
+        ) {
+          oldestIdx = i;
+        }
+      }
+      chosen = this.slidePickupSlots[oldestIdx];
+    }
+
+    chosen.active = true;
+    chosen.arrived = false;
+    chosen.x = laneX;
+    chosen.z = startZ;
+    chosen.totalAge = 0;
+    chosen.lingerAge = 0;
+    chosen.spawnSeq = ++this.slidePickupSpawnSeq;
+    chosen.isRightMegaVault = isRightMegaVault;
+    chosen.reward = reward;
+    this.slidePickupTickMask[chosen.slotIndex] = 0;
+    this.syncSlidePickupVisual(chosen);
+    chosen.group.position.set(chosen.x, 0, chosen.z + chosen.slotIndex * 0.004);
+    chosen.group.visible = true;
+  }
+
+  public updateSlidePickups(
+    dt: number,
+    squadX: number,
+    squadZ: number,
+    squadHalfW: number,
+    onClaim: (claim: SplitSlidePickupClaim) => void
+  ): void {
+    if (!Number.isFinite(dt) || dt < 0 || !Number.isFinite(squadX) || !Number.isFinite(squadZ)) {
+      return;
+    }
+    this.slidePickupClock += dt * 3.0;
+    const safeHalfW = Number.isFinite(squadHalfW) ? Math.max(0, squadHalfW) : 0;
+
+    for (let i = 0; i < this.slidePickupSlots.length; i++) {
+      this.slidePickupTickMask[i] = this.slidePickupSlots[i].active ? 1 : 0;
+    }
+
+    for (let i = 0; i < this.slidePickupSlots.length; i++) {
+      const slot = this.slidePickupSlots[i];
+      if (this.slidePickupTickMask[i] === 0 || !slot.active) {
+        continue;
+      }
+
+      slot.totalAge += dt;
+      if (!slot.arrived) {
+        const dz = squadZ - slot.z;
+        const step = SLIDE_PICKUP_SPEED_Z * dt;
+        if (Math.abs(dz) <= step + 0.02) {
+          slot.z = squadZ;
+          slot.arrived = true;
+        } else {
+          slot.z += Math.sign(dz) * step;
+        }
+      } else {
+        slot.z = squadZ;
+        slot.lingerAge += dt;
+      }
+
+      const inClaimZone =
+        Math.abs(squadX - slot.x) <= safeHalfW + SLIDE_PICKUP_CLAIM_PAD_X &&
+        Math.abs(slot.z - squadZ) <= SLIDE_PICKUP_CLAIM_HALF_Z;
+
+      if (inClaimZone) {
+        const claim: SplitSlidePickupClaim = {
+          reward: slot.reward,
+          x: slot.x,
+          z: slot.z,
+          isRightMegaVault: slot.isRightMegaVault,
+        };
+        slot.active = false;
+        slot.group.visible = false;
+        this.triggerSquadCelebration(squadX, squadZ);
+        onClaim(claim);
+        continue;
+      }
+
+      if (
+        slot.lingerAge >= SLIDE_PICKUP_LINGER_EXPIRE_SEC ||
+        slot.totalAge >= SLIDE_PICKUP_MAX_TOTAL_AGE_SEC
+      ) {
+        slot.active = false;
+        slot.group.visible = false;
+        continue;
+      }
+
+      slot.group.position.set(slot.x, 0, slot.z + slot.slotIndex * 0.004);
+      const phase = this.slidePickupClock + slot.slotIndex * 0.85;
+      slot.bobPivot.position.y = 1.24 + Math.sin(phase * 1.4) * 0.14;
+      slot.groundRingMesh.rotation.z = phase * 0.55;
+      slot.haloMesh.rotation.z = -phase * 0.45;
+      if (slot.coinGroup.visible) {
+        slot.coinGroup.rotation.y = phase * 1.15;
+      } else if (slot.reward.kind === 'WEAPON') {
+        const rig = slot.weaponRigsByTheme[this.skinTheme][slot.reward.weaponTier];
+        if (rig && rig.root.visible) {
+          rig.root.rotation.y = Math.sin(phase * 0.9) * 0.34;
+          if (rig.spinCluster) {
+            rig.spinCluster.rotation.x += dt * 12;
+          }
+        }
+      }
+
+      if (slot.arrived && slot.lingerAge > 2.15) {
+        const blink = 0.42 + 0.58 * Math.abs(Math.sin(slot.lingerAge * 16));
+        slot.group.scale.setScalar(0.92 + 0.08 * blink);
+        slot.groundRingMat.opacity = 0.90 * blink;
+        slot.groundDiscMat.opacity = 0.28 * blink;
+        slot.beaconMat.opacity = 0.34 * blink;
+        slot.haloMat.opacity = 0.85 * blink;
+        slot.gateCardMat.opacity = blink;
+        slot.badgeMat.opacity = blink;
+      } else {
+        slot.group.scale.setScalar(1);
+        slot.groundRingMat.opacity = 0.90;
+        slot.groundDiscMat.opacity = 0.28;
+        slot.beaconMat.opacity = 0.34;
+        slot.haloMat.opacity = 0.85;
+        slot.gateCardMat.opacity = 1.0;
+        slot.badgeMat.opacity = 1.0;
+      }
+    }
+  }
+
+  public clearSlidePickups(): void {
+    this.slidePickupTickMask.fill(0);
+    for (let i = 0; i < this.slidePickupSlots.length; i++) {
+      const slot = this.slidePickupSlots[i];
+      slot.active = false;
+      slot.arrived = false;
+      slot.totalAge = 0;
+      slot.lingerAge = 0;
+      slot.spawnSeq = 0;
+      slot.group.visible = false;
+    }
+  }
+
+  public reset(): void {
+    this.hide();
+  }
+
   public setSkinTheme(theme: SkinThemeId): void {
     if (this.skinTheme === theme) {
       return;
@@ -855,9 +1386,14 @@ export class SplitCausewayController {
       this.leftConveyorBeltMat.color.setHex(0x22e4cc);
       this.leftConveyorTrimMat.color.setHex(0x20f4d8);
     }
-    if (this.active) {
+    if (this.active && !this.retractedForBoss) {
       this.bindLeftQueueSlots(false);
       this.bindRightQueueSlots(false);
+    }
+    for (let i = 0; i < this.slidePickupSlots.length; i++) {
+      if (this.slidePickupSlots[i].active) {
+        this.syncSlidePickupVisual(this.slidePickupSlots[i]);
+      }
     }
   }
 
@@ -865,6 +1401,7 @@ export class SplitCausewayController {
     this.active = true;
     this.retractedForBoss = false;
     this.sectorBaseZ = sectorBaseZ;
+    this.lastSquadZ = sectorBaseZ;
     this.dividerTipZ = sectorBaseZ - def.dividerStartZ;
     this.siegeDistance = 0;
     this.siegeColumnSpan = Math.max(60, def.siegeColumnSpan);
@@ -877,16 +1414,44 @@ export class SplitCausewayController {
     this.queueSinkY = 0;
     this.celebrationTimer = 0;
     this.celebrationGroup.visible = false;
+    this.clearSlidePickups();
+
+    this._laneCount = def.laneCount === 2 ? 2 : 3;
+    if (this._laneCount === 2) {
+      this._leftDividerX = SPLIT_2LANE_DIVIDER_X;
+      this._rightDividerX = null;
+      this._leftLaneCenterX = SPLIT_2LANE_LEFT_CENTER_X;
+      this._hordeCenterX = SPLIT_2LANE_HORDE_CENTER_X;
+      this._hordeMinX = SPLIT_2LANE_DIVIDER_X + 0.52;
+      this._hordeMaxX = BRIDGE_PLAYABLE_HALF_WIDTH - 0.52;
+      this._bruteMinX = -0.65;
+      this._bruteMaxX = 5.15;
+      this.leftBarrelHitHalfWidthX = LEFT_2LANE_BARREL_HIT_HALF_WIDTH_X;
+    } else {
+      this._leftDividerX = SPLIT_LEFT_DIVIDER_X;
+      this._rightDividerX = SPLIT_RIGHT_DIVIDER_X;
+      this._leftLaneCenterX = LEFT_LANE_CENTER_X;
+      this._hordeCenterX = CENTER_HORDE_X;
+      this._hordeMinX = SPLIT_LEFT_DIVIDER_X + 0.52;
+      this._hordeMaxX = SPLIT_RIGHT_DIVIDER_X - 0.52;
+      this._bruteMinX = -1.08;
+      this._bruteMaxX = 1.08;
+      this.leftBarrelHitHalfWidthX = THREE_LANE_BARREL_HIT_HALF_WIDTH_X;
+    }
 
     const beltCenterZ = sectorBaseZ - def.dividerStartZ - def.dividerLength * 0.5;
     const beltScaleZ = Math.max(0.25, def.dividerLength / 108);
-    this.leftConveyorGroup.position.set(LEFT_LANE_CENTER_X, 0, beltCenterZ);
+    this.leftConveyorGroup.position.set(this._leftLaneCenterX, 0, beltCenterZ);
     this.leftConveyorGroup.scale.set(1, 1, beltScaleZ);
     this.leftConveyorGroup.visible = true;
 
+    this.rightQueueDefs = this._laneCount === 3 ? (def.rightQueue ?? []) : [];
+    this.rightQueueTotal = this.rightQueueDefs.length;
+    this.rightQueueCursor = 0;
+
     this.rightConveyorGroup.position.set(RIGHT_VAULT_CENTER_X, 0, beltCenterZ);
     this.rightConveyorGroup.scale.set(1, 1, beltScaleZ);
-    this.rightConveyorGroup.visible = Boolean(def.rightQueue && def.rightQueue.length > 0);
+    this.rightConveyorGroup.visible = this._laneCount === 3 && this.rightQueueTotal > 0;
 
     this.lastStepFiredBolt = false;
     this.lastStepStartedCharge = false;
@@ -896,25 +1461,22 @@ export class SplitCausewayController {
     this.queueTotal = def.leftQueue.length;
     this.queueCursor = 0;
     this.bindLeftQueueSlots(true);
-
-    this.rightQueueDefs = def.rightQueue ?? [];
-    this.rightQueueTotal = this.rightQueueDefs.length;
-    this.rightQueueCursor = 0;
     this.bindRightQueueSlots(true);
 
-    // Populate Center-Lane Walled Enemy River across [-1.52, +1.52] inside the dual ballistic divider channel!
+    // Populate Walled Enemy Horde across active 2-lane or 3-lane horde arena!
     let idx = 0;
     this.barrelCount = 0;
     for (let b = 0; b < MAX_SPLIT_BARRELS; b++) {
       this.barrelAlive[b] = 0;
     }
 
+    const barrelSpread = this._laneCount === 2 ? 1.45 : 0.52;
     for (let e = 0; e < def.rightEchelons.length; e++) {
       const ech = def.rightEchelons[e];
       const cols = Math.max(2, ech.cols);
       const rows = Math.max(1, ech.rows);
-      const minX = ech.rank === 2 ? -1.32 : -1.52;
-      const maxX = ech.rank === 2 ? 1.32 : 1.52;
+      const minX = this._hordeMinX + (ech.rank === 2 ? 0.20 : 0);
+      const maxX = this._hordeMaxX - (ech.rank === 2 ? 0.20 : 0);
       const rowSpacingZ = ech.rowSpacingZ ?? (ech.rank === 2 ? 1.40 : 1.00);
       const chargerRatio = ech.chargerRatio ?? (ech.rank === 2 ? 0.62 : 0);
       const echSize = rows * cols;
@@ -924,7 +1486,7 @@ export class SplitCausewayController {
       if (e >= 3 && e % 3 === 0 && this.barrelCount < MAX_SPLIT_BARRELS) {
         const bIdx = this.barrelCount++;
         this.barrelAlive[bIdx] = 1;
-        this.barrelX[bIdx] = (e % 6 === 0 ? -0.52 : 0.52);
+        this.barrelX[bIdx] = this._hordeCenterX + (e % 6 === 0 ? -barrelSpread : barrelSpread);
         this.barrelZ[bIdx] = sectorBaseZ - (ech.startZ + rows * rowSpacingZ * 0.42);
         const bHp = Math.max(20, Math.round(ech.hpPerUnit * 1.65));
         this.barrelMaxHp[bIdx] = bHp;
@@ -1009,14 +1571,40 @@ export class SplitCausewayController {
   public hide(): void {
     this.active = false;
     this.retractedForBoss = false;
+    this.siegeDistance = 0;
+    this.lastSquadZ = 0;
+    this.queueDefs = [];
+    this.rightQueueDefs = [];
+    this.queueCursor = 0;
+    this.queueTotal = 0;
+    this.frontBarrelHp = 0;
+    this.rightQueueCursor = 0;
+    this.rightQueueTotal = 0;
+    this.frontRightBarrelHp = 0;
+    this.slideProgress = 0;
+    this.advanceLockTimer = 0;
+    this.rightSlideProgress = 0;
+    this.rightAdvanceLockTimer = 0;
+    this.queueSinkY = 0;
+    this.lastStepFiredBolt = false;
+    this.lastStepStartedCharge = false;
     this.totalTroopers = 0;
     this.rightAliveCount = 0;
     this.barrelCount = 0;
     for (let b = 0; b < MAX_SPLIT_BARRELS; b++) {
       this.barrelAlive[b] = 0;
     }
+    for (let i = 0; i < this.visualSlots.length; i++) {
+      this.visualSlots[i].group.visible = false;
+      this.visualSlots[i].boundNodeIndex = -1;
+    }
+    for (let i = 0; i < this.rightVisualSlots.length; i++) {
+      this.rightVisualSlots[i].group.visible = false;
+      this.rightVisualSlots[i].boundNodeIndex = -1;
+    }
     this.celebrationTimer = 0;
     this.celebrationGroup.visible = false;
+    this.clearSlidePickups();
     this.leftConveyorGroup.visible = false;
     this.rightConveyorGroup.visible = false;
     this.root.visible = false;
@@ -1024,6 +1612,23 @@ export class SplitCausewayController {
 
   public retractQueueForBoss(): void {
     this.retractedForBoss = true;
+    this.clearSlidePickups();
+    this.barrelAlive.fill(0);
+    this.barrelHitFlash.fill(0);
+  }
+
+  public syncFrontHpTextures(): void {
+    if (!this.active) {
+      return;
+    }
+    const leftFront = this.visualSlots[0];
+    if (leftFront && leftFront.boundNodeIndex >= 0 && leftFront.group.visible) {
+      leftFront.hpTex.redrawIfDirty(this.frontBarrelHp, leftFront.flashTimer);
+    }
+    const rightFront = this.rightVisualSlots[0];
+    if (rightFront && rightFront.boundNodeIndex >= 0 && rightFront.group.visible) {
+      rightFront.hpTex.redrawIfDirty(this.frontRightBarrelHp, rightFront.flashTimer);
+    }
   }
 
   private bindQueueSlotList(
@@ -1230,7 +1835,7 @@ export class SplitCausewayController {
       }
       const effSlot = s + this.slideProgress;
       const worldZ = this.sectorBaseZ - evalSplitQueueOffsetZ(effSlot);
-      slot.group.position.set(LEFT_LANE_CENTER_X, this.queueSinkY, worldZ);
+      slot.group.position.set(this._leftLaneCenterX, this.queueSinkY, worldZ);
       this.applySlotQueueFocus(slot, effSlot);
     }
     for (let s = 0; s < this.rightVisualSlots.length; s++) {
@@ -1322,10 +1927,17 @@ export class SplitCausewayController {
   ): void {
     this.lastStepFiredBolt = false;
     this.lastStepStartedCharge = false;
-    if (!this.active) {
+    if (
+      !this.active ||
+      !Number.isFinite(dt) ||
+      dt < 0 ||
+      !Number.isFinite(squadX) ||
+      !Number.isFinite(squadZ)
+    ) {
       return;
     }
 
+    this.lastSquadZ = squadZ;
     this.spinClock += dt * 2.4;
 
     const beltSpeed =
@@ -1352,7 +1964,7 @@ export class SplitCausewayController {
       this.advanceLockTimer = Math.max(0, this.advanceLockTimer - dt);
     }
     if (this.slideProgress > 0.0005) {
-      this.slideProgress *= Math.exp(-7.4 * dt);
+      this.slideProgress *= Math.exp(-SPLIT_QUEUE_SLIDE_DECAY * dt);
       if (this.slideProgress < 0.002) {
         this.slideProgress = 0;
       }
@@ -1362,7 +1974,7 @@ export class SplitCausewayController {
       this.rightAdvanceLockTimer = Math.max(0, this.rightAdvanceLockTimer - dt);
     }
     if (this.rightSlideProgress > 0.0005) {
-      this.rightSlideProgress *= Math.exp(-7.4 * dt);
+      this.rightSlideProgress *= Math.exp(-SPLIT_QUEUE_SLIDE_DECAY * dt);
       if (this.rightSlideProgress < 0.002) {
         this.rightSlideProgress = 0;
       }
@@ -1406,10 +2018,14 @@ export class SplitCausewayController {
       return;
     }
 
-    // Keep the Center Walled Enemy River surging smoothly whenever gap > 16.5m
+    // Keep the Walled Enemy River surging smoothly whenever gap ahead of squad > 16.5m
     let closestAliveZ = -999999;
     for (let i = 0; i < this.totalTroopers; i++) {
-      if (this.unitAlive[i] !== 0 && this.unitZ[i] > closestAliveZ) {
+      if (
+        this.unitAlive[i] !== 0 &&
+        this.unitZ[i] < squadZ + 0.35 &&
+        this.unitZ[i] > closestAliveZ
+      ) {
         closestAliveZ = this.unitZ[i];
       }
     }
@@ -1434,7 +2050,7 @@ export class SplitCausewayController {
       }
     }
 
-    const cadence = Math.max(0.6, threatCadenceMult);
+    const cadence = Number.isFinite(threatCadenceMult) ? Math.max(0.6, threatCadenceMult) : 1.0;
     const chargerTelegraphDur = SPLIT_CHARGER_TELEGRAPH_BASE_SEC / Math.sqrt(cadence);
     const maxConcurrentChargers = cadence >= 1.7 ? 4 : cadence >= 1.3 ? 3 : 2;
 
@@ -1457,10 +2073,16 @@ export class SplitCausewayController {
 
       const uz = this.unitZ[i];
       const distZ = squadZ - uz;
+      const bypassedSquad = uz >= squadZ + 0.35;
       const cState = this.unitChargeState[i];
       let rushMul = 1.0;
 
-      if (this.unitIsCharger[i] === 1 && cState > 0) {
+      if (bypassedSquad && cState > 0) {
+        this.unitChargeState[i] = 0;
+        this.unitChargeTimer[i] = 0;
+      }
+
+      if (!bypassedSquad && this.unitIsCharger[i] === 1 && cState > 0) {
         activeChargers++;
         if (cState === 1) {
           rushMul = 0.28;
@@ -1493,7 +2115,7 @@ export class SplitCausewayController {
             );
           }
         }
-      } else if (this.unitIsCharger[i] === 1 && distZ >= 8.0 && distZ <= 35) {
+      } else if (!bypassedSquad && this.unitIsCharger[i] === 1 && distZ >= 8.0 && distZ <= 35) {
         if (uz > bestChargerZ0) {
           bestCharger1 = bestCharger0;
           bestChargerZ1 = bestChargerZ0;
@@ -1505,9 +2127,14 @@ export class SplitCausewayController {
         }
       }
 
-      // Once a center-channel trooper clears the dual divider nose (`dividerTipZ`),
-      // they spill into the open foreground Breach Arena and fan toward `(squadX, squadZ)`!
-      if (uz > this.dividerTipZ + 0.20) {
+      // 3-regime trooper motion:
+      // 1) Cleanly dodged past squad (uz >= squadZ + 0.35): march straight +Z behind camera (zero crab-walk!)
+      // 2) Past divider tip (dividerTipZ + 0.20 < uz < squadZ + 0.35): fan toward squad
+      // 3) Behind divider: march straight forward (+Z), with golden runners weaving inside active horde arena
+      if (bypassedSquad) {
+        const exitMul = this.unitRank[i] === 2 ? 1.05 : 1.15;
+        this.unitZ[i] += stepSpeed * this.unitSpeedMul[i] * exitMul * dt;
+      } else if (uz > this.dividerTipZ + 0.20) {
         const fanOffset = ((i % 5) - 2) * 0.44;
         const targetX = Math.max(
           -SOLDIER_SAFE_LIMIT_X,
@@ -1529,8 +2156,19 @@ export class SplitCausewayController {
         this.unitZ[i] += advance;
         if (this.unitIsGolden[i] === 1) {
           const weaveVel = Math.sin(this.marchPhase * 0.42 + i * 1.7) * 1.45;
-          this.unitX[i] = Math.max(-1.35, Math.min(1.35, this.unitX[i] + weaveVel * dt));
+          this.unitX[i] = Math.max(
+            this._hordeMinX + 0.17,
+            Math.min(this._hordeMaxX - 0.17, this.unitX[i] + weaveVel * dt)
+          );
         }
+      }
+
+      // Despawn cleanly dodged troopers behind camera so isSiegeComplete() never deadlocks
+      if (this.unitZ[i] > squadZ + 12) {
+        this.unitAlive[i] = 0;
+        this.unitChargeState[i] = 0;
+        this.unitHitFlash[i] = 0;
+        continue;
       }
 
       alive++;
@@ -1559,6 +2197,9 @@ export class SplitCausewayController {
   }
 
   public getProgress(): number {
+    if (!this.active) {
+      return 0;
+    }
     if (this.retractedForBoss) {
       return 1;
     }
@@ -1584,10 +2225,16 @@ export class SplitCausewayController {
   }
 
   public getQueueRemaining(): number {
+    if (!this.active) {
+      return 0;
+    }
     return Math.max(0, this.queueTotal - this.queueCursor);
   }
 
   public getRightQueueRemaining(): number {
+    if (!this.active) {
+      return 0;
+    }
     return Math.max(0, this.rightQueueTotal - this.rightQueueCursor);
   }
 
@@ -1596,7 +2243,7 @@ export class SplitCausewayController {
       return null;
     }
     return {
-      x: LEFT_LANE_CENTER_X,
+      x: this._leftLaneCenterX,
       z: this.sectorBaseZ - evalSplitQueueOffsetZ(this.slideProgress),
     };
   }
@@ -1606,15 +2253,16 @@ export class SplitCausewayController {
       return null;
     }
     let bestZ = -999999;
-    let bestX = CENTER_HORDE_X;
+    let bestX = this._hordeCenterX;
     const cutoffZ = this.sectorBaseZ - maxAheadMeters;
+    const upperZ = this.lastSquadZ + 0.35;
 
     for (let i = 0; i < this.totalTroopers; i++) {
       if (this.unitAlive[i] === 0) {
         continue;
       }
       const uz = this.unitZ[i];
-      if (uz >= cutoffZ && uz > bestZ) {
+      if (uz >= cutoffZ && uz < upperZ && uz > bestZ) {
         bestZ = uz;
         bestX = this.unitX[i];
       }
@@ -1627,28 +2275,60 @@ export class SplitCausewayController {
   }
 
   /**
-   * Blocks bullets that hit or attempt to cross EITHER solid ballistic Divider Wall
-   * (`SPLIT_LEFT_DIVIDER_X = -2.04` or `SPLIT_RIGHT_DIVIDER_X = +2.04`, `z <= dividerTipZ`).
+   * Blocks bullets that hit or attempt to cross an active ballistic Divider Wall
+   * (2-lane: `-1.47m`; 3-lane: `-2.04m` & `+2.04m`) using narrowed `0.09m` straddle dead-zone.
    */
   public checkDividerWallBlock(bx: number, bz: number, prevBx: number): number | null {
-    if (!this.active || this.retractedForBoss) {
+    if (
+      !this.active ||
+      this.retractedForBoss ||
+      !Number.isFinite(bx) ||
+      !Number.isFinite(bz) ||
+      !Number.isFinite(prevBx)
+    ) {
       return null;
     }
     if (bz > this.dividerTipZ + 0.18) {
       return null;
     }
-    for (const wallX of [SPLIT_LEFT_DIVIDER_X, SPLIT_RIGHT_DIVIDER_X] as const) {
-      if (Math.abs(bx - wallX) < 0.22) {
-        return wallX;
-      }
-      if (
-        (prevBx < wallX - 0.02 && bx >= wallX - 0.02) ||
-        (prevBx > wallX + 0.02 && bx <= wallX + 0.02)
-      ) {
-        return wallX;
-      }
+    const minBx = Math.min(prevBx, bx);
+    const maxBx = Math.max(prevBx, bx);
+    if (
+      minBx < this._leftDividerX + SPLIT_DIVIDER_BULLET_HALF_WIDTH &&
+      maxBx > this._leftDividerX - SPLIT_DIVIDER_BULLET_HALF_WIDTH
+    ) {
+      return this._leftDividerX;
+    }
+    if (
+      this._rightDividerX !== null &&
+      minBx < this._rightDividerX + SPLIT_DIVIDER_BULLET_HALF_WIDTH &&
+      maxBx > this._rightDividerX - SPLIT_DIVIDER_BULLET_HALF_WIDTH
+    ) {
+      return this._rightDividerX;
     }
     return null;
+  }
+
+  public isBulletBlockedFromHorde(bx: number, bz: number): boolean {
+    if (!this.active || this.retractedForBoss) {
+      return false;
+    }
+    if (!Number.isFinite(bx) || !Number.isFinite(bz)) {
+      return true;
+    }
+    if (bz > this.dividerTipZ) {
+      return false;
+    }
+    if (bx < this._leftDividerX + SPLIT_DIVIDER_BULLET_HALF_WIDTH) {
+      return true;
+    }
+    if (
+      this._rightDividerX !== null &&
+      bx > this._rightDividerX - SPLIT_DIVIDER_BULLET_HALF_WIDTH
+    ) {
+      return true;
+    }
+    return false;
   }
 
   public tryLeftQueueBulletHit(
@@ -1662,7 +2342,12 @@ export class SplitCausewayController {
       !this.active ||
       this.retractedForBoss ||
       this.queueCursor >= this.queueTotal ||
-      bx > SPLIT_LEFT_DIVIDER_X - 0.16
+      !Number.isFinite(bx) ||
+      !Number.isFinite(bz) ||
+      !Number.isFinite(prevBz) ||
+      !Number.isFinite(damage) ||
+      damage <= 0 ||
+      bx > this._leftDividerX - SPLIT_DIVIDER_BULLET_HALF_WIDTH
     ) {
       return _missResult;
     }
@@ -1678,11 +2363,11 @@ export class SplitCausewayController {
     if (barrelZ < minZ || barrelZ > maxZ) {
       return _missResult;
     }
-    if (Math.abs(bx - LEFT_LANE_CENTER_X) > BARREL_HIT_HALF_WIDTH_X) {
+    if (Math.abs(bx - this._leftLaneCenterX) > this.leftBarrelHitHalfWidthX) {
       return _missResult;
     }
 
-    if (this.advanceLockTimer > 0 || this.slideProgress > 0.16) {
+    if (this.advanceLockTimer > 0) {
       return _missResult;
     }
 
@@ -1697,14 +2382,14 @@ export class SplitCausewayController {
       const clearedEntityId = frontSlot.entityId;
       this.queueCursor++;
       this.slideProgress = Math.min(2.2, this.slideProgress + 1.0);
-      this.advanceLockTimer = 0.50;
+      this.advanceLockTimer = SPLIT_QUEUE_ADVANCE_LOCK_SEC;
       this.bindLeftQueueSlots(true);
       this.syncQueuePositions();
 
       return {
         type: 'NODE_CLEARED',
         entityId: clearedEntityId,
-        worldX: LEFT_LANE_CENTER_X,
+        worldX: this._leftLaneCenterX,
         worldZ: barrelZ,
         reward: clearedReward,
         isRightMegaVault: false,
@@ -1712,7 +2397,6 @@ export class SplitCausewayController {
     }
 
     this.updateTireLayerVisibility(frontSlot, this.frontBarrelHp, this.frontBarrelMaxHp);
-    frontSlot.hpTex.redrawIfDirty(this.frontBarrelHp, frontSlot.flashTimer);
     return {
       type: 'BARREL_HIT',
       entityId: frontSlot.entityId,
@@ -1731,8 +2415,15 @@ export class SplitCausewayController {
     if (
       !this.active ||
       this.retractedForBoss ||
+      this._laneCount !== 3 ||
+      this._rightDividerX === null ||
       this.rightQueueCursor >= this.rightQueueTotal ||
-      bx < SPLIT_RIGHT_DIVIDER_X + 0.16
+      !Number.isFinite(bx) ||
+      !Number.isFinite(bz) ||
+      !Number.isFinite(prevBz) ||
+      !Number.isFinite(damage) ||
+      damage <= 0 ||
+      bx < this._rightDividerX + SPLIT_DIVIDER_BULLET_HALF_WIDTH
     ) {
       return _missResult;
     }
@@ -1748,11 +2439,11 @@ export class SplitCausewayController {
     if (barrelZ < minZ || barrelZ > maxZ) {
       return _missResult;
     }
-    if (Math.abs(bx - RIGHT_VAULT_CENTER_X) > BARREL_HIT_HALF_WIDTH_X) {
+    if (Math.abs(bx - RIGHT_VAULT_CENTER_X) > THREE_LANE_BARREL_HIT_HALF_WIDTH_X) {
       return _missResult;
     }
 
-    if (this.rightAdvanceLockTimer > 0 || this.rightSlideProgress > 0.16) {
+    if (this.rightAdvanceLockTimer > 0) {
       return _missResult;
     }
 
@@ -1767,7 +2458,7 @@ export class SplitCausewayController {
       const clearedEntityId = frontSlot.entityId;
       this.rightQueueCursor++;
       this.rightSlideProgress = Math.min(2.2, this.rightSlideProgress + 1.0);
-      this.rightAdvanceLockTimer = 0.56;
+      this.rightAdvanceLockTimer = SPLIT_QUEUE_ADVANCE_LOCK_SEC;
       this.bindRightQueueSlots(true);
       this.syncQueuePositions();
 
@@ -1782,7 +2473,6 @@ export class SplitCausewayController {
     }
 
     this.updateTireLayerVisibility(frontSlot, this.frontRightBarrelHp, this.frontRightBarrelMaxHp);
-    frontSlot.hpTex.redrawIfDirty(this.frontRightBarrelHp, frontSlot.flashTimer);
     return {
       type: 'BARREL_HIT',
       entityId: frontSlot.entityId,
@@ -1798,13 +2488,19 @@ export class SplitCausewayController {
     damage: number,
     lastHitId: number
   ): { status: 'MISS' | 'HIT' | 'DETONATED'; entityId: number } {
-    if (!this.active || this.barrelCount <= 0) {
+    if (
+      !this.active ||
+      this.retractedForBoss ||
+      this.barrelCount <= 0 ||
+      !Number.isFinite(bx) ||
+      !Number.isFinite(bz) ||
+      !Number.isFinite(prevBz) ||
+      !Number.isFinite(damage) ||
+      damage <= 0
+    ) {
       return { status: 'MISS', entityId: -1 };
     }
-    if (
-      bz <= this.dividerTipZ &&
-      (bx < SPLIT_LEFT_DIVIDER_X + 0.14 || bx > SPLIT_RIGHT_DIVIDER_X - 0.14)
-    ) {
+    if (this.isBulletBlockedFromHorde(bx, bz)) {
       return { status: 'MISS', entityId: -1 };
     }
     const segMinZ = Math.min(bz, prevBz) - 0.85;
@@ -1846,7 +2542,16 @@ export class SplitCausewayController {
   }
 
   public applySplashDamage(cx: number, cz: number, radius: number, damage: number): number {
-    if (!this.active || this.rightAliveCount <= 0) {
+    if (
+      !this.active ||
+      this.rightAliveCount <= 0 ||
+      !Number.isFinite(cx) ||
+      !Number.isFinite(cz) ||
+      !Number.isFinite(radius) ||
+      radius < 0 ||
+      !Number.isFinite(damage) ||
+      damage <= 0
+    ) {
       this.lastKillCount = 0;
       return 0;
     }
@@ -1894,14 +2599,19 @@ export class SplitCausewayController {
     damage: number,
     lastHitId: number
   ): { status: 'MISS' | 'HIT' | 'KILL'; entityId: number } {
-    if (!this.active || this.rightAliveCount <= 0) {
+    if (
+      !this.active ||
+      this.rightAliveCount <= 0 ||
+      !Number.isFinite(bx) ||
+      !Number.isFinite(bz) ||
+      !Number.isFinite(prevBz) ||
+      !Number.isFinite(damage) ||
+      damage <= 0
+    ) {
       return { status: 'MISS', entityId: -1 };
     }
-    // Bullets outside the Center Channel past the dual divider tips cannot hit Center-Channel troopers
-    if (
-      bz <= this.dividerTipZ &&
-      (bx < SPLIT_LEFT_DIVIDER_X + 0.14 || bx > SPLIT_RIGHT_DIVIDER_X - 0.14)
-    ) {
+    // Bullets outside the active Horde Arena behind the divider tip(s) cannot hit horde troopers
+    if (this.isBulletBlockedFromHorde(bx, bz)) {
       return { status: 'MISS', entityId: -1 };
     }
 
@@ -1970,11 +2680,21 @@ export class SplitCausewayController {
     playerLogicalSquad: number,
     chargerDamageBonus = 1
   ): { playerLosses: number; hitX: number; hitZ: number; hitByCharger: boolean } | null {
-    if (!this.active || this.rightAliveCount <= 0 || playerLogicalSquad <= 0) {
+    if (
+      !this.active ||
+      this.rightAliveCount <= 0 ||
+      !Number.isFinite(playerLogicalSquad) ||
+      playerLogicalSquad <= 0 ||
+      !Number.isFinite(squadX) ||
+      !Number.isFinite(squadZ)
+    ) {
       return null;
     }
 
     const squadHalfW = computeSquadOuterRadius(playerLogicalSquad);
+    const safeChargerBonus = Number.isFinite(chargerDamageBonus)
+      ? Math.max(1, chargerDamageBonus)
+      : 1;
     let totalLosses = 0;
     let impactX = squadX;
     let impactZ = squadZ;
@@ -1993,20 +2713,15 @@ export class SplitCausewayController {
       const directClash =
         Math.abs(uz - squadZ) <= (isRushingCharger ? 0.98 : 0.85) + unitRad * 0.4 &&
         Math.abs(ux - squadX) <= squadHalfW + unitRad;
-      const breachedDefenseLine = uz > squadZ + 1.35;
 
-      if (directClash || breachedDefenseLine) {
-        const dmg = isRushingCharger
-          ? 4 + Math.max(1, chargerDamageBonus)
-          : isHeavy
-            ? 4
-            : 2;
+      if (directClash) {
+        const dmg = isRushingCharger ? 4 + safeChargerBonus : isHeavy ? 4 : 2;
         if (isRushingCharger) {
           hitByCharger = true;
         }
         totalLosses += dmg;
-        impactX = directClash ? ux : squadX;
-        impactZ = directClash ? uz : squadZ;
+        impactX = ux;
+        impactZ = uz;
         this.unitAlive[i] = 0;
         this.unitChargeState[i] = 0;
         this.rightAliveCount = Math.max(0, this.rightAliveCount - 1);
@@ -2033,6 +2748,7 @@ export class SplitCausewayController {
     if (!this.active) {
       return;
     }
+    this.syncFrontHpTextures();
     const minRenderZ = this.sectorBaseZ - 118;
     const maxRenderZ = this.sectorBaseZ + 10;
 
@@ -2070,21 +2786,23 @@ export class SplitCausewayController {
       }
     }
 
-    for (let b = 0; b < this.barrelCount; b++) {
-      if (this.barrelAlive[b] === 0) {
-        continue;
+    if (!this.retractedForBoss) {
+      for (let b = 0; b < this.barrelCount; b++) {
+        if (this.barrelAlive[b] === 0) {
+          continue;
+        }
+        const bz = this.barrelZ[b];
+        if (bz < minRenderZ || bz > maxRenderZ) {
+          continue;
+        }
+        renderer.pushWaveBarrel(
+          this.barrelX[b],
+          bz,
+          this.marchPhase + b * 2.1,
+          this.barrelHitFlash[b],
+          Math.max(0, this.barrelHp[b] / Math.max(1, this.barrelMaxHp[b]))
+        );
       }
-      const bz = this.barrelZ[b];
-      if (bz < minRenderZ || bz > maxRenderZ) {
-        continue;
-      }
-      renderer.pushWaveBarrel(
-        this.barrelX[b],
-        bz,
-        this.marchPhase + b * 2.1,
-        this.barrelHitFlash[b],
-        Math.max(0, this.barrelHp[b] / Math.max(1, this.barrelMaxHp[b]))
-      );
     }
   }
 
@@ -2103,8 +2821,13 @@ export class SplitCausewayController {
       return 0;
     }
     let count = 0;
+    const upperZ = this.lastSquadZ + 0.35;
     for (let i = 0; i < this.totalTroopers; i++) {
-      if (this.unitAlive[i] !== 0 && this.unitZ[i] > this.dividerTipZ + 0.20) {
+      if (
+        this.unitAlive[i] !== 0 &&
+        this.unitZ[i] > this.dividerTipZ + 0.20 &&
+        this.unitZ[i] < upperZ
+      ) {
         count++;
       }
     }

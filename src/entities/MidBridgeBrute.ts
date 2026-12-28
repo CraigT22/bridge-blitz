@@ -5,8 +5,11 @@ import { formatObstacleHp } from '../math/progressionMath';
 import { attachWeldedOutlineNormals } from '../rendering/ProceduralGeometries';
 
 const BRUTE_ENTITY_ID = 777;
-const DUEL_HALT_DIST_Z = 8.8;
+const DUEL_HALT_DIST_Z = 3.0;
 const ENGAGE_WAKE_DIST_Z = 44.0;
+const LATERAL_CHASE_SPEED = 2.2;
+const CLUB_SMASH_OFFSET_Z = 2.35;
+const CLUB_SMASH_Z_PAD = 0.35;
 const CLUB_WINDUP_DURATION = 0.74;
 const WIDE_SLAM_WINDUP_DURATION = 0.90;
 const CLUB_RECOVER_DURATION = 0.28;
@@ -96,12 +99,20 @@ function attachBruteCelOutlines(root: THREE.Group): void {
 }
 
 class EditableBruteChestBarTexture {
-  public readonly canvas: HTMLCanvasElement;
-  public readonly ctx: CanvasRenderingContext2D;
+  public readonly canvas: HTMLCanvasElement | null;
+  public readonly ctx: CanvasRenderingContext2D | null;
   public readonly texture: THREE.CanvasTexture;
   private lastSig = '';
 
   constructor() {
+    if (typeof document === 'undefined') {
+      this.canvas = null;
+      this.ctx = null;
+      const tex = new THREE.DataTexture(new Uint8Array([255, 255, 255, 255]), 1, 1);
+      tex.needsUpdate = true;
+      this.texture = tex as unknown as THREE.CanvasTexture;
+      return;
+    }
     this.canvas = document.createElement('canvas');
     this.canvas.width = 512;
     this.canvas.height = 144;
@@ -117,6 +128,9 @@ class EditableBruteChestBarTexture {
   }
 
   public redrawIfDirty(hp: number, maxHp: number, hitFlash: number): void {
+    if (!this.ctx || !this.canvas) {
+      return;
+    }
     const shown = Math.max(0, Math.ceil(hp));
     const ratioBucket = Math.max(0, Math.min(100, Math.round((shown / Math.max(1, maxHp)) * 100)));
     const flashFlag = hitFlash > 0.28 ? 1 : 0;
@@ -931,22 +945,30 @@ export class MidBridgeBrute {
       this.hide();
       return;
     }
-    const startX = initialXOverride ?? def.initialX ?? 0;
+    const fallbackX =
+      def.initialX !== undefined && Number.isFinite(def.initialX) ? def.initialX : 0;
+    const startX =
+      initialXOverride !== undefined && Number.isFinite(initialXOverride)
+        ? initialXOverride
+        : fallbackX;
     this.active = true;
     this.defeated = false;
     this.name = def.name;
     this.x = startX;
-    this.z = def.z;
-    this.maxHp = Math.max(100, def.maxHp);
+    this.z = Number.isFinite(def.z) ? def.z : 0;
+    this.maxHp = Number.isFinite(def.maxHp) ? Math.max(100, def.maxHp) : 100;
     this.hp = this.maxHp;
-    this.speed = def.speed;
-    this.clubDamage = Math.max(2, def.clubDamage);
-    this.coinReward = def.coinReward;
+    this.speed = Number.isFinite(def.speed) ? Math.max(0, def.speed) : 0;
+    this.clubDamage = Number.isFinite(def.clubDamage) ? Math.max(2, def.clubDamage) : 2;
+    this.coinReward = Number.isFinite(def.coinReward) ? Math.max(0, def.coinReward) : 0;
     this.stridePhase = 0;
     this.hitFlash = 0;
     this.hitFlashCooldown = 0;
     this.attackState = 'COOLDOWN';
-    this.stateTimer = def.startAttackDelay ?? 0.35;
+    this.stateTimer =
+      def.startAttackDelay !== undefined && Number.isFinite(def.startAttackDelay)
+        ? Math.max(0, def.startAttackDelay)
+        : 0.35;
     this.lockedSmashX = startX;
     this.attackCycle = 0;
     this.activeWideSlam = false;
@@ -975,7 +997,7 @@ export class MidBridgeBrute {
   }
 
   public isHaltingMarch(squadZ: number): boolean {
-    if (!this.active || this.defeated || this.hp <= 0) {
+    if (!this.active || this.defeated || this.hp <= 0 || !Number.isFinite(squadZ)) {
       return false;
     }
     const distZ = squadZ - this.z;
@@ -990,10 +1012,20 @@ export class MidBridgeBrute {
     dividerTipZ?: number,
     blockingGateZ: number | null = null,
     tempoMult = 1.0,
-    siblingBruteX: number | null = null
+    siblingBruteX: number | null = null,
+    hordeMinX?: number,
+    hordeMaxX?: number
   ): BruteClubSmashEvent | null {
     this.lastStepSummonReinforcements = false;
-    if (!this.active || this.defeated || this.hp <= 0) {
+    if (
+      !this.active ||
+      this.defeated ||
+      this.hp <= 0 ||
+      !Number.isFinite(dt) ||
+      dt < 0 ||
+      !Number.isFinite(squadX) ||
+      !Number.isFinite(squadZ)
+    ) {
       return null;
     }
 
@@ -1004,7 +1036,16 @@ export class MidBridgeBrute {
     }
     this.root.visible = true;
 
-    const safeTempo = Math.max(0.8, tempoMult);
+    const safeTempo = Number.isFinite(tempoMult) ? Math.max(0.8, tempoMult) : 1.0;
+    const safeDividerTipZ =
+      dividerTipZ !== undefined && Number.isFinite(dividerTipZ) ? dividerTipZ : undefined;
+    const safeBlockingGateZ =
+      blockingGateZ !== null && Number.isFinite(blockingGateZ) ? blockingGateZ : null;
+    const safePlayerSquad = Number.isFinite(playerLogicalSquad)
+      ? Math.max(0, Math.floor(playerLogicalSquad))
+      : 0;
+    const safeSiblingBruteX =
+      siblingBruteX !== null && Number.isFinite(siblingBruteX) ? siblingBruteX : null;
 
     if (this.hitFlashCooldown > 0) {
       this.hitFlashCooldown = Math.max(0, this.hitFlashCooldown - dt);
@@ -1022,26 +1063,34 @@ export class MidBridgeBrute {
       }
     }
 
-    const insideCenterChannel = dividerTipZ !== undefined && this.z <= dividerTipZ + 0.55;
-    const minAllowedX = insideCenterChannel ? -1.08 : -4.25;
-    const maxAllowedX = insideCenterChannel ? 1.08 : 4.25;
-    const effectiveDuelDist = dividerTipZ !== undefined ? 6.5 : DUEL_HALT_DIST_Z;
-    const lateralPursueSpeed =
-      (dividerTipZ !== undefined && !insideCenterChannel ? 4.1 : 2.65) * Math.sqrt(safeTempo);
+    const channelMinX =
+      hordeMinX !== undefined && Number.isFinite(hordeMinX)
+        ? Math.max(-5.15, Math.min(5.15, hordeMinX))
+        : -1.08;
+    const rawChannelMaxX =
+      hordeMaxX !== undefined && Number.isFinite(hordeMaxX) ? hordeMaxX : 1.08;
+    const channelMaxX = Math.max(channelMinX, Math.min(5.15, rawChannelMaxX));
+    const openMinX = Math.min(-4.25, channelMinX);
+    const openMaxX = Math.max(4.25, channelMaxX);
+    const insideCenterChannel = safeDividerTipZ !== undefined && this.z <= safeDividerTipZ + 0.55;
+    const minAllowedX = insideCenterChannel ? channelMinX : openMinX;
+    const maxAllowedX = insideCenterChannel ? channelMaxX : openMaxX;
+    const effectiveDuelDist = DUEL_HALT_DIST_Z;
+    const lateralPursueSpeed = LATERAL_CHASE_SPEED * Math.sqrt(safeTempo);
 
     const blockedByGate =
-      dividerTipZ === undefined &&
-      blockingGateZ !== null &&
-      this.z <= blockingGateZ + 1.5;
+      safeDividerTipZ === undefined &&
+      safeBlockingGateZ !== null &&
+      this.z <= safeBlockingGateZ + 1.5;
     const engaged =
       !blockedByGate &&
-      (dividerTipZ !== undefined ? distZ < 105 : distZ < ENGAGE_WAKE_DIST_Z);
-    const inDuelRange = !blockedByGate && distZ <= effectiveDuelDist + 0.35 && distZ > -2.5;
+      (safeDividerTipZ !== undefined ? distZ < 105 : distZ < ENGAGE_WAKE_DIST_Z);
+    const inDuelRange = !blockedByGate && distZ <= effectiveDuelDist + 0.15 && distZ > -2.5;
     if (
       engaged &&
       !this.halfHpSummoned &&
       this.hp <= this.maxHp * 0.50 &&
-      playerLogicalSquad > 0
+      safePlayerSquad > 0
     ) {
       this.halfHpSummoned = true;
       this.lastStepSummonReinforcements = true;
@@ -1052,39 +1101,44 @@ export class MidBridgeBrute {
     let rearLiftY = 0;
 
     const applySiblingSeparation = (candidateX: number): number => {
-      if (siblingBruteX === null) {
+      if (safeSiblingBruteX === null) {
         return Math.max(minAllowedX, Math.min(maxAllowedX, candidateX));
       }
-      const sep = candidateX - siblingBruteX;
+      const sep = candidateX - safeSiblingBruteX;
       const minSep = 2.75;
       if (Math.abs(sep) < minSep) {
         const pushDir = sep === 0 ? (this.entityId % 2 === 0 ? -1 : 1) : Math.sign(sep);
-        return Math.max(minAllowedX, Math.min(maxAllowedX, siblingBruteX + pushDir * minSep));
+        return Math.max(minAllowedX, Math.min(maxAllowedX, safeSiblingBruteX + pushDir * minSep));
       }
       return Math.max(minAllowedX, Math.min(maxAllowedX, candidateX));
     };
 
-    if (engaged && !inDuelRange && distZ > effectiveDuelDist) {
+    const stopZ = squadZ - effectiveDuelDist;
+    if (this.attackState === 'COOLDOWN' && engaged && !inDuelRange && distZ > effectiveDuelDist) {
       const maxBruteZ =
-        blockingGateZ !== null && dividerTipZ === undefined
-          ? blockingGateZ - 30.0
+        safeBlockingGateZ !== null && safeDividerTipZ === undefined
+          ? safeBlockingGateZ - 30.0
           : Infinity;
-      this.z = Math.min(maxBruteZ, this.z + this.speed * dt);
-      this.stridePhase += dt * (dividerTipZ !== undefined ? 7.8 : 6.8);
+      const nextZ = this.z + this.speed * dt;
+      this.z = Math.min(maxBruteZ, stopZ, nextZ);
+      this.stridePhase += dt * (safeDividerTipZ !== undefined ? 7.8 : 6.8);
       const desiredX = applySiblingSeparation(squadX);
       const dx = desiredX - this.x;
       this.x = applySiblingSeparation(
         this.x + Math.sign(dx) * Math.min(Math.abs(dx), lateralPursueSpeed * dt)
       );
       targetBodyYaw = Math.max(-0.28, Math.min(0.28, Math.atan2(dx, Math.max(3.5, distZ))));
-    } else if (inDuelRange) {
+    } else if (inDuelRange || this.attackState !== 'COOLDOWN') {
       this.stridePhase += dt * 4.2;
 
       if (this.attackState === 'COOLDOWN') {
         this.dangerZoneGroup.visible = false;
+        if (this.z < stopZ) {
+          this.z = Math.min(stopZ, this.z + this.speed * dt);
+        }
         const desiredX = applySiblingSeparation(squadX);
         const dx = desiredX - this.x;
-        const duelLateral = (dividerTipZ !== undefined ? 3.85 : 2.70) * Math.sqrt(safeTempo);
+        const duelLateral = LATERAL_CHASE_SPEED * Math.sqrt(safeTempo);
         this.x = applySiblingSeparation(
           this.x + Math.sign(dx) * Math.min(Math.abs(dx), duelLateral * dt)
         );
@@ -1100,21 +1154,11 @@ export class MidBridgeBrute {
             : CLUB_WINDUP_DURATION;
           this.activeWindupDur = Math.max(0.42, baseWindup / safeTempo);
           this.stateTimer = this.activeWindupDur;
-          this.lockedSmashX = Math.max(-3.35, Math.min(3.35, squadX));
+          this.lockedSmashX = this.x;
         }
       } else if (this.attackState === 'WINDUP') {
         const progress = 1 - this.stateTimer / Math.max(0.1, this.activeWindupDur);
-        if (progress < 0.34) {
-          const desiredX = applySiblingSeparation(squadX);
-          const dx = desiredX - this.x;
-          this.x = applySiblingSeparation(
-            this.x + Math.sign(dx) * Math.min(Math.abs(dx), 2.10 * dt)
-          );
-          this.lockedSmashX = Math.max(-3.35, Math.min(3.35, this.x + (squadX - this.x) * 0.62));
-        }
-
-        const aimDx = this.lockedSmashX - this.x;
-        targetBodyYaw = Math.max(-0.52, Math.min(0.52, Math.atan2(aimDx, Math.max(2.2, distZ))));
+        targetBodyYaw = 0;
 
         this.clubArmPivot.rotation.x = progress * (this.activeWideSlam ? 1.44 : 1.24);
         this.clubArmPivot.rotation.z = -progress * 0.22;
@@ -1125,11 +1169,7 @@ export class MidBridgeBrute {
         const zoneScale = slamRadius / CLUB_SMASH_RADIUS_X;
         this.dangerZoneGroup.visible = true;
         this.dangerZoneGroup.scale.set(zoneScale, 1, zoneScale);
-        this.dangerZoneGroup.position.set(
-          aimDx,
-          0,
-          Math.max(2.2, distZ - 0.35)
-        );
+        this.dangerZoneGroup.position.set(0, 0, CLUB_SMASH_OFFSET_Z);
         const pulse = 0.65 + 0.35 * Math.sin(progress * Math.PI * 7);
         const timingScale = 0.14 + Math.max(0, Math.min(1, progress)) * 0.86;
         this.dangerTimingDisc.scale.set(timingScale, timingScale, 1);
@@ -1145,17 +1185,12 @@ export class MidBridgeBrute {
           this.attackState = 'RECOVER';
           this.stateTimer = Math.max(0.22, CLUB_RECOVER_DURATION / safeTempo);
 
-          // Subtle aggressive forward lunge on wide shockwave slam!
-          if (this.activeWideSlam && distZ > 3.8) {
-            this.z += 0.45;
-          }
-
           const impactWorldX = this.lockedSmashX;
-          const impactWorldZ = squadZ - 0.25;
-          const squadHalfW = computeSquadOuterRadius(playerLogicalSquad);
-          const hitSquad =
-            playerLogicalSquad > 0 &&
-            Math.abs(squadX - impactWorldX) < slamRadius + squadHalfW * 0.24;
+          const impactWorldZ = this.z + CLUB_SMASH_OFFSET_Z;
+          const squadHalfW = computeSquadOuterRadius(safePlayerSquad);
+          const hitX = Math.abs(squadX - impactWorldX) < slamRadius + squadHalfW * 0.24;
+          const hitZ = Math.abs(squadZ - impactWorldZ) <= slamRadius + CLUB_SMASH_Z_PAD;
+          const hitSquad = safePlayerSquad > 0 && hitX && hitZ;
           const rawDmg = this.activeWideSlam
             ? Math.ceil(this.clubDamage * 1.25)
             : this.clubDamage;
@@ -1163,7 +1198,7 @@ export class MidBridgeBrute {
           smashEvent = {
             impactX: impactWorldX,
             impactZ: impactWorldZ,
-            playerLosses: hitSquad ? Math.min(playerLogicalSquad, rawDmg) : 0,
+            playerLosses: hitSquad ? Math.min(safePlayerSquad, rawDmg) : 0,
             isWideSlam: this.activeWideSlam,
           };
         }
@@ -1230,7 +1265,19 @@ export class MidBridgeBrute {
     squadZ?: number,
     maxHitRangeZ = ENGAGE_WAKE_DIST_Z
   ): 'NONE' | 'HIT' | 'DEFEATED' {
-    if (!this.active || this.defeated || this.hp <= 0 || lastHitId === this.entityId) {
+    if (
+      !this.active ||
+      this.defeated ||
+      this.hp <= 0 ||
+      lastHitId === this.entityId ||
+      !Number.isFinite(bx) ||
+      !Number.isFinite(bz) ||
+      !Number.isFinite(prevBz) ||
+      !Number.isFinite(damage) ||
+      damage <= 0 ||
+      !Number.isFinite(maxHitRangeZ) ||
+      (squadZ !== undefined && !Number.isFinite(squadZ))
+    ) {
       return 'NONE';
     }
     if (squadZ !== undefined && squadZ - this.z > maxHitRangeZ) {
@@ -1259,8 +1306,14 @@ export class MidBridgeBrute {
       return 'DEFEATED';
     }
 
-    this.chestBarTex.redrawIfDirty(this.hp, this.maxHp, this.hitFlash);
     return 'HIT';
+  }
+
+  public syncLabelTexture(): void {
+    if (!this.active || this.defeated || !this.root.visible) {
+      return;
+    }
+    this.chestBarTex.redrawIfDirty(this.hp, this.maxHp, this.hitFlash);
   }
 
   public getActiveDangerSmashX(): number | null {

@@ -385,6 +385,9 @@ export function attemptPurchaseUpgrade(
  * while keeping sub-1,000 values crisp integers (e.g. 292, 1.27K, 25.3K, 1.45M).
  */
 export function formatCoinAmount(amount: number): string {
+  if (!Number.isFinite(amount)) {
+    return '0';
+  }
   const sign = amount < 0 ? '-' : '';
   const abs = Math.abs(Math.round(amount));
   if (abs < 1000) {
@@ -410,6 +413,9 @@ export function formatCoinAmount(amount: number): string {
  * and K/M suffixes at 10,000+ so 4-digit tire & Brute HP plaques read just like classic arcade counters!
  */
 export function formatObstacleHp(hp: number): string {
+  if (!Number.isFinite(hp)) {
+    return '0';
+  }
   const val = Math.max(0, Math.ceil(hp));
   if (val < 10_000) {
     return `${val}`;
@@ -492,4 +498,176 @@ export function getWeaponEvolutionProgress(bulletPowerLevel: number): WeaponEvol
   };
 }
 
+export const MAX_GEM_SOLDIER_BOOST = 3;
+export const GEM_EVOLVE_MAX_GAP = 2;
+const MAX_ENDLESS_BOSS_REWARD_COUNT = 1_000_000;
 
+function sanitizeNonNegativeInt(value: number | undefined): number {
+  if (typeof value !== 'number' || !Number.isFinite(value)) {
+    return 0;
+  }
+  return Math.max(0, Math.floor(value));
+}
+
+function sanitizeNonNegativeFloat(value: number | undefined): number {
+  if (typeof value !== 'number' || !Number.isFinite(value)) {
+    return 0;
+  }
+  return Math.max(0, value);
+}
+
+export interface RunGemPayoutInput {
+  readonly enemiesDefeated: number;
+  readonly tiresBroken: number;
+  readonly drumsAndNodesBroken: number;
+  readonly bossHits: number;
+  readonly bossSegmentsBroken: number;
+  readonly clearedStage: boolean;
+  readonly endlessBossesDefeated?: number;
+  readonly progressRatio: number;
+}
+
+export interface RunGemPayout {
+  readonly killGems: number;
+  readonly tireBreakGems: number;
+  readonly bossHitGems: number;
+  readonly clearGems: number;
+  readonly floorApplied: boolean;
+  readonly totalGems: number;
+}
+
+/**
+ * v9.3.0 Star Gems run payout:
+ * Rewards kills, tire/drum/Split-node breaks, boss hits & armor segment breaks, and stage/endless clears.
+ * Guarantees >= 1 Gem on an instant 0% defeat and >= 2 Gems once any combat, break, boss hit, clear,
+ * or >= 8% bridge progress occurs.
+ */
+export function computeRunGemPayout(input: RunGemPayoutInput): RunGemPayout {
+  const enemies = sanitizeNonNegativeInt(input.enemiesDefeated);
+  const tires = sanitizeNonNegativeInt(input.tiresBroken);
+  const drumsAndNodes = sanitizeNonNegativeInt(input.drumsAndNodesBroken);
+  const bossHits = sanitizeNonNegativeInt(input.bossHits);
+  const bossSegments = sanitizeNonNegativeInt(input.bossSegmentsBroken);
+  const endlessBosses = sanitizeNonNegativeInt(input.endlessBossesDefeated);
+  const cappedEndlessBosses = Math.min(MAX_ENDLESS_BOSS_REWARD_COUNT, endlessBosses);
+  const clearedStage = Boolean(input.clearedStage);
+  const progressRatio = sanitizeNonNegativeFloat(input.progressRatio);
+
+  const totalBreaks = tires + drumsAndNodes;
+
+  const killGems = Math.min(4, Math.floor(enemies / 75));
+  const tireBreakGems = Math.min(3, Math.floor(totalBreaks / 4));
+  const bossHitGems =
+    Math.min(2, Math.floor(bossHits / 30)) +
+    Math.min(2, Math.ceil(bossSegments / 3));
+  const clearGems = (clearedStage ? 2 : 0) + cappedEndlessBosses * 2;
+
+  const rawTotal = killGems + tireBreakGems + bossHitGems + clearGems;
+  const hadCombatOrProgress =
+    enemies > 0 ||
+    totalBreaks > 0 ||
+    bossHits > 0 ||
+    bossSegments > 0 ||
+    clearedStage ||
+    cappedEndlessBosses > 0 ||
+    progressRatio >= 0.08;
+  const minFloor = hadCombatOrProgress ? 2 : 1;
+
+  const floorApplied = rawTotal < minFloor;
+  const totalGems = floorApplied ? minFloor : rawTotal;
+
+  return {
+    killGems,
+    tireBreakGems,
+    bossHitGems,
+    clearGems,
+    floorApplied,
+    totalGems,
+  };
+}
+
+/**
+ * Escalating Star Gem cost for Hub `+1 SOLDIER` pre-run boosts:
+ * 0 stacked -> 1 Gem, 1 stacked -> 2 Gems, 2 stacked -> 3 Gems (clamped to 1..MAX_GEM_SOLDIER_BOOST).
+ */
+export function getGemSoldierBoostCost(stackedCount: number): number {
+  const safeStacked =
+    typeof stackedCount === 'number' && Number.isFinite(stackedCount)
+      ? Math.max(0, Math.min(MAX_GEM_SOLDIER_BOOST - 1, Math.floor(stackedCount)))
+      : 0;
+  return safeStacked + 1;
+}
+
+export interface GemEvolutionJumpOffer {
+  readonly available: boolean;
+  readonly currentLevel: number;
+  readonly targetLevel: number;
+  readonly targetTier: WeaponTierId;
+  readonly remainingLevels: number;
+  readonly gemCost: number;
+}
+
+/**
+ * Returns an optional Star Gem Evolution Jump offer on the Damage card when bulletPower is
+ * within 1..GEM_EVOLVE_MAX_GAP (1..2) levels of the next starter weapon evolution milestone
+ * (Lv4 -> Tier 2, Lv9 -> Tier 3, Lv15 -> Tier 4). Cost = remainingLevels * targetTier.
+ */
+export function getGemEvolutionJumpOffer(
+  bulletPowerLevel: number
+): GemEvolutionJumpOffer | null {
+  const currentLevel = sanitizeNonNegativeInt(bulletPowerLevel);
+  const evo = getWeaponEvolutionProgress(currentLevel);
+  if (evo.nextTier === null || evo.nextLevel === null) {
+    return null;
+  }
+  const remainingLevels = evo.nextLevel - currentLevel;
+  if (remainingLevels < 1 || remainingLevels > GEM_EVOLVE_MAX_GAP) {
+    return null;
+  }
+  return {
+    available: true,
+    currentLevel,
+    targetLevel: evo.nextLevel,
+    targetTier: evo.nextTier,
+    remainingLevels,
+    gemCost: remainingLevels * evo.nextTier,
+  };
+}
+
+/**
+ * Immutably spends Star Gems to jump bulletPower directly to the next starter weapon evolution milestone.
+ * Returns { ok: false, save, offer } without mutation if no offer exists or gems are insufficient.
+ */
+export function attemptGemEvolutionJump(save: SaveDataV1): {
+  ok: boolean;
+  save: SaveDataV1;
+  offer: GemEvolutionJumpOffer | null;
+} {
+  const offer = getGemEvolutionJumpOffer(save.upgrades.bulletPower);
+  const currentGems = sanitizeNonNegativeInt(save.gems);
+  if (!offer || !offer.available || currentGems < offer.gemCost) {
+    return {
+      ok: false,
+      save,
+      offer,
+    };
+  }
+
+  const nextSave: SaveDataV1 = {
+    ...save,
+    gems: currentGems - offer.gemCost,
+    upgrades: {
+      ...save.upgrades,
+      bulletPower: offer.targetLevel,
+    },
+    settings: {
+      ...save.settings,
+    },
+  };
+
+  return {
+    ok: true,
+    save: nextSave,
+    offer,
+  };
+}

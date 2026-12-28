@@ -21,6 +21,7 @@ export class BulletPool {
   public readonly lastHitEntityId: Int32Array;
   public readonly weaponTier: Uint8Array;
   public readonly isExplosive: Uint8Array;
+  public readonly overchargeRank: Uint8Array;
   public readonly colorR: Float32Array;
   public readonly colorG: Float32Array;
   public readonly colorB: Float32Array;
@@ -40,6 +41,7 @@ export class BulletPool {
     this.lastHitEntityId = new Int32Array(capacity);
     this.weaponTier = new Uint8Array(capacity);
     this.isExplosive = new Uint8Array(capacity);
+    this.overchargeRank = new Uint8Array(capacity);
     this.colorR = new Float32Array(capacity);
     this.colorG = new Float32Array(capacity);
     this.colorB = new Float32Array(capacity);
@@ -57,7 +59,8 @@ export class BulletPool {
     scale: number,
     tier: number,
     hexColor: number,
-    isExplosive = 0
+    isExplosive = 0,
+    overchargeRank = 0
   ): number {
     if (this.activeCount >= this.capacity) {
       return -1;
@@ -76,6 +79,10 @@ export class BulletPool {
     this.lastHitEntityId[idx] = -1;
     this.weaponTier[idx] = tier;
     this.isExplosive[idx] = isExplosive;
+    this.overchargeRank[idx] =
+      typeof overchargeRank === 'number' && Number.isFinite(overchargeRank) && overchargeRank > 0
+        ? Math.min(255, Math.floor(overchargeRank))
+        : 0;
     this.colorR[idx] = ((hexColor >> 16) & 0xff) / 255;
     this.colorG[idx] = ((hexColor >> 8) & 0xff) / 255;
     this.colorB[idx] = (hexColor & 0xff) / 255;
@@ -83,7 +90,7 @@ export class BulletPool {
   }
 
   public deactivate(idx: number): void {
-    if (idx < 0 || idx >= this.activeCount) {
+    if (!Number.isInteger(idx) || idx < 0 || idx >= this.activeCount) {
       return;
     }
     const last = --this.activeCount;
@@ -101,6 +108,7 @@ export class BulletPool {
       this.lastHitEntityId[idx] = this.lastHitEntityId[last];
       this.weaponTier[idx] = this.weaponTier[last];
       this.isExplosive[idx] = this.isExplosive[last];
+      this.overchargeRank[idx] = this.overchargeRank[last];
       this.colorR[idx] = this.colorR[last];
       this.colorG[idx] = this.colorG[last];
       this.colorB[idx] = this.colorB[last];
@@ -233,7 +241,7 @@ export class ParticlePool {
   }
 
   public deactivate(idx: number): void {
-    if (idx < 0 || idx >= this.activeCount) {
+    if (!Number.isInteger(idx) || idx < 0 || idx >= this.activeCount) {
       return;
     }
     const last = --this.activeCount;
@@ -370,7 +378,7 @@ export class RagdollPool {
   }
 
   public deactivate(idx: number): void {
-    if (idx < 0 || idx >= this.activeCount) {
+    if (!Number.isInteger(idx) || idx < 0 || idx >= this.activeCount) {
       return;
     }
     const last = --this.activeCount;

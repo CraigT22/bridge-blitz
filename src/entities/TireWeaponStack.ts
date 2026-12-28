@@ -430,8 +430,14 @@ export class TireWeaponStackSlot {
     }
 
     this.syncStackHeight();
-    this.plaqueTex.redrawIfDirty(this.remainingBreakCount, this.flashTimer);
     return 'HIT';
+  }
+
+  public syncLabelTexture(): void {
+    if (!this.active || this.broken || !this.root.visible) {
+      return;
+    }
+    this.plaqueTex.redrawIfDirty(this.remainingBreakCount, this.flashTimer);
   }
 
   public checkCoreLaneCrash(squadX: number, squadZ: number): boolean {

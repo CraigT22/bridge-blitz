@@ -1,4 +1,4 @@
-import type { SkinThemeId } from '../core/types';
+import type { GraphicsQuality, SkinThemeId } from '../core/types';
 
 const ROYGBIV_HEX = [
   '#ff295c', // Red-Rose
@@ -66,6 +66,8 @@ export interface UnicornCelebrationCallbacks {
 const MAX_ROCKETS = 18;
 const MAX_SPARKS = 560;
 const MAX_RINGS = 16;
+const HD_MAX_DPR = 2.0;
+const MED_MAX_DPR = 1.25;
 export const UNICORN_SPLASH_PRE_CARD_DURATION = 1.8;
 const ENDLESS_FLYBY_DURATION = 1.6;
 
@@ -91,6 +93,7 @@ export class UnicornCelebrationOverlay {
   private viewW = 412;
   private viewH = 915;
   private dpr = 1;
+  private graphicsQuality: GraphicsQuality = 'hd';
 
   private readonly rockets: FireworkRocket[] = [];
   private readonly sparks: FireworkSpark[] = [];
@@ -169,15 +172,28 @@ export class UnicornCelebrationOverlay {
     }
 
     // Tapping during the 1.8s unobstructed splash reveals the Victory Payout Card early
-    this.rootEl.addEventListener('pointerdown', (e) => {
-      if (this.mode === 'VICTORY_SPLASH' && this.elapsed >= 0.12) {
-        e.stopPropagation();
-        this.revealVictoryCardNow();
-      }
-    });
+    if (typeof this.rootEl.addEventListener === 'function') {
+      this.rootEl.addEventListener('pointerdown', this.handlePointerDown);
+    }
 
     this.handleResize();
-    window.addEventListener('resize', this.handleResize);
+    if (typeof window !== 'undefined' && typeof window.addEventListener === 'function') {
+      window.addEventListener('resize', this.handleResize);
+    }
+  }
+
+  private static resolvePositiveDimension(
+    primary: number | undefined,
+    fallback: number | undefined,
+    defaultValue: number
+  ): number {
+    if (typeof primary === 'number' && Number.isFinite(primary) && primary > 0) {
+      return Math.max(1, Math.round(primary));
+    }
+    if (typeof fallback === 'number' && Number.isFinite(fallback) && fallback > 0) {
+      return Math.max(1, Math.round(fallback));
+    }
+    return defaultValue;
   }
 
   public get isPreCardSplashActive(): boolean {
@@ -188,17 +204,55 @@ export class UnicornCelebrationOverlay {
     return this.mode !== 'INACTIVE';
   }
 
+  public getGraphicsQuality(): GraphicsQuality {
+    return this.graphicsQuality;
+  }
+
+  public setGraphicsQuality(quality: GraphicsQuality): void {
+    this.graphicsQuality = quality === 'med' ? 'med' : 'hd';
+    this.handleResize();
+    if (this.mode !== 'INACTIVE') {
+      this.render(this.computeHornGeometry());
+    }
+  }
+
+  public dispose(): void {
+    this.stop();
+    if (typeof this.rootEl.removeEventListener === 'function') {
+      this.rootEl.removeEventListener('pointerdown', this.handlePointerDown);
+    }
+    if (typeof window !== 'undefined' && typeof window.removeEventListener === 'function') {
+      window.removeEventListener('resize', this.handleResize);
+    }
+  }
+
   private get palette(): ReadonlyArray<string> {
     return this.theme === 'TACTICAL' ? TACTICAL_FIREWORK_HEX : ROYGBIV_HEX;
   }
 
+  private readonly handlePointerDown = (e: Event): void => {
+    if (this.mode === 'VICTORY_SPLASH' && this.elapsed >= 0.12) {
+      e.stopPropagation();
+      this.revealVictoryCardNow();
+    }
+  };
+
   private readonly handleResize = (): void => {
     const rect = this.rootEl.parentElement?.getBoundingClientRect();
-    this.viewW = Math.max(1, Math.round(rect?.width || window.innerWidth || 412));
-    this.viewH = Math.max(1, Math.round(rect?.height || window.innerHeight || 915));
-    this.dpr = Math.min(window.devicePixelRatio || 1, 2);
-    this.canvas.width = Math.round(this.viewW * this.dpr);
-    this.canvas.height = Math.round(this.viewH * this.dpr);
+    const fallbackW = typeof window !== 'undefined' ? window.innerWidth : undefined;
+    const fallbackH = typeof window !== 'undefined' ? window.innerHeight : undefined;
+    this.viewW = UnicornCelebrationOverlay.resolvePositiveDimension(rect?.width, fallbackW, 412);
+    this.viewH = UnicornCelebrationOverlay.resolvePositiveDimension(rect?.height, fallbackH, 915);
+    const rawDpr =
+      typeof window !== 'undefined' &&
+      Number.isFinite(window.devicePixelRatio) &&
+      window.devicePixelRatio > 0
+        ? window.devicePixelRatio
+        : 1;
+    const maxDpr = this.graphicsQuality === 'med' ? MED_MAX_DPR : HD_MAX_DPR;
+    this.dpr = Math.min(rawDpr, maxDpr);
+    this.canvas.width = Math.max(1, Math.round(this.viewW * this.dpr));
+    this.canvas.height = Math.max(1, Math.round(this.viewH * this.dpr));
   };
 
   private clearPools(): void {
@@ -507,7 +561,7 @@ export class UnicornCelebrationOverlay {
   }
 
   public tick(dt: number): void {
-    if (this.mode === 'INACTIVE') {
+    if (this.mode === 'INACTIVE' || !Number.isFinite(dt)) {
       return;
     }
 

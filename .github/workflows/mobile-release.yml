@@ -109,15 +109,15 @@ jobs:
       - name: Publish APK to GitHub Releases
         uses: softprops/action-gh-release@v2
         with:
-          tag_name: v9.2.0
-          name: Bridge Blitz v9.2.0 — Stylized PBR Viaduct, Evening Ocean & Volumetric Lighting APK
+          tag_name: v9.3.0
+          name: Bridge Blitz v9.3.0 — Gameplay Overhaul, Close-Range Kiting, Overcharge & Star Gems APK
           body: |
-            ### Bridge Blitz v9.2.0 — Zero-FBO Visual Overhaul (`versionCode 31`)
-            - **Direct Chrome Download (installs cleanly over previous versions while keeping saved progress!)**: [BridgeBlitz-Pixel10XL.apk](https://raw.githubusercontent.com/CraigT22/bridge-blitz/gh-pages/download/BridgeBlitz-Pixel10XL.apk?v=31)
-            - **What's New in v9.2.0**:
-              - **Analytic Sky & Studio IBL + Procedural PBR**: Zero-FBO evening sky & Armory softbox reflections paired with tileable periodic fBm wet-puddle roughness maps, wrap-around Sobel normal maps, and a 3-lane Split Causeway deck aligned to the dividers.
-              - **Evening Ocean Reflections & Wave-Crest SSS**: Fresnel sky/aurora/celestial reflections, periodic viaduct streetlamp & tower beacon reflections cleanly masked past the boss terminus, and backlit wave-crest subsurface scattering.
-              - **Volumetric Lighting & Sky Rays**: Instanced streetlamp & Boss Bastion floodlight cones, beacon halos, 3-octave domain-warped clouds, and crepuscular rays — tuned to keep gate math razor-sharp.
-              - **Contact Shadows, Boss Alignment & Vertex AO**: Fixed Boss shadow elevation (`y=0.048`) and hazard ring z-fighting (`y=0.052`), feathered directional shadows across gates, barricades, drums, dividers, and units, plus subtle baked vertex AO.
-              - **Biome Weather, Impact Sparks, Unicorn SSS & Vignette**: Biome-matched GPU rain/embers/snow/starlight, velocity-stretched additive impact sparks & magnetized coins, Unicorn Boss backlit subsurface scatter, brushed-metal Armory hangar floor, per-biome exposure, and hype speed-line framing.
+            ### Bridge Blitz v9.3.0 — Gameplay Overhaul (`versionCode 32`)
+            - **Direct Chrome Download (installs cleanly over previous versions while keeping saved progress!)**: [BridgeBlitz-Pixel10XL.apk](https://raw.githubusercontent.com/CraigT22/bridge-blitz/gh-pages/download/BridgeBlitz-Pixel10XL.apk?v=32)
+            - **What's New in v9.3.0**:
+              - **Split Causeway Overhaul & Close-Range Kiting**: Removed phantom backline defense-line deaths (strictly physical collision only), added alternating **2-Lane Wide Kiting Arenas** (odd stages: 38% Quick-Build / 62% Open Horde & Giant arena) and **3-Lane Mega-Vaults** (even stages), narrowed divider bullet dead-zone (`0.22m → 0.09m`) for clean straddle shooting, added fast physical slide-out rewards (`3.0s` pickup window), and cut queue follow-up lock (`0.50s → 0.10s`).
+              - **Close-Range Bait-and-Sidestep Giants (All Modes)**: Giants now step into true melee kiting range (`3.0m`) with controlled lateral tracking (`2.2 m/s`) and body-anchored club swings so you can bait, sidestep, chip tire stacks, and weave back safely.
+              - **Always-Upgrade Overcharge Weapons & Star Gems Loop**: Mid-run weapon pickups always advance `+1` tier up to Lv5 and then stack **Overcharge ranks** (`MK-II → MK-IV`, `+18%` DPS per rank) with bright golden/prismatic spear bolts and HUD badge (`Lv5 PLASMA ★II`). Earn **Star Gems** every run (`100%` backward-compatible with existing `bridge_blitz_save_v1` progress) to trigger right-thumb **`+1 SOLDIER`** pre-run boosts (`1 → 2 → 3💎`, taking over the slot once Vanguard hits `9/9 MAX`) or an optional Damage-card **Evolution Jump** when 1–2 levels away from a milestone.
+              - **Combat Readability & Feel**: Compacted max visual squad footprint to `~38%` of bridge width while keeping `60`-unit logical math intact, smoothly dimmed dense volleys past 18 emitters, added matte-grey death ragdolls with subtle smoke puffs, limited micro-HP bars to wounded Heavies/Elites, and throttled overlapping combat text.
+              - **Portrait Phone HUD & `QUALITY: HD / MED` Toggle**: Collapsed Mode and Difficulty selectors into a single expandable pill (`SPLIT • NORMAL 1× ▾`) for an unobstructed live bridge vista, upgraded bottom upgrade cards with crisp 5-pip milestone bars, and added a live saved **`QUALITY: HD / MED`** toggle in Settings and Pause (`HD` up to `2×` DPR with full volumetrics/weather/sparks; `MED` caps DPR at `1.25×` and lightens ocean reflections/weather/sparks while staying 100% zero-FBO).
           files: BridgeBlitz-Pixel10XL.apk

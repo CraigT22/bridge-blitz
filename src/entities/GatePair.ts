@@ -753,17 +753,6 @@ export class GatePairSlot {
     if (!this.isFullSpan && !this.isTripleSpan && res.deltaIncrements > 0) {
       this.recomputeTargetSplitX();
     }
-    targetSlot.labelTex.redrawIfDirty(
-      targetSlot.operator,
-      targetSlot.value,
-      targetSlot.isLocked,
-      targetSlot.ringProgress,
-      targetSlot.flashTimer,
-      targetSlot.panelWidth,
-      0,
-      'DEFAULT',
-      targetSlot.isMystery && !targetSlot.mysteryRevealed
-    );
 
     return {
       lane: targetSlot.laneTag,
@@ -777,6 +766,33 @@ export class GatePairSlot {
       ricochet: res.ricochet,
       formattedLabel: formatGateLabel(targetSlot.operator, res.value, targetSlot.isLocked),
     };
+  }
+
+  private syncSlotLabelTexture(slot: SingleGateSlot): void {
+    if (!slot.active) {
+      return;
+    }
+    slot.labelTex.redrawIfDirty(
+      slot.operator,
+      slot.value,
+      slot.isLocked,
+      slot.ringProgress,
+      slot.flashTimer,
+      slot.panelWidth,
+      slot.decayPulseTimer,
+      'DEFAULT',
+      slot.isMystery && !slot.mysteryRevealed
+    );
+  }
+
+  public syncLabelTexture(): void {
+    if (!this.active || !this.root.visible) {
+      return;
+    }
+    this.syncSlotLabelTexture(this.leftSlot);
+    this.syncSlotLabelTexture(this.centerSlot);
+    this.syncSlotLabelTexture(this.rightSlot);
+    this.syncSlotLabelTexture(this.fullSlot);
   }
 
   public trySquadCollect(

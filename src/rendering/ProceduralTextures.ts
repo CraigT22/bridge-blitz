@@ -1,5 +1,13 @@
 import * as THREE from 'three';
 import type { SkinThemeId } from '../core/types';
+import {
+  SPLIT_2LANE_DIVIDER_X,
+  SPLIT_2LANE_HORDE_CENTER_X,
+  SPLIT_2LANE_LEFT_CENTER_X,
+} from '../math/formationMath';
+
+/** Pixel X on 512px deck textures corresponding to the 2-lane divider at x = -1.47m on [-7.1, +7.1]. */
+export const SPLIT_2LANE_DIVIDER_PX = Math.round(((SPLIT_2LANE_DIVIDER_X + 7.1) / 14.2) * 512);
 
 export interface RoadwayTextures {
   readonly albedo: THREE.CanvasTexture;
@@ -21,6 +29,10 @@ export interface RoadwayTextures {
   readonly causewayBump: THREE.CanvasTexture;
   readonly causewayNormal: THREE.DataTexture;
   readonly causewayRoughness: THREE.CanvasTexture;
+  readonly causeway2LaneAlbedo: THREE.CanvasTexture;
+  readonly causeway2LaneBump: THREE.CanvasTexture;
+  readonly causeway2LaneNormal: THREE.DataTexture;
+  readonly causeway2LaneRoughness: THREE.CanvasTexture;
 }
 
 /**
@@ -812,6 +824,185 @@ export function createProceduralSurfaceTextures(): RoadwayTextures {
   const causewayNormal = createPeriodicNormalMapFromCanvas(cwbCanvas, 2.0, 1, 4);
   const causewayRoughness = configureRepeat(new THREE.CanvasTexture(cwrCanvas), 1, 4, false);
 
+  // 6. v9.3 2-Lane Wide Kiting Split-Causeway Deck (Albedo + Sobel Normal + Calibrated Roughness)
+  // World deck spans [-7.1, +7.1] (14.2m); single slim divider sits at x = -1.47m (u = 5.63/14.2 => 203px):
+  // - Left Quick-Build Armory Lane (0..203px, 38% playable width): Teal-slate tiles + forward (-Z) teal chevrons
+  // - Right Open Horde & Giant Kiting Arena (203..512px, 62% playable width): Crimson-slate tiles + incoming (+Z) chevrons
+  const cw2Canvas = document.createElement('canvas');
+  cw2Canvas.width = 512;
+  cw2Canvas.height = 512;
+  const cw2Ctx = cw2Canvas.getContext('2d')!;
+
+  const cw2bCanvas = document.createElement('canvas');
+  cw2bCanvas.width = 512;
+  cw2bCanvas.height = 512;
+  const cw2bCtx = cw2bCanvas.getContext('2d')!;
+
+  const cw2rCanvas = document.createElement('canvas');
+  cw2rCanvas.width = 512;
+  cw2rCanvas.height = 512;
+  const cw2rCtx = cw2rCanvas.getContext('2d')!;
+
+  cw2Ctx.fillStyle = '#3d4f66';
+  cw2Ctx.fillRect(0, 0, 512, 512);
+  cw2bCtx.fillStyle = '#848484';
+  cw2bCtx.fillRect(0, 0, 512, 512);
+  cw2rCtx.fillStyle = '#9e9e9e';
+  cw2rCtx.fillRect(0, 0, 512, 512);
+
+  const DIV_2LANE_PX = SPLIT_2LANE_DIVIDER_PX;
+  const LEFT_2LANE_CHEVRON_X = Math.round(((SPLIT_2LANE_LEFT_CENTER_X + 7.1) / 14.2) * 512);
+  const HORDE_2LANE_CHEVRON_X = Math.round(((SPLIT_2LANE_HORDE_CENTER_X + 7.1) / 14.2) * 512);
+  const rows2 = 8;
+  const cellH2 = 512 / rows2;
+
+  const paintTwoLaneTileBand = (
+    bandStartX: number,
+    bandEndX: number,
+    bandCols: number,
+    isLeftArmory: boolean
+  ) => {
+    const bandW = bandEndX - bandStartX;
+    const bandCellW = bandW / bandCols;
+    for (let row = 0; row < rows2; row++) {
+      const stagger = (row & 1) === 1 ? bandCellW * 0.5 : 0;
+      const py = row * cellH2;
+      for (let col = -1; col <= bandCols; col++) {
+        const rawX = bandStartX + col * bandCellW + stagger;
+        const x0 = Math.max(bandStartX, rawX);
+        const x1 = Math.min(bandEndX, rawX + bandCellW);
+        const w = x1 - x0;
+        if (w <= 0.5) {
+          continue;
+        }
+        const centerX = (x0 + x1) * 0.5;
+        const tone = ((((col + 4) * 11 + row * 17) % 7) - 3) * 3.8;
+        const nSample = periodicFbm2D(
+          (((centerX / 512) % 1) + 1) % 1,
+          (py + cellH2 * 0.5) / 512,
+          4,
+          4,
+          619
+        );
+        const damp = (nSample - 0.5) * 38;
+
+        const r = Math.round((isLeftArmory ? 58 : 84) + tone);
+        const g = Math.round((isLeftArmory ? 88 : 62) + tone);
+        const b = Math.round((isLeftArmory ? 108 : 82) + tone);
+
+        const innerW = Math.max(0, w - 5);
+        if (innerW > 0) {
+          cw2Ctx.fillStyle = `rgb(${r},${g},${b})`;
+          cw2Ctx.fillRect(x0 + 2.5, py + 2.5, innerW, cellH2 - 5);
+
+          cw2Ctx.fillStyle = isLeftArmory
+            ? 'rgba(156, 232, 240, 0.30)'
+            : 'rgba(255, 138, 168, 0.24)';
+          cw2Ctx.fillRect(x0 + 2.5, py + 2.5, innerW, 2);
+        }
+
+        const roughW = Math.max(0, w - 6);
+        if (roughW > 0) {
+          const tileRough = Math.max(
+            54,
+            Math.min(182, Math.round((isLeftArmory ? 108 : 132) - damp))
+          );
+          cw2rCtx.fillStyle = `rgb(${tileRough},${tileRough},${tileRough})`;
+          cw2rCtx.fillRect(x0 + 3, py + 3, roughW, cellH2 - 6);
+        }
+
+        // Deep armored tile seams in albedo, bump, and roughness
+        cw2Ctx.fillStyle = 'rgba(14, 20, 30, 0.84)';
+        cw2Ctx.fillRect(x0, py, w, 3);
+        if (rawX >= bandStartX) {
+          cw2Ctx.fillRect(x0, py, Math.min(3, w), cellH2);
+        }
+
+        cw2bCtx.fillStyle = '#242424';
+        cw2bCtx.fillRect(x0, py, w, 3.5);
+        if (rawX >= bandStartX) {
+          cw2bCtx.fillRect(x0, py, Math.min(3.5, w), cellH2);
+        }
+
+        cw2rCtx.fillStyle = '#dcdcdc';
+        cw2rCtx.fillRect(x0, py, w, 3.5);
+        if (rawX >= bandStartX) {
+          cw2rCtx.fillRect(x0, py, Math.min(3.5, w), cellH2);
+        }
+      }
+    }
+  };
+
+  paintTwoLaneTileBand(0, DIV_2LANE_PX, 3, true);
+  paintTwoLaneTileBand(DIV_2LANE_PX, 512, 4, false);
+
+  // Recessed armored expansion seam directly along the single 2-lane divider line (203px)
+  cw2Ctx.fillStyle = 'rgba(12, 18, 28, 0.90)';
+  cw2Ctx.fillRect(DIV_2LANE_PX - 2, 0, 4, 512);
+  cw2bCtx.fillStyle = '#1c1c1c';
+  cw2bCtx.fillRect(DIV_2LANE_PX - 2, 0, 4, 512);
+  cw2rCtx.fillStyle = '#e2e2e2';
+  cw2rCtx.fillRect(DIV_2LANE_PX - 2, 0, 4, 512);
+
+  // Baked AO darkening along outer curbs AND along the single slim 2-lane divider base (203px)
+  const addVerticalAoBand2Lane = (centerPx: number, halfWidth: number, maxAlpha: number) => {
+    const grad = cw2Ctx.createLinearGradient(centerPx - halfWidth, 0, centerPx + halfWidth, 0);
+    grad.addColorStop(0, 'rgba(6, 10, 16, 0)');
+    grad.addColorStop(0.5, `rgba(6, 10, 16, ${maxAlpha})`);
+    grad.addColorStop(1, 'rgba(6, 10, 16, 0)');
+    cw2Ctx.fillStyle = grad;
+    cw2Ctx.fillRect(centerPx - halfWidth, 0, halfWidth * 2, 512);
+  };
+  addVerticalAoBand2Lane(0, 44, 0.42);
+  addVerticalAoBand2Lane(512, 44, 0.42);
+  addVerticalAoBand2Lane(DIV_2LANE_PX, 16, 0.42);
+
+  // Lane Telemetry Guide Rails: Left Quick-Build Teal | Single Divider | Wide Right Crimson Arena
+  cw2Ctx.fillStyle = '#24f2d2';
+  cw2Ctx.fillRect(18, 0, 6, 512);
+  cw2rCtx.fillStyle = '#484848';
+  cw2rCtx.fillRect(18, 0, 6, 512);
+
+  cw2Ctx.fillStyle = 'rgba(36, 242, 210, 0.58)';
+  cw2Ctx.fillRect(DIV_2LANE_PX - 10, 0, 4, 512);
+
+  cw2Ctx.fillStyle = 'rgba(255, 56, 100, 0.72)';
+  cw2Ctx.fillRect(DIV_2LANE_PX + 6, 0, 4, 512);
+
+  cw2Ctx.fillStyle = '#ff3b6b';
+  cw2Ctx.fillRect(512 - 24, 0, 6, 512);
+  cw2rCtx.fillStyle = '#484848';
+  cw2rCtx.fillRect(512 - 24, 0, 6, 512);
+
+  // Subtle dashed kiting center-guide ticks along the wide Right Horde Arena centerline (340px)
+  cw2Ctx.fillStyle = 'rgba(255, 92, 128, 0.24)';
+  for (let ty = 14; ty < 512; ty += 64) {
+    cw2Ctx.fillRect(HORDE_2LANE_CHEVRON_X - 2, ty, 4, 26);
+  }
+
+  for (let cy = 38; cy < 512; cy += 128) {
+    // Left Quick-Build Armory forward chevrons (-Z)
+    cw2Ctx.fillStyle = 'rgba(36, 242, 210, 0.46)';
+    drawChevron(cw2Ctx, LEFT_2LANE_CHEVRON_X, cy, 28, 15, 8);
+
+    // Wide Right Open Horde Arena incoming surge chevrons (+Z)
+    cw2Ctx.fillStyle = 'rgba(255, 56, 100, 0.48)';
+    cw2Ctx.beginPath();
+    cw2Ctx.moveTo(HORDE_2LANE_CHEVRON_X - 36, cy);
+    cw2Ctx.lineTo(HORDE_2LANE_CHEVRON_X, cy + 18);
+    cw2Ctx.lineTo(HORDE_2LANE_CHEVRON_X + 36, cy);
+    cw2Ctx.lineTo(HORDE_2LANE_CHEVRON_X + 36, cy + 8);
+    cw2Ctx.lineTo(HORDE_2LANE_CHEVRON_X, cy + 26);
+    cw2Ctx.lineTo(HORDE_2LANE_CHEVRON_X - 36, cy + 8);
+    cw2Ctx.closePath();
+    cw2Ctx.fill();
+  }
+
+  const causeway2LaneAlbedo = configureRepeat(new THREE.CanvasTexture(cw2Canvas), 1, 4, true);
+  const causeway2LaneBump = configureRepeat(new THREE.CanvasTexture(cw2bCanvas), 1, 4, false);
+  const causeway2LaneNormal = createPeriodicNormalMapFromCanvas(cw2bCanvas, 2.0, 1, 4);
+  const causeway2LaneRoughness = configureRepeat(new THREE.CanvasTexture(cw2rCanvas), 1, 4, false);
+
   return {
     albedo,
     bump,
@@ -821,6 +1012,10 @@ export function createProceduralSurfaceTextures(): RoadwayTextures {
     causewayBump,
     causewayNormal,
     causewayRoughness,
+    causeway2LaneAlbedo,
+    causeway2LaneBump,
+    causeway2LaneNormal,
+    causeway2LaneRoughness,
     hazardCurb,
     hazardCurbNormal,
     hazardCurbRoughness,
@@ -1466,7 +1661,7 @@ export function createGoldenHourSkyDome(): {
     vertexShader: /* glsl */ `
       varying vec3 vWorldDir;
       void main() {
-        vWorldDir = normalize(position);
+        vWorldDir = position / max(0.0001, length(position));
         gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
       }
     `,
@@ -1482,6 +1677,10 @@ export function createGoldenHourSkyDome(): {
       uniform vec3 uFlareCol;
       uniform float uLightningAmp;
       varying vec3 vWorldDir;
+
+      vec3 safeNormalize(vec3 v) {
+        return v / max(0.0001, length(v));
+      }
 
       float hash11(float p) {
         p = fract(p * 0.1031);
@@ -1502,7 +1701,7 @@ export function createGoldenHourSkyDome(): {
       }
 
       void main() {
-        vec3 dir = normalize(vWorldDir);
+        vec3 dir = safeNormalize(vWorldDir);
         float y = dir.y;
 
         // 4-stop biome sky gradient
@@ -1515,19 +1714,19 @@ export function createGoldenHourSkyDome(): {
         col = mix(col, uZenith, h3);
 
         // Distant horizon aurora / naval blockade flare on far right
-        vec3 siegeDir = normalize(vec3(0.52, 0.06, -0.85));
+        vec3 siegeDir = safeNormalize(vec3(0.52, 0.06, -0.85));
         float siegeCos = max(0.0001, dot(dir, siegeDir));
         col += uFlareCol * pow(siegeCos, 8.5) * 0.36;
 
         // Luminous celestial moon/sun halo, crisp disc & subtle crepuscular god-rays
-        vec3 moonDir = normalize(vec3(-0.24, 0.088, -0.966));
+        vec3 moonDir = safeNormalize(vec3(-0.24, 0.088, -0.966));
         float moonCos = max(0.0001, dot(dir, moonDir));
         col += uCelestialCol * pow(moonCos, 12.0) * 0.48;
         col += (uCelestialCol * 0.62 + vec3(0.76)) * smoothstep(0.9982, 0.9995, moonCos);
 
         // Safe tangent-basis crepuscular sky rays radiating from celestial body (zero atan division!)
         if (y > -0.01 && moonCos > 0.55) {
-          vec3 moonRight = normalize(cross(vec3(0.0, 1.0, 0.0), moonDir));
+          vec3 moonRight = safeNormalize(cross(vec3(0.0, 1.0, 0.0), moonDir));
           vec3 moonUp = cross(moonDir, moonRight);
           vec2 rayOff = vec2(dot(dir, moonRight), dot(dir, moonUp));
           float rayLen = max(0.0001, length(rayOff));

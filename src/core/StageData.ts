@@ -11,6 +11,7 @@ import type {
   SplitBarrelNodeDefinition,
   SplitCausewayDefinition,
   SplitHordeEchelonDefinition,
+  SplitLaneCount,
   SplitNodeReward,
   StageDefinition,
   SupplyDrumDefinition,
@@ -171,6 +172,7 @@ interface MarathonSectorSeed {
   readonly stageNumber: number;
   readonly title: string;
   readonly boardLayout: BoardLayout;
+  readonly splitLaneCount?: SplitLaneCount;
   readonly baseSpan: number;
   readonly hpScale: number;
   readonly gateK: number;
@@ -205,7 +207,8 @@ function buildSplitCausewayDefinition(
   bruteMaxHp: number,
   bruteSpeed: number,
   bruteDamage: number,
-  bruteCoins: number
+  bruteCoins: number,
+  laneCount: SplitLaneCount = 3
 ): SplitCausewayDefinition {
   const d = DIFFICULTY_MULTIPLIER_V6;
   // Balanced Split Causeway pacing: 34m initial runway gives players ~5.5–6.5s to breach Left Queue Node 0 even on Nightmare.
@@ -279,10 +282,13 @@ function buildSplitCausewayDefinition(
     { hp: 56000, reward: { kind: 'GATE', operator: 'MUL', value: 3 } },
     { hp: 75000, reward: { kind: 'COINS', coins: Math.round(1650 * hpScale) } },
   ];
-  const rightQueue: SplitBarrelNodeDefinition[] = rightJackpotPattern.map((entry) => ({
-    barrelHp: Math.max(420, Math.round(entry.hp * Math.pow(hpScale, 0.82))),
-    reward: entry.reward,
-  }));
+  const rightQueue: SplitBarrelNodeDefinition[] =
+    laneCount === 2
+      ? []
+      : rightJackpotPattern.map((entry) => ({
+          barrelHp: Math.max(420, Math.round(entry.hp * Math.pow(hpScale, 0.82))),
+          reward: entry.reward,
+        }));
 
   // 28 Escalating Right-Lane Echelons (~650-850 troopers): crisp opener at 34m -> steady siege climax
   const rightEchelons: SplitHordeEchelonDefinition[] = [];
@@ -385,6 +391,7 @@ function buildSplitCausewayDefinition(
   ];
 
   return {
+    laneCount,
     siegeColumnSpan: effectiveSiegeSpan,
     marchSpeed: Number(marchSpeed.toFixed(2)),
     dividerStartZ: 7.4,
@@ -758,6 +765,8 @@ function buildMarathonSector(seed: MarathonSectorSeed): StageDefinition {
     },
   ];
 
+  const splitLaneCount: SplitLaneCount =
+    seed.splitLaneCount ?? (Math.ceil(seed.stageNumber / 2) % 2 === 1 ? 2 : 3);
   const splitCauseway =
     seed.boardLayout === 'SPLIT_CAUSEWAY'
       ? buildSplitCausewayDefinition(
@@ -770,7 +779,8 @@ function buildMarathonSector(seed: MarathonSectorSeed): StageDefinition {
           seed.bruteMaxHp,
           seed.bruteSpeed,
           seed.bruteDamage,
-          seed.bruteCoins
+          seed.bruteCoins,
+          splitLaneCount
         )
       : undefined;
 
@@ -816,7 +826,7 @@ export function applyDifficultyToStage(
 
   const scaleGate = (g: GateDefinition | null | undefined): GateDefinition | null | undefined => {
     if (!g) return g;
-    if (g.isLocked) return g;
+    if (g.isLocked) return { ...g };
     return {
       ...g,
       damagePerIncrement: Math.max(5, Math.round(g.damagePerIncrement * prof.gateCostMult)),
@@ -1371,23 +1381,30 @@ export function applyDifficultyToStage(
       4.95,
       Number((sc.marchSpeed * 0.72 + (stage.stageNumber - 1) * 0.08).toFixed(2))
     );
+    const effectiveLaneCount: SplitLaneCount = sc.laneCount ?? 3;
     scaledSplitCauseway = {
       ...sc,
+      laneCount: effectiveLaneCount,
       siegeColumnSpan: nextSiegeSpan,
       marchSpeed: isNormal
         ? normalSplitSpeed
         : Number((sc.marchSpeed * prof.enemySpeedMult).toFixed(2)),
       leftQueue: sc.leftQueue.map((node, i) => ({
         ...node,
+        reward: { ...node.reward },
         barrelHp:
           isNormal && i < 3
             ? Math.round(normalOpenerBarrelHps[i] * stageMul)
             : Math.max(32, Math.round(node.barrelHp * prof.drumHpMult)),
       })),
-      rightQueue: sc.rightQueue?.map((node) => ({
-        ...node,
-        barrelHp: Math.max(320, Math.round(node.barrelHp * prof.drumHpMult)),
-      })),
+      rightQueue:
+        effectiveLaneCount === 2
+          ? []
+          : (sc.rightQueue ?? []).map((node) => ({
+              ...node,
+              reward: { ...node.reward },
+              barrelHp: Math.max(320, Math.round(node.barrelHp * prof.drumHpMult)),
+            })),
       rightEchelons: scaledEchelons,
       goliathSpawns:
         (isNormal || prof.midBruteCount === 1) && sc.goliathSpawns.length > 0
@@ -1476,6 +1493,7 @@ export function applyDifficultyToStage(
         goldenRunners: golden,
       };
     }),
+    wildcardOrbs: stage.wildcardOrbs?.map((orb) => ({ ...orb })),
     midBrute: scaledPrimaryBrute,
     midBrutes: scaledMidBrutes,
     splitCauseway: scaledSplitCauseway,
@@ -1822,10 +1840,8 @@ export const CAMPAIGN_STAGES: ReadonlyArray<StageDefinition> = [
 ];
 
 export function getCampaignStage(stageNumber: number): StageDefinition {
-  const idx = Math.max(
-    0,
-    Math.min(CAMPAIGN_STAGES.length - 1, Math.floor(stageNumber) - 1)
-  );
+  const safeStage = Number.isFinite(stageNumber) ? Math.floor(stageNumber) : 1;
+  const idx = Math.max(0, Math.min(CAMPAIGN_STAGES.length - 1, safeStage - 1));
   return CAMPAIGN_STAGES[idx];
 }
 
@@ -1859,15 +1875,17 @@ const SPLIT_CAUSEWAY_TITLES: ReadonlyArray<string> = [
  * Dedicated Split Causeway Mode generator (`SPLIT_CAUSEWAY` mode on Hub, Stages 1..infinity).
  */
 export function generateSplitCausewayStage(stageNumber: number): StageDefinition {
-  const sNum = Math.max(1, Math.floor(stageNumber));
+  const sNum = Number.isFinite(stageNumber) ? Math.max(1, Math.floor(stageNumber)) : 1;
   const scale = Math.pow(1.20, sNum - 1);
   const archetype = ENDLESS_CHASSIS_ROTATION[(sNum - 1) % ENDLESS_CHASSIS_ROTATION.length];
   const titleName = SPLIT_CAUSEWAY_TITLES[(sNum - 1) % SPLIT_CAUSEWAY_TITLES.length];
+  const splitLaneCount: SplitLaneCount = sNum % 2 === 1 ? 2 : 3;
 
   return buildMarathonSector({
     stageNumber: sNum,
     title: titleName,
     boardLayout: 'SPLIT_CAUSEWAY',
+    splitLaneCount,
     baseSpan: Math.min(345, 286 + sNum * 6),
     hpScale: 1.0 * scale,
     gateK: scale,
@@ -1903,15 +1921,17 @@ export function generateSplitCausewayStage(stageNumber: number): StageDefinition
  * alternating Standard Midnight Viaduct (odd waves) & Split Causeway (even waves)!
  */
 export function generateEndlessWaveStage(waveNumber: number): StageDefinition {
-  const w = Math.max(1, Math.floor(waveNumber));
+  const w = Number.isFinite(waveNumber) ? Math.max(1, Math.floor(waveNumber)) : 1;
   const scale = Math.pow(1.20, w - 1);
   const archetype = ENDLESS_CHASSIS_ROTATION[(w - 1) % ENDLESS_CHASSIS_ROTATION.length];
   const boardLayout: BoardLayout = w % 2 === 0 ? 'SPLIT_CAUSEWAY' : 'STANDARD_BRIDGE';
+  const splitLaneCount: SplitLaneCount = Math.ceil(w / 2) % 2 === 1 ? 2 : 3;
 
   return buildMarathonSector({
     stageNumber: w,
     title: boardLayout === 'SPLIT_CAUSEWAY' ? `Endless Causeway ${w}` : `Endless Viaduct ${w}`,
     boardLayout,
+    splitLaneCount,
     baseSpan: 296,
     hpScale: scale,
     gateK: scale,

@@ -1,6 +1,7 @@
 import * as THREE from 'three';
-import type { BoardLayout, SkinThemeId } from '../core/types';
+import type { BoardLayout, GraphicsQuality, SkinThemeId, SplitLaneCount } from '../core/types';
 import {
+  SPLIT_2LANE_DIVIDER_X,
   SPLIT_LEFT_DIVIDER_X,
   SPLIT_RIGHT_DIVIDER_X,
 } from '../math/formationMath';
@@ -40,7 +41,12 @@ const WATER_FRAGMENT_SHADER = /* glsl */ `
   uniform vec3 uLampCol;
   uniform vec3 uBeaconCol;
   uniform float uTerminusZ;
+  uniform float uQualityMed;
   varying vec3 vWorldPos;
+
+  vec3 safeNormalize(vec3 v) {
+    return v / max(0.0001, length(v));
+  }
 
   void main() {
     vec2 p = vWorldPos.xz;
@@ -75,16 +81,11 @@ const WATER_FRAGMENT_SHADER = /* glsl */ `
       sin(ph3) * 0.12 * swellDetailFade +
       sin(ph4) * 0.07 * nearFade;
 
-    // 4 incommensurate, non-orthogonal shimmer ripple vectors (19°, 54°, 82°, 126°)
+    // Primary shimmer ripple vectors (r3/r4 harmonics skipped cleanly in MED quality)
     vec2 r1 = vec2(0.340, 0.117);
     vec2 r2 = vec2(0.288, 0.396);
-    vec2 r3 = vec2(0.093, 0.663);
-    vec2 r4 = vec2(-0.523, 0.720);
-
     float rp1 = dot(pf, r1) + uTime * 1.95;
     float rp2 = dot(pf, r2) - uTime * 1.47 + 1.3;
-    float rp3 = dot(pf, r3) + uTime * 2.31 + 2.7;
-    float rp4 = dot(pf, r4) - uTime * 1.73 + 4.1;
 
     // Multi-directional analytic wave derivatives (slightly calmer for cleaner evening reflections)
     vec2 grad =
@@ -92,12 +93,22 @@ const WATER_FRAGMENT_SHADER = /* glsl */ `
       k3 * (cos(ph3) * 0.36 * swellDetailFade) +
       k4 * (cos(ph4) * 0.20 * nearFade) +
       r1 * (cos(rp1) * 0.20 * nearFade) +
-      r2 * (cos(rp2) * 0.14 * nearFade) +
-      r3 * (cos(rp3) * 0.08 * foamFade) +
-      r4 * (cos(rp4) * 0.05 * foamFade);
+      r2 * (cos(rp2) * 0.14 * nearFade);
 
-    vec3 N = normalize(vec3(-grad.x, 1.0, -grad.y));
-    vec3 V = normalize(uCamPos - vWorldPos);
+    float chop = sin(rp1) * 0.34 + sin(rp2) * 0.28;
+    if (uQualityMed < 0.5) {
+      vec2 r3 = vec2(0.093, 0.663);
+      vec2 r4 = vec2(-0.523, 0.720);
+      float rp3 = dot(pf, r3) + uTime * 2.31 + 2.7;
+      float rp4 = dot(pf, r4) - uTime * 1.73 + 4.1;
+      grad +=
+        r3 * (cos(rp3) * 0.08 * foamFade) +
+        r4 * (cos(rp4) * 0.05 * foamFade);
+      chop += sin(rp3) * 0.22 + sin(rp4) * 0.16;
+    }
+
+    vec3 N = safeNormalize(vec3(-grad.x, 1.0, -grad.y));
+    vec3 V = safeNormalize(uCamPos - vWorldPos);
     vec3 R = reflect(-V, N);
     float ry = max(0.0, R.y);
 
@@ -105,65 +116,67 @@ const WATER_FRAGMENT_SHADER = /* glsl */ `
     float NoV = clamp(dot(N, V), 0.02, 0.9999);
     float fresnel = pow(max(0.0001, 1.0 - NoV), 3.6);
 
-    // Analytic sky dome mirror: horizon -> band -> zenith + aurora ribbon + horizon blockade flare
+    // Analytic sky dome mirror: horizon -> band -> zenith (+ aurora ribbon & blockade flare in HD)
     vec3 skyMirror = mix(uHorizonCol, uBandCol, smoothstep(0.0, 0.19, ry));
     skyMirror = mix(skyMirror, uZenithCol, smoothstep(0.16, 0.68, ry));
     skyMirror = mix(skyMirror, uSkyCol, 0.24);
 
-    // Reflected right-horizon flare & soft aurora ribbon dancing on the bay
-    vec3 siegeDir = normalize(vec3(0.52, 0.06, -0.85));
-    float siegeCos = max(0.0001, dot(R, siegeDir));
-    skyMirror += uFlareCol * pow(siegeCos, 7.5) * 0.34;
+    if (uQualityMed < 0.5) {
+      // Reflected right-horizon flare & soft aurora ribbon dancing on the bay
+      vec3 siegeDir = safeNormalize(vec3(0.52, 0.06, -0.85));
+      float siegeCos = max(0.0001, dot(R, siegeDir));
+      skyMirror += uFlareCol * pow(max(0.0001, siegeCos), 7.5) * 0.34;
 
-    float auroraWave = sin(R.x * 5.2 + R.z * 2.4 + uTime * 0.25) * 0.055;
-    float auroraDist = abs(ry - (0.20 + auroraWave));
-    float auroraRefl = exp(-auroraDist * auroraDist * 85.0) * smoothstep(0.03, 0.14, ry) * smoothstep(-0.2, 0.7, -R.z);
-    skyMirror += mix(uFlareCol, uSpecCol, 0.45) * auroraRefl * 0.26;
+      float auroraWave = sin(R.x * 5.2 + R.z * 2.4 + uTime * 0.25) * 0.055;
+      float auroraDist = abs(ry - (0.20 + auroraWave));
+      float auroraRefl = exp(-auroraDist * auroraDist * 85.0) * smoothstep(0.03, 0.14, ry) * smoothstep(-0.2, 0.7, -R.z);
+      skyMirror += mix(uFlareCol, uSpecCol, 0.45) * auroraRefl * 0.26;
+    }
 
     float crestMix = smoothstep(-0.38, 0.42, waveElev);
     vec3 col = mix(uDeepCol, uSeaCol, crestMix);
 
-    // Thin-crest backlit subsurface scattering glow aligned to celestial direction
-    vec3 celestialDir = normalize(vec3(-0.26, 0.18, -0.94));
-    float sssForward = pow(max(0.0001, dot(V, -celestialDir) * 0.5 + 0.5), 2.4);
-    float crestSss = smoothstep(0.08, 0.50, waveElev) * sssForward * swellDetailFade;
-    col += uSssCol * crestSss * 0.24;
+    // Celestial direction drives specular glitter in both HD/MED and wave-crest SSS in HD
+    vec3 celestialDir = safeNormalize(vec3(-0.26, 0.18, -0.94));
+    if (uQualityMed < 0.5) {
+      // Thin-crest backlit subsurface scattering glow aligned to celestial direction
+      float sssForward = pow(max(0.0001, dot(V, -celestialDir) * 0.5 + 0.5), 2.4);
+      float crestSss = smoothstep(0.08, 0.50, waveElev) * sssForward * swellDetailFade;
+      col += uSssCol * crestSss * 0.24;
+    }
 
     // Blend mirrored evening sky over ocean body via Fresnel
     col = mix(col, skyMirror, clamp(fresnel * 0.84 + 0.10, 0.0, 0.92));
 
     // Celestial specular glitter path aligned with sky moon/sun across the bay
-    vec3 H = normalize(celestialDir + V);
+    vec3 H = safeNormalize(celestialDir + V);
     float NoH = max(0.0001, dot(N, H));
-    float specTight = pow(NoH, 104.0);
-    float specBroad = pow(NoH, 16.0);
+    float specTight = pow(max(0.0001, NoH), 104.0);
+    float specBroad = pow(max(0.0001, NoH), 16.0);
     col += uSpecCol * specTight * 1.55;
     col += mix(uHorizonCol, uSpecCol, 0.50) * specBroad * 0.40;
 
     // Periodic analytic reflections of viaduct streetlamps (worldZ == 20 mod 40) & tower beacons (worldZ == 40 mod 80)
     // Cleanly masked off behind uTerminusZ so open ocean behind Boss never reflects phantom bridge lights!
     float hasBridge = smoothstep(uTerminusZ - 2.5, uTerminusZ + 3.5, p.y);
-    float reflFade = (1.0 - smoothstep(32.0, 175.0, dist)) * hasBridge;
-    if (reflFade > 0.005) {
-      vec2 pr = p + N.xz * 7.8;
-      float flankLampX = abs(abs(pr.x) - 8.4);
-      float lampDz = abs(mod(pr.y, 40.0) - 20.0);
-      float lampColRefl = exp(-flankLampX * flankLampX * 0.10) * exp(-lampDz * lampDz * 0.028);
-      float rippleSpark = 0.62 + 0.38 * smoothstep(-0.15, 0.45, sin(rp1) + cos(rp2) * 0.7);
-      col += uLampCol * lampColRefl * rippleSpark * reflFade * 0.46;
+    if (uQualityMed < 0.5) {
+      float reflFade = (1.0 - smoothstep(32.0, 175.0, dist)) * hasBridge;
+      if (reflFade > 0.005) {
+        vec2 pr = p + N.xz * 7.8;
+        float flankLampX = abs(abs(pr.x) - 8.4);
+        float lampDz = abs(mod(pr.y, 40.0) - 20.0);
+        float lampColRefl = exp(-flankLampX * flankLampX * 0.10) * exp(-lampDz * lampDz * 0.028);
+        float rippleSpark = 0.62 + 0.38 * smoothstep(-0.15, 0.45, sin(rp1) + cos(rp2) * 0.7);
+        col += uLampCol * lampColRefl * rippleSpark * reflFade * 0.46;
 
-      float flankTowerX = abs(abs(pr.x) - 10.2);
-      float towerDz = abs(mod(pr.y, 80.0) - 40.0);
-      float beaconColRefl = exp(-flankTowerX * flankTowerX * 0.055) * exp(-towerDz * towerDz * 0.012);
-      col += uBeaconCol * beaconColRefl * rippleSpark * reflFade * 0.34;
+        float flankTowerX = abs(abs(pr.x) - 10.2);
+        float towerDz = abs(mod(pr.y, 80.0) - 40.0);
+        float beaconColRefl = exp(-flankTowerX * flankTowerX * 0.055) * exp(-towerDz * towerDz * 0.012);
+        col += uBeaconCol * beaconColRefl * rippleSpark * reflFade * 0.34;
+      }
     }
 
     // Organic summed whitecap foam ribbons riding warped swell crests (zero sin*cos grid product)
-    float chop =
-      sin(rp1) * 0.34 +
-      sin(rp2) * 0.28 +
-      sin(rp3) * 0.22 +
-      sin(rp4) * 0.16;
     float whitecap = smoothstep(0.38, 0.64, waveElev + chop * 0.18) * foamFade;
     vec3 foamCol = mix(vec3(0.88, 0.92, 0.96), uSpecCol, 0.38);
     col = mix(col, foamCol, whitecap * 0.22);
@@ -200,7 +213,8 @@ const VOLUMETRIC_CONE_VERTEX_SHADER = /* glsl */ `
     vec4 mvPos = viewMatrix * instMat * vec4(position, 1.0);
     vViewPos = mvPos.xyz;
     vec3 wn = mat3(instMat) * normal;
-    vViewNormal = normalize(mat3(viewMatrix) * wn);
+    vec3 vn = mat3(viewMatrix) * wn;
+    vViewNormal = vn / max(0.0001, length(vn));
     gl_Position = projectionMatrix * mvPos;
   }
 `;
@@ -213,8 +227,9 @@ const VOLUMETRIC_CONE_FRAGMENT_SHADER = /* glsl */ `
   varying float vHeightFrac;
 
   void main() {
-    vec3 V = normalize(-vViewPos);
-    vec3 N = normalize(vViewNormal);
+    vec3 rawV = -vViewPos;
+    vec3 V = rawV / max(0.0001, length(rawV));
+    vec3 N = vViewNormal / max(0.0001, length(vViewNormal));
     float edgeSoft = pow(max(0.0001, abs(dot(N, V))), 2.2);
     // Smooth top entry + soft fade before reaching troop/gate height (~y=1.6m)
     float verticalFade = smoothstep(0.0, 0.18, vHeightFrac) * pow(max(0.0001, 1.0 - vHeightFrac), 1.45);
@@ -339,6 +354,7 @@ export class BridgeEnvironment {
     uLampCol: { value: THREE.Color };
     uBeaconCol: { value: THREE.Color };
     uTerminusZ: { value: number };
+    uQualityMed: { value: number };
   };
   private readonly volumetricConeMesh: THREE.InstancedMesh;
   private readonly volumetricConeUniforms: {
@@ -353,6 +369,8 @@ export class BridgeEnvironment {
   private readonly bossPlatform: THREE.Group;
   private readonly endBulkheadGroup = new THREE.Group();
   private readonly splitDividerGroup: THREE.Group;
+  private readonly leftDividerWall: THREE.Group;
+  private readonly rightDividerWall: THREE.Group;
   private dividerRetracted = false;
   private dividerCurrentY = 0;
   private finiteTerminusZ: number | null = null;
@@ -366,6 +384,7 @@ export class BridgeEnvironment {
     uColorC: { value: THREE.Color };
   };
   private readonly moteCount = 220;
+  private graphicsQuality: GraphicsQuality = 'hd';
   private activeSkinTheme: SkinThemeId | null = null;
   private activeBiomeIndex = -1;
 
@@ -389,6 +408,7 @@ export class BridgeEnvironment {
       uLampCol: { value: new THREE.Color() },
       uBeaconCol: { value: new THREE.Color() },
       uTerminusZ: { value: -1e6 },
+      uQualityMed: { value: 0.0 },
     };
     const waterGeo = new THREE.PlaneGeometry(520, 620, 24, 32);
     waterGeo.rotateX(-Math.PI / 2);
@@ -398,6 +418,7 @@ export class BridgeEnvironment {
       uniforms: this.waterUniforms,
     });
     this.waterMesh = new THREE.Mesh(waterGeo, waterMat);
+    this.waterMesh.name = 'waterMesh';
     this.waterMesh.position.set(0, -4.6, -210);
     this.root.add(this.waterMesh);
 
@@ -537,6 +558,7 @@ export class BridgeEnvironment {
       side: THREE.FrontSide,
     });
     this.volumetricConeMesh = new THREE.InstancedMesh(coneGeo, coneMat, MAX_VOLUMETRIC_CONES);
+    this.volumetricConeMesh.name = 'volumetricConeMesh';
     this.volumetricConeMesh.frustumCulled = false;
     this.volumetricConeMesh.count = 0;
     this.root.add(this.volumetricConeMesh);
@@ -557,13 +579,19 @@ export class BridgeEnvironment {
     }
     this.root.add(this.beaconHaloMesh);
 
-    // 3.5 Sculpted Split-Causeway Armored Naval Bulkhead Wall
-    this.splitDividerGroup = this.createSplitDividerWall(
+    // 3.5 Sculpted Split-Causeway Armored Naval Bulkhead Wall (2-lane & 3-lane dynamic switchable)
+    const splitWalls = this.createSplitDividerWall(
       this.concreteBarrierMat,
       this.curbMat,
       this.gunmetalMat,
       this.beaconGlowMat
     );
+    this.splitDividerGroup = splitWalls.group;
+    this.splitDividerGroup.name = 'splitDividerGroup';
+    this.leftDividerWall = splitWalls.leftWall;
+    this.leftDividerWall.name = 'splitLeftDividerWall';
+    this.rightDividerWall = splitWalls.rightWall;
+    this.rightDividerWall.name = 'splitRightDividerWall';
     this.splitDividerGroup.visible = false;
     this.root.add(this.splitDividerGroup);
 
@@ -656,7 +684,8 @@ export class BridgeEnvironment {
           float alpha = 0.0;
           if (uWeatherMode < 0.5) {
             // Crisp slanted raindrop line SDF inside point sprite
-            vec2 dir = normalize(vec2(0.22, 1.0));
+            vec2 rawDir = vec2(0.22, 1.0);
+            vec2 dir = rawDir / max(0.0001, length(rawDir));
             float proj = clamp(dot(c, dir), -0.44, 0.44);
             vec2 closest = dir * proj;
             float distLine = length(c - closest);
@@ -691,11 +720,14 @@ export class BridgeEnvironment {
         }
       `,
     });
+    moteGeo.setDrawRange(0, this.moteCount);
     this.atmospherePoints = new THREE.Points(moteGeo, moteMat);
+    this.atmospherePoints.name = 'atmospherePoints';
     this.atmospherePoints.frustumCulled = false;
     this.root.add(this.atmospherePoints);
 
-    // Initialize default Tactical Ops Biome 0 theme so bridge, ocean & motes start 100% cohesive
+    // Initialize default Tactical Ops Biome 0 theme & HD quality so bridge, ocean & motes start 100% cohesive
+    this.setGraphicsQuality('hd');
     this.setVisualTheme('TACTICAL', 1);
   }
 
@@ -1007,7 +1039,7 @@ export class BridgeEnvironment {
     curbMat: THREE.Material,
     gunmetalMat: THREE.Material,
     beaconGlowMat: THREE.Material
-  ): THREE.Group {
+  ): { group: THREE.Group; leftWall: THREE.Group; rightWall: THREE.Group } {
     const group = new THREE.Group();
     const len = 96;
 
@@ -1048,22 +1080,13 @@ export class BridgeEnvironment {
     const noseHazardGeo = new THREE.BoxGeometry(0.32, 0.46, 0.10);
     const prowBeaconGeo = new THREE.OctahedronGeometry(0.14, 0);
 
-    const wallSpecs = [
-      {
-        x: SPLIT_LEFT_DIVIDER_X,
-        outerConduitMat: this.leftConduitMat,
-        innerConduitMat: this.rightConduitMat,
-      },
-      {
-        x: SPLIT_RIGHT_DIVIDER_X,
-        outerConduitMat: goldVaultConduitMat,
-        innerConduitMat: this.rightConduitMat,
-      },
-    ] as const;
-
-    for (const spec of wallSpecs) {
+    const buildWall = (
+      x: number,
+      outerConduitMat: THREE.Material,
+      innerConduitMat: THREE.Material
+    ): THREE.Group => {
       const wallGroup = new THREE.Group();
-      wallGroup.position.set(spec.x, 0, 0);
+      wallGroup.position.set(x, 0, 0);
 
       const shadow = new THREE.Mesh(shadowGeo, shadowMat);
       shadow.rotation.x = -Math.PI / 2;
@@ -1090,10 +1113,10 @@ export class BridgeEnvironment {
       wallOutline.position.set(0, 0.80, -len / 2);
       wallGroup.add(wallOutline);
 
-      const isLeftWall = spec.x < 0;
-      const outerConduit = new THREE.Mesh(conduitGeo, spec.outerConduitMat);
+      const isLeftWall = x < 0;
+      const outerConduit = new THREE.Mesh(conduitGeo, outerConduitMat);
       outerConduit.position.set(isLeftWall ? -0.115 : 0.115, 1.18, -len / 2);
-      const innerConduit = new THREE.Mesh(conduitGeo, spec.innerConduitMat);
+      const innerConduit = new THREE.Mesh(conduitGeo, innerConduitMat);
       innerConduit.position.set(isLeftWall ? 0.115 : -0.115, 1.18, -len / 2);
       wallGroup.add(outerConduit, innerConduit);
 
@@ -1127,9 +1150,37 @@ export class BridgeEnvironment {
       wallGroup.add(prowBeacon);
 
       group.add(wallGroup);
-    }
+      return wallGroup;
+    };
 
-    return group;
+    const leftWall = buildWall(
+      SPLIT_LEFT_DIVIDER_X,
+      this.leftConduitMat,
+      this.rightConduitMat
+    );
+    const rightWall = buildWall(
+      SPLIT_RIGHT_DIVIDER_X,
+      goldVaultConduitMat,
+      this.rightConduitMat
+    );
+
+    return { group, leftWall, rightWall };
+  }
+
+  public setGraphicsQuality(quality: GraphicsQuality): void {
+    const normalized: GraphicsQuality = quality === 'med' ? 'med' : 'hd';
+    this.graphicsQuality = normalized;
+    const isMed = normalized === 'med';
+    this.volumetricConeMesh.visible = !isMed;
+    this.atmospherePoints.geometry.setDrawRange(
+      0,
+      isMed ? Math.floor(this.moteCount * 0.5) : this.moteCount
+    );
+    this.waterUniforms.uQualityMed.value = isMed ? 1.0 : 0.0;
+  }
+
+  public getGraphicsQuality(): GraphicsQuality {
+    return this.graphicsQuality;
   }
 
   public setVisualTheme(skinTheme: SkinThemeId, stageNumber: number): void {
@@ -1188,19 +1239,53 @@ export class BridgeEnvironment {
 
   public configureBoardLayout(
     layout: BoardLayout,
-    dividerTipWorldZ = -7.4
+    dividerTipWorldZ = -7.4,
+    laneCount: SplitLaneCount = 3
   ): void {
     const isSplit = layout === 'SPLIT_CAUSEWAY';
-    const nextAlbedo = isSplit ? this.textures.causewayAlbedo : this.textures.albedo;
-    const nextNormal = isSplit ? this.textures.causewayNormal : this.textures.normal;
-    const nextRoughness = isSplit ? this.textures.causewayRoughness : this.textures.roughness;
-    if (this.deckMat.map !== nextAlbedo) {
+    const isTwoLane = isSplit && laneCount === 2;
+
+    const nextAlbedo = !isSplit
+      ? this.textures.albedo
+      : isTwoLane
+        ? this.textures.causeway2LaneAlbedo
+        : this.textures.causewayAlbedo;
+    const nextNormal = !isSplit
+      ? this.textures.normal
+      : isTwoLane
+        ? this.textures.causeway2LaneNormal
+        : this.textures.causewayNormal;
+    const nextRoughness = !isSplit
+      ? this.textures.roughness
+      : isTwoLane
+        ? this.textures.causeway2LaneRoughness
+        : this.textures.causewayRoughness;
+
+    if (
+      this.deckMat.map !== nextAlbedo ||
+      this.deckMat.normalMap !== nextNormal ||
+      this.deckMat.roughnessMap !== nextRoughness
+    ) {
       this.deckMat.map = nextAlbedo;
       this.deckMat.normalMap = nextNormal;
       this.deckMat.roughnessMap = nextRoughness;
       this.deckMat.needsUpdate = true;
     }
+
     this.splitDividerGroup.visible = isSplit;
+    if (isSplit) {
+      this.leftDividerWall.visible = true;
+      this.leftDividerWall.position.x = isTwoLane
+        ? SPLIT_2LANE_DIVIDER_X
+        : SPLIT_LEFT_DIVIDER_X;
+      // Slim divider on X in 2-lane wide arena complementing the 0.09m straddle shooting gap
+      this.leftDividerWall.scale.set(isTwoLane ? 0.62 : 1, 1, 1);
+
+      this.rightDividerWall.visible = !isTwoLane;
+      this.rightDividerWall.position.x = SPLIT_RIGHT_DIVIDER_X;
+      this.rightDividerWall.scale.set(1, 1, 1);
+    }
+
     this.dividerRetracted = false;
     this.dividerCurrentY = 0;
     this.splitDividerGroup.position.set(0, 0, dividerTipWorldZ);
@@ -1309,7 +1394,10 @@ export class BridgeEnvironment {
     squadZ: number,
     camPos?: THREE.Vector3
   ): void {
-    this.waterUniforms.uTime.value = elapsedSeconds;
+    const safeDt = Number.isFinite(dt) && dt > 0 ? dt : 0;
+    if (Number.isFinite(elapsedSeconds)) {
+      this.waterUniforms.uTime.value = elapsedSeconds;
+    }
     if (camPos) {
       this.waterUniforms.uCamPos.value.copy(camPos);
     }
@@ -1317,7 +1405,7 @@ export class BridgeEnvironment {
 
     if (this.splitDividerGroup.visible || this.dividerCurrentY > -4.1) {
       const targetY = this.dividerRetracted ? -4.2 : 0;
-      this.dividerCurrentY += (targetY - this.dividerCurrentY) * Math.min(1, dt * 6.5);
+      this.dividerCurrentY += (targetY - this.dividerCurrentY) * Math.min(1, safeDt * 6.5);
       this.splitDividerGroup.position.y = this.dividerCurrentY;
       if (this.dividerRetracted && this.dividerCurrentY < -4.05) {
         this.splitDividerGroup.visible = false;
@@ -1347,7 +1435,9 @@ export class BridgeEnvironment {
     }
 
     // Update GPU shader uniforms for biome weather particles (zero CPU loop or buffer upload)
-    this.moteUniforms.uTime.value = elapsedSeconds;
+    if (Number.isFinite(elapsedSeconds)) {
+      this.moteUniforms.uTime.value = elapsedSeconds;
+    }
     this.moteUniforms.uSquadZ.value = squadZ;
   }
 }

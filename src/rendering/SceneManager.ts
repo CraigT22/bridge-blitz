@@ -1,6 +1,12 @@
 import * as THREE from 'three';
 import { getBossVisualProfile } from '../core/StageData';
-import type { BossChassisId, BossDefinition, SkinThemeId, WeaponTierId } from '../core/types';
+import type {
+  BossChassisId,
+  BossDefinition,
+  GraphicsQuality,
+  SkinThemeId,
+  WeaponTierId,
+} from '../core/types';
 import { getWeaponDisplaySpec } from '../math/weaponMath';
 import { applyAnalyticSkyIbl, updateSharedSkyIbl } from './AnalyticSkyIbl';
 import {
@@ -30,6 +36,26 @@ export interface ScreenProjection {
   x: number;
   y: number;
   visible: boolean;
+}
+
+export const HD_MAX_DPR = 2.0;
+export const MED_MAX_DPR = 1.25;
+
+export function getDprCapForQuality(quality: GraphicsQuality): number {
+  return quality === 'med' ? MED_MAX_DPR : HD_MAX_DPR;
+}
+
+export function resolveEffectiveDpr(
+  devicePixelRatio: number | undefined,
+  quality: GraphicsQuality
+): number {
+  const raw =
+    typeof devicePixelRatio === 'number' &&
+    Number.isFinite(devicePixelRatio) &&
+    devicePixelRatio > 0
+      ? devicePixelRatio
+      : 1;
+  return Math.min(raw, getDprCapForQuality(quality));
 }
 
 interface ArmoryCycloramaUniforms {
@@ -80,7 +106,7 @@ const ARMORY_CYCLORAMA_FRAGMENT_SHADER = /* glsl */ `
   }
 
   void main() {
-    vec3 dir = normalize(vLocalPos);
+    vec3 dir = vLocalPos / max(0.0001, length(vLocalPos));
     float y = vLocalPos.y;
     float r = length(vLocalPos.xz);
 
@@ -92,7 +118,8 @@ const ARMORY_CYCLORAMA_FRAGMENT_SHADER = /* glsl */ `
     vec3 col = mix(uBaseCol, uMidCol, wallSweep * 0.82) + wallGrain * uMidCol;
 
     // Soft studio key halo centered behind the turntable so dark cel-outlines & silhouettes pop
-    vec3 backAxis = normalize(vec3(0.0, 0.08, -1.0));
+    vec3 backAxisRaw = vec3(0.0, 0.08, -1.0);
+    vec3 backAxis = backAxisRaw / max(0.0001, length(backAxisRaw));
     float backCos = max(0.0001, dot(dir, backAxis));
     float keyHalo = pow(backCos, 4.5);
     col += mix(uMidCol, uAccentCol, 0.34) * keyHalo * 0.46;
@@ -182,6 +209,7 @@ export class SceneManager {
   private readonly skyUniforms: SkyDomeUniforms;
 
   // Self-contained 3D Armory Showcase Stage (single-pass forward rendered!)
+  private graphicsQuality: GraphicsQuality = 'hd';
   private skinTheme: SkinThemeId = 'TACTICAL';
   private biomeStage = 1;
   private activeBiomeIndex = -1;
@@ -227,8 +255,10 @@ export class SceneManager {
     this.sceneFog = new THREE.FogExp2(0x4c285e, 0.0024);
     this.scene.fog = this.sceneFog;
 
-    const initW = Math.max(1, window.innerWidth);
-    const initH = Math.max(1, window.innerHeight);
+    const initW =
+      Number.isFinite(window.innerWidth) && window.innerWidth > 0 ? window.innerWidth : 412;
+    const initH =
+      Number.isFinite(window.innerHeight) && window.innerHeight > 0 ? window.innerHeight : 915;
 
     this.camera = new THREE.PerspectiveCamera(46, initW / initH, 0.3, 560);
     this.camera.position.copy(this.currentCamPos);
@@ -242,7 +272,7 @@ export class SceneManager {
       stencil: false,
       alpha: false,
     });
-    const dpr = Math.min(window.devicePixelRatio || 1, 1.75);
+    const dpr = resolveEffectiveDpr(window.devicePixelRatio, this.graphicsQuality);
     this.renderer.setPixelRatio(dpr);
     this.renderer.setSize(initW, initH);
     this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
@@ -547,10 +577,12 @@ export class SceneManager {
   }
 
   private applyViewportFraming(): void {
-    const w = Math.max(1, window.innerWidth);
-    const h = Math.max(1, window.innerHeight);
+    const w =
+      Number.isFinite(window.innerWidth) && window.innerWidth > 0 ? window.innerWidth : 412;
+    const h =
+      Number.isFinite(window.innerHeight) && window.innerHeight > 0 ? window.innerHeight : 915;
     const aspect = w / h;
-    const dpr = Math.min(window.devicePixelRatio || 1, 1.75);
+    const dpr = resolveEffectiveDpr(window.devicePixelRatio, this.graphicsQuality);
 
     this.camera.aspect = aspect;
 
@@ -579,6 +611,15 @@ export class SceneManager {
     rig.trimMat.color.setHex(profile.trimHex);
     rig.glowMat.color.setHex(profile.trimHex);
     this.armoryRingMat.color.setHex(profile.trimHex);
+  }
+
+  public getGraphicsQuality(): GraphicsQuality {
+    return this.graphicsQuality;
+  }
+
+  public setGraphicsQuality(quality: GraphicsQuality): void {
+    this.graphicsQuality = quality === 'med' ? 'med' : 'hd';
+    this.applyViewportFraming();
   }
 
   public setSkinTheme(theme: SkinThemeId): void {
@@ -854,16 +895,51 @@ export class SceneManager {
     worldZ: number,
     out: ScreenProjection
   ): void {
-    _projVec.set(worldX, worldY, worldZ);
-    _projVec.project(this.camera);
-
-    if (_projVec.z > 1.0 || _projVec.z < -1.0) {
+    if (
+      !Number.isFinite(worldX) ||
+      !Number.isFinite(worldY) ||
+      !Number.isFinite(worldZ)
+    ) {
       out.visible = false;
       return;
     }
 
-    out.x = (_projVec.x * 0.5 + 0.5) * window.innerWidth;
-    out.y = (-_projVec.y * 0.5 + 0.5) * window.innerHeight;
+    _projVec.set(worldX, worldY, worldZ);
+    _projVec.project(this.camera);
+
+    if (
+      !Number.isFinite(_projVec.x) ||
+      !Number.isFinite(_projVec.y) ||
+      !Number.isFinite(_projVec.z) ||
+      _projVec.z > 1.0 ||
+      _projVec.z < -1.0
+    ) {
+      out.visible = false;
+      return;
+    }
+
+    const viewW =
+      typeof window !== 'undefined' &&
+      Number.isFinite(window.innerWidth) &&
+      window.innerWidth > 0
+        ? window.innerWidth
+        : 412;
+    const viewH =
+      typeof window !== 'undefined' &&
+      Number.isFinite(window.innerHeight) &&
+      window.innerHeight > 0
+        ? window.innerHeight
+        : 915;
+
+    const screenX = (_projVec.x * 0.5 + 0.5) * viewW;
+    const screenY = (-_projVec.y * 0.5 + 0.5) * viewH;
+    if (!Number.isFinite(screenX) || !Number.isFinite(screenY)) {
+      out.visible = false;
+      return;
+    }
+
+    out.x = screenX;
+    out.y = screenY;
     out.visible = true;
   }
 

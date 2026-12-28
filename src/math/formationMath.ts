@@ -6,9 +6,9 @@ export interface FormationSlot {
   readonly radius: number;
 }
 
-export const EARLY_RANK_SPACING_X = 1.16;
-export const ELITE_SLOT_SPACING_X = 0.92;
-export const ELITE_ROW_SPACING_Z = 0.86;
+export const EARLY_RANK_SPACING_X = 0.96;
+export const ELITE_SLOT_SPACING_X = 0.77;
+export const ELITE_ROW_SPACING_Z = 0.68;
 export const MAX_FRONT_RANK_WIDTH = 7;
 export const SOLDIER_BODY_RADIUS = 0.28;
 export const BRIDGE_PLAYABLE_HALF_WIDTH = 6.12;
@@ -39,35 +39,65 @@ export const SOLDIER_VISUAL_OVERHANG_LIMIT_X = 7.45;
 export const SPLIT_LEFT_DIVIDER_X = -2.04;
 export const SPLIT_RIGHT_DIVIDER_X = 2.04;
 export const SPLIT_DIVIDER_X = SPLIT_LEFT_DIVIDER_X;
+/**
+ * v9.3.0 Odd-Stage 2-Lane Wide Kiting Causeway divider splits [-6.12, +6.12] (12.24m) into:
+ * - Left Quick-Build Armory Lane:  [-6.12, -1.47] (4.65m = 38.0%, midpoint -3.795 ≈ -3.80)
+ * - Right Open Horde & Giant Arena: [-1.47, +6.12] (7.59m = 62.0%, midpoint +2.325 ≈ +2.32)
+ * Narrow bullet divider dead-zone (±0.09m = 0.18m total) lets straddling squads split fire cleanly.
+ */
+export const SPLIT_2LANE_DIVIDER_X = -1.47;
+export const SPLIT_2LANE_LEFT_CENTER_X = -3.80;
+export const SPLIT_2LANE_HORDE_CENTER_X = 2.32;
+export const SPLIT_DIVIDER_BULLET_HALF_WIDTH = 0.09;
+
+interface HoneycombCandidate extends FormationSlot {
+  readonly baseX: number;
+  readonly baseZ: number;
+}
 
 /**
- * Deterministic compact circular/oval concentric honeycomb crowd slots for 1..40 visual soldiers:
- * Staggered hex rows keep right-hand weapons from clipping through heads in the rank ahead.
+ * Deterministic compact concentric honeycomb crowd slots for 1..40 visual soldiers (~38% bridge width):
+ * Staggered hex rows keep right-hand weapons from clipping through heads in the rank ahead while
+ * preserving strictly non-overlapping body spacing (> 2 * SOLDIER_BODY_RADIUS) across all 40 slots.
  */
 export function buildHoneycombSlots(
   maxCount = MAX_VISUAL_SOLDIERS,
   spacingX = ELITE_SLOT_SPACING_X,
   spacingZ = ELITE_ROW_SPACING_Z
 ): ReadonlyArray<FormationSlot> {
-  const candidates: FormationSlot[] = [];
+  const safeMax =
+    typeof maxCount === 'number' && Number.isFinite(maxCount)
+      ? Math.max(1, Math.floor(maxCount))
+      : 1;
+  const safeSpacingX =
+    typeof spacingX === 'number' && Number.isFinite(spacingX) && spacingX > 0
+      ? spacingX
+      : ELITE_SLOT_SPACING_X;
+  const safeSpacingZ =
+    typeof spacingZ === 'number' && Number.isFinite(spacingZ) && spacingZ > 0
+      ? spacingZ
+      : ELITE_ROW_SPACING_Z;
+  const candidates: HoneycombCandidate[] = [];
 
-  for (let row = -5; row <= 5; row++) {
+  for (let row = -6; row <= 6; row++) {
     const stagger = Math.abs(row) % 2 === 1 ? 0.5 : 0;
     for (let col = -5; col <= 5; col++) {
-      const baseX = (col + stagger) * spacingX;
-      if (Math.abs(baseX) > 2.78) {
+      const baseX = (col + stagger) * safeSpacingX;
+      if (Math.abs(baseX) > 2.04) {
         continue;
       }
-      const baseZ = row * spacingZ;
-      // Compact concentric oval metric (~1.35 lanes wide at 40 soldiers)
-      const distMetric = Math.hypot(baseX * 0.86, baseZ * 1.15);
+      const baseZ = row * safeSpacingZ;
+      // Compact concentric phalanx (~38% of 12.24m bridge width at 40 visual soldiers)
+      const distMetric = Math.hypot(baseX * 0.94, baseZ);
       const hash = Math.abs((row * 37 + col * 17 + 97) % 29);
-      const jitterX = row === 0 && Math.abs(col) <= 1 ? 0 : ((hash % 7) - 3) * 0.022;
-      const jitterZ = row === 0 && Math.abs(col) <= 1 ? 0 : (((hash * 3) % 7) - 3) * 0.024;
+      const jitterX = row === 0 && Math.abs(col) <= 1 ? 0 : ((hash % 7) - 3) * 0.018;
+      const jitterZ = row === 0 && Math.abs(col) <= 1 ? 0 : (((hash * 3) % 7) - 3) * 0.020;
       candidates.push({
         x: baseX + jitterX,
         z: baseZ + jitterZ,
         radius: distMetric,
+        baseX,
+        baseZ,
       });
     }
   }
@@ -76,15 +106,18 @@ export function buildHoneycombSlots(
     if (Math.abs(a.radius - b.radius) > 0.04) {
       return a.radius - b.radius;
     }
-    // Prefer slightly forward slots first at equal radius
-    if (Math.abs(a.z - b.z) > 0.04) {
-      return a.z - b.z;
+    // Prefer forward rows first, then symmetric inner-to-outer pairs so rows stay balanced
+    if (Math.abs(a.baseZ - b.baseZ) > 0.01) {
+      return a.baseZ - b.baseZ;
     }
-    return Math.abs(a.x) - Math.abs(b.x);
+    if (Math.abs(Math.abs(a.baseX) - Math.abs(b.baseX)) > 0.01) {
+      return Math.abs(a.baseX) - Math.abs(b.baseX);
+    }
+    return a.baseX - b.baseX;
   });
 
-  // Shift z so the frontmost slots sit right near z = 0..+0.4 and crowd extends slightly behind squad.z
-  const selected = candidates.slice(0, Math.max(1, maxCount));
+  // Shift z uniformly across all slots (including idx === 0) so hex spacing stays collision-free
+  const selected = candidates.slice(0, safeMax);
   let minZ = 0;
   for (let i = 0; i < Math.min(8, selected.length); i++) {
     if (selected[i].z < minZ) {
@@ -92,11 +125,17 @@ export function buildHoneycombSlots(
     }
   }
   const shiftZ = -minZ * 0.65;
-  return selected.map((s, idx) => ({
-    x: idx === 0 ? 0 : s.x,
-    z: idx === 0 ? 0 : s.z + shiftZ,
-    radius: Math.hypot(s.x, s.z + shiftZ),
-  }));
+  return selected.map((s, idx) => {
+    const rawX = idx === 0 ? 0 : s.x;
+    const rawZ = s.z + shiftZ;
+    const sx = rawX === 0 ? 0 : rawX;
+    const sz = rawZ === 0 ? 0 : rawZ;
+    return {
+      x: sx,
+      z: sz,
+      radius: Math.hypot(sx, sz),
+    };
+  });
 }
 
 export const PRECOMPUTED_HONEYCOMB_SLOTS: ReadonlyArray<FormationSlot> =
@@ -105,17 +144,25 @@ export const PRECOMPUTED_HONEYCOMB_SLOTS: ReadonlyArray<FormationSlot> =
 /**
  * Computes world-space formation offset `(x, z)` for soldier `slotIndex` in a `1..40` crowd:
  * - 1 soldier: `[0, 0]`
- * - 2 soldiers: clean shoulder-to-shoulder pair (`EARLY_RANK_SPACING_X = 1.12m`)
- * - 3 soldiers: crisp 3-soldier heroic front rank (`-1.12, 0, +1.12`)
- * - 4..40 soldiers: compact re-centered concentric circular/oval blob (~1.35 lanes wide)!
+ * - 2 soldiers: clean shoulder-to-shoulder pair (`EARLY_RANK_SPACING_X = 0.96m`)
+ * - 3 soldiers: crisp 3-soldier heroic front rank (`-0.96, 0, +0.96`)
+ * - 4..40 soldiers: compact re-centered concentric honeycomb phalanx (~38% bridge width)!
  */
 export function getEliteFormationOffset(
   slotIndex: number,
   squadCount: number,
   out?: { x: number; z: number }
 ): { x: number; z: number } {
-  const safeCount = Math.max(1, Math.min(MAX_VISUAL_SOLDIERS, Math.floor(squadCount)));
-  const idx = Math.max(0, Math.min(safeCount - 1, slotIndex));
+  const rawCount =
+    typeof squadCount === 'number' && Number.isFinite(squadCount)
+      ? Math.floor(squadCount)
+      : 1;
+  const safeCount = Math.max(1, Math.min(MAX_VISUAL_SOLDIERS, rawCount));
+  const rawIdx =
+    typeof slotIndex === 'number' && Number.isFinite(slotIndex)
+      ? Math.floor(slotIndex)
+      : 0;
+  const idx = Math.max(0, Math.min(safeCount - 1, rawIdx));
 
   let x = 0;
   let z = 0;
@@ -146,6 +193,13 @@ export function getEliteFormationOffset(
     z = slot.z - minZ;
   }
 
+  if (x === 0) {
+    x = 0;
+  }
+  if (z === 0) {
+    z = 0;
+  }
+
   if (out) {
     out.x = x;
     out.z = z;
@@ -158,7 +212,7 @@ export function getEliteFormationOffset(
  * Returns the outer horizontal half-width of the active soldier crowd.
  */
 export function computeSquadOuterRadius(logicalSquad: number): number {
-  if (logicalSquad <= 0) {
+  if (typeof logicalSquad !== 'number' || !Number.isFinite(logicalSquad) || logicalSquad <= 0) {
     return 0;
   }
   const safeCount = Math.max(1, Math.min(MAX_VISUAL_SOLDIERS, Math.floor(logicalSquad)));

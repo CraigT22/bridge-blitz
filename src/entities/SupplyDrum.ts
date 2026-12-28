@@ -830,8 +830,14 @@ export class SupplyDrumSlot {
       return 'SHATTERED';
     }
 
-    this.hpLabelTex.redrawIfDirty(this.remainingHp, this.flashTimer);
     return 'HIT';
+  }
+
+  public syncLabelTexture(): void {
+    if (!this.active || this.broken || !this.root.visible) {
+      return;
+    }
+    this.hpLabelTex.redrawIfDirty(this.remainingHp, this.flashTimer);
   }
 
   /**

@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
+import type { GraphicsQuality } from '../core/types';
 import {
   attachWeldedOutlineNormals,
   createPoppingTireGeometry,
@@ -10,6 +11,7 @@ const MAX_SHOCKWAVES = 40;
 const MAX_MUZZLE_FLASHES = 64;
 const MAX_IMPACT_SPLASHES = 96;
 const MAX_IMPACT_SPARKS = 160;
+const MED_IMPACT_SPARKS = Math.floor(MAX_IMPACT_SPARKS * 0.5);
 const MAX_FIREBALLS = 24;
 const MAX_TIRE_DEBRIS = 48;
 const MAX_MAGNET_COINS = 140;
@@ -230,6 +232,8 @@ export class CombatVfxRenderer {
   private readonly sparkB = new Float32Array(MAX_IMPACT_SPARKS);
   private activeSparks = 0;
   private sparkSeed = 1;
+  private graphicsQuality: GraphicsQuality = 'hd';
+  private maxActiveSparks = MAX_IMPACT_SPARKS;
 
   constructor(scene: THREE.Scene) {
     // 1. Soft-Edge Glowing Radial Shockwave InstancedMesh (Additive HDR glow)
@@ -304,52 +308,59 @@ export class CombatVfxRenderer {
     scene.add(this.flashMesh);
 
     // 3. Camera-facing Cel-Outlined Comic Impact Smoke Puff InstancedMesh
-    const splashCanvas = document.createElement('canvas');
-    splashCanvas.width = 128;
-    splashCanvas.height = 128;
-    const sCtx = splashCanvas.getContext('2d')!;
-    const lobes: ReadonlyArray<readonly [number, number, number]> = [
-      [64, 64, 30],
-      [42, 58, 22],
-      [86, 56, 23],
-      [50, 82, 20],
-      [78, 80, 21],
-      [64, 42, 21],
-    ];
-    sCtx.fillStyle = 'rgba(16, 24, 36, 0.78)';
-    for (const [lx, ly, lr] of lobes) {
-      sCtx.beginPath();
-      sCtx.arc(lx, ly, lr + 5, 0, Math.PI * 2);
-      sCtx.fill();
-    }
-    sCtx.fillStyle = 'rgba(246, 250, 255, 0.97)';
-    for (const [lx, ly, lr] of lobes) {
-      sCtx.beginPath();
-      sCtx.arc(lx, ly, lr, 0, Math.PI * 2);
-      sCtx.fill();
-    }
-    sCtx.fillStyle = 'rgba(255, 255, 255, 0.96)';
-    for (const [lx, ly, lr] of lobes) {
-      sCtx.beginPath();
-      sCtx.arc(lx - 2, ly - 3, lr * 0.40, 0, Math.PI * 2);
-      sCtx.fill();
-    }
-    sCtx.save();
-    sCtx.translate(64, 64);
-    sCtx.fillStyle = 'rgba(255, 255, 255, 0.92)';
-    for (let k = 0; k < 5; k++) {
-      sCtx.rotate((Math.PI * 2) / 5);
-      sCtx.beginPath();
-      sCtx.moveTo(-3.5, -24);
-      sCtx.lineTo(0, -56);
-      sCtx.lineTo(3.5, -24);
-      sCtx.closePath();
-      sCtx.fill();
-    }
-    sCtx.restore();
+    let splashTex: THREE.Texture;
+    if (typeof document === 'undefined') {
+      const data = new Uint8Array([255, 255, 255, 255]);
+      splashTex = new THREE.DataTexture(data, 1, 1);
+      splashTex.needsUpdate = true;
+    } else {
+      const splashCanvas = document.createElement('canvas');
+      splashCanvas.width = 128;
+      splashCanvas.height = 128;
+      const sCtx = splashCanvas.getContext('2d')!;
+      const lobes: ReadonlyArray<readonly [number, number, number]> = [
+        [64, 64, 30],
+        [42, 58, 22],
+        [86, 56, 23],
+        [50, 82, 20],
+        [78, 80, 21],
+        [64, 42, 21],
+      ];
+      sCtx.fillStyle = 'rgba(16, 24, 36, 0.78)';
+      for (const [lx, ly, lr] of lobes) {
+        sCtx.beginPath();
+        sCtx.arc(lx, ly, lr + 5, 0, Math.PI * 2);
+        sCtx.fill();
+      }
+      sCtx.fillStyle = 'rgba(246, 250, 255, 0.97)';
+      for (const [lx, ly, lr] of lobes) {
+        sCtx.beginPath();
+        sCtx.arc(lx, ly, lr, 0, Math.PI * 2);
+        sCtx.fill();
+      }
+      sCtx.fillStyle = 'rgba(255, 255, 255, 0.96)';
+      for (const [lx, ly, lr] of lobes) {
+        sCtx.beginPath();
+        sCtx.arc(lx - 2, ly - 3, lr * 0.40, 0, Math.PI * 2);
+        sCtx.fill();
+      }
+      sCtx.save();
+      sCtx.translate(64, 64);
+      sCtx.fillStyle = 'rgba(255, 255, 255, 0.92)';
+      for (let k = 0; k < 5; k++) {
+        sCtx.rotate((Math.PI * 2) / 5);
+        sCtx.beginPath();
+        sCtx.moveTo(-3.5, -24);
+        sCtx.lineTo(0, -56);
+        sCtx.lineTo(3.5, -24);
+        sCtx.closePath();
+        sCtx.fill();
+      }
+      sCtx.restore();
 
-    const splashTex = new THREE.CanvasTexture(splashCanvas);
-    splashTex.colorSpace = THREE.SRGBColorSpace;
+      splashTex = new THREE.CanvasTexture(splashCanvas);
+      splashTex.colorSpace = THREE.SRGBColorSpace;
+    }
     const splashGeo = new THREE.PlaneGeometry(1.08, 1.08);
     splashGeo.rotateX(-0.42);
     const splashMat = new THREE.MeshBasicMaterial({
@@ -364,6 +375,7 @@ export class CombatVfxRenderer {
       depthWrite: false,
     });
     this.splashMesh = new THREE.InstancedMesh(splashGeo, splashMat, MAX_IMPACT_SPLASHES);
+    this.splashMesh.name = 'combatVfxSplashMesh';
     this.splashMesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
     this.splashMesh.frustumCulled = false;
     this.splashMesh.count = 0;
@@ -448,6 +460,7 @@ export class CombatVfxRenderer {
       toneMapped: false,
     });
     this.sparkMesh = new THREE.InstancedMesh(sparkGeo, sparkMat, MAX_IMPACT_SPARKS);
+    this.sparkMesh.name = 'combatVfxSparkMesh';
     this.sparkMesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
     this.sparkMesh.frustumCulled = false;
     this.sparkMesh.count = 0;
@@ -467,6 +480,33 @@ export class CombatVfxRenderer {
 
   public get activeMagnetCoinCount(): number {
     return this.activeCoins;
+  }
+
+  public get activeSparkCount(): number {
+    return this.activeSparks;
+  }
+
+  public get activeSplashCount(): number {
+    return this.activeSplashes;
+  }
+
+  public get maxSparkCapacity(): number {
+    return this.maxActiveSparks;
+  }
+
+  public getGraphicsQuality(): GraphicsQuality {
+    return this.graphicsQuality;
+  }
+
+  public setGraphicsQuality(quality: GraphicsQuality): void {
+    const nextQuality: GraphicsQuality = quality === 'med' ? 'med' : 'hd';
+    this.graphicsQuality = nextQuality;
+    this.maxActiveSparks =
+      nextQuality === 'med' ? MED_IMPACT_SPARKS : MAX_IMPACT_SPARKS;
+    if (this.activeSparks > this.maxActiveSparks) {
+      this.activeSparks = this.maxActiveSparks;
+    }
+    this.sparkMesh.count = Math.min(this.sparkMesh.count, this.activeSparks);
   }
 
   public clear(): void {
@@ -544,19 +584,35 @@ export class CombatVfxRenderer {
     colorHex: number,
     speed = 8.4
   ): void {
+    if (
+      !Number.isFinite(x) ||
+      !Number.isFinite(y) ||
+      !Number.isFinite(z) ||
+      !Number.isFinite(count) ||
+      count <= 0
+    ) {
+      return;
+    }
+    const baseCount = Math.max(1, Math.floor(count));
+    const effectiveCount =
+      this.graphicsQuality === 'med'
+        ? Math.max(1, Math.floor(baseCount * 0.5))
+        : baseCount;
+    const safeSpeed = Number.isFinite(speed) && speed > 0 ? speed : 8.4;
+
     _color.setHex(colorHex);
     const cr = Math.min(2.0, 0.35 + _color.r * 1.45);
     const cg = Math.min(2.0, 0.30 + _color.g * 1.40);
     const cb = Math.min(2.0, 0.25 + _color.b * 1.35);
 
-    for (let k = 0; k < count; k++) {
-      if (this.activeSparks >= MAX_IMPACT_SPARKS) {
+    for (let k = 0; k < effectiveCount; k++) {
+      if (this.activeSparks >= this.maxActiveSparks) {
         return;
       }
       const idx = this.activeSparks++;
       const s = this.sparkSeed++;
-      const ang = (k / Math.max(1, count)) * Math.PI * 2 + (s % 13) * 0.48;
-      const spd = speed * (0.55 + ((s * 7) % 11) * 0.065);
+      const ang = (k / Math.max(1, effectiveCount)) * Math.PI * 2 + (s % 13) * 0.48;
+      const spd = safeSpeed * (0.55 + ((s * 7) % 11) * 0.065);
       this.sparkX[idx] = x;
       this.sparkY[idx] = y;
       this.sparkZ[idx] = z;
@@ -579,16 +635,24 @@ export class CombatVfxRenderer {
     colorHex: number,
     durationSec = 0.165
   ): void {
-    if (this.activeSplashes >= MAX_IMPACT_SPLASHES) {
+    if (
+      !Number.isFinite(x) ||
+      !Number.isFinite(y) ||
+      !Number.isFinite(z) ||
+      this.activeSplashes >= MAX_IMPACT_SPLASHES
+    ) {
       return;
     }
+    const safeDuration = Number.isFinite(durationSec) && durationSec > 0.02 ? durationSec : 0.165;
+    const safeScale = Number.isFinite(scale) && scale > 0 ? scale : 1.0;
+
     const idx = this.activeSplashes++;
     this.splashX[idx] = x;
     this.splashY[idx] = y;
     this.splashZ[idx] = z;
     this.splashAge[idx] = 0;
-    this.splashMaxAge[idx] = durationSec;
-    this.splashScale[idx] = scale;
+    this.splashMaxAge[idx] = safeDuration;
+    this.splashScale[idx] = safeScale;
 
     _color.setHex(colorHex);
     this.splashR[idx] = 0.14 + _color.r * 0.88;
@@ -596,10 +660,31 @@ export class CombatVfxRenderer {
     this.splashB[idx] = 0.14 + _color.b * 0.88;
 
     // Emit crisp velocity-stretched additive spark burst on punchy impacts (skip dark smoke puffs)
-    if (durationSec <= 0.25 && this.activeSparks < MAX_IMPACT_SPARKS - 4) {
-      const sparkCount = scale >= 1.3 ? 5 : 3;
-      this.spawnImpactSparks(x, y, z, sparkCount, colorHex, scale >= 1.3 ? 9.8 : 7.6);
+    if (safeDuration <= 0.25 && this.activeSparks < this.maxActiveSparks - 4) {
+      const sparkCount = safeScale >= 1.3 ? 5 : 3;
+      this.spawnImpactSparks(x, y, z, sparkCount, colorHex, safeScale >= 1.3 ? 9.8 : 7.6);
     }
+  }
+
+  /**
+   * Subtle muted matte-grey death smoke puff via existing `splashMesh` pool:
+   * - Zero extra draw calls or geometry/material allocations
+   * - `durationSec = 0.28` (> 0.25) skips bright additive hit-sparks automatically
+   * - Pure neutral ash grey `0x646464` (exact 0% chroma linear ~0.252)
+   */
+  public spawnDeathSmokePuff(
+    x: number,
+    y: number,
+    z: number,
+    scale = 0.78
+  ): void {
+    if (!Number.isFinite(x) || !Number.isFinite(y) || !Number.isFinite(z)) {
+      return;
+    }
+    const safeScale = Number.isFinite(scale)
+      ? Math.max(0.25, Math.min(2.2, scale))
+      : 0.78;
+    this.spawnImpactSplash(x, y, z, safeScale, 0x646464, 0.28);
   }
 
   /**
@@ -729,10 +814,12 @@ export class CombatVfxRenderer {
     coinTargetNdcY = 0.89,
     onCoinArrived?: (amount: number) => void
   ): void {
+    const safeDt = Number.isFinite(dt) && dt > 0 ? dt : 0;
+
     // 1. Update Shockwave Rings (O(1) swap-remove)
     let r = 0;
     while (r < this.activeRings) {
-      const nextAge = this.ringAge[r] + dt;
+      const nextAge = this.ringAge[r] + safeDt;
       if (nextAge >= this.ringMaxAge[r]) {
         const last = this.activeRings - 1;
         if (r !== last) {
@@ -779,7 +866,7 @@ export class CombatVfxRenderer {
     // 2. Update Muzzle Flashes
     let f = 0;
     while (f < this.activeFlashes) {
-      const nextAge = this.flashAge[f] + dt;
+      const nextAge = this.flashAge[f] + safeDt;
       if (nextAge >= this.flashMaxAge[f]) {
         const last = this.activeFlashes - 1;
         if (f !== last) {
@@ -826,7 +913,7 @@ export class CombatVfxRenderer {
     // 3. Update Bullet Impact Splashes
     let p = 0;
     while (p < this.activeSplashes) {
-      const nextAge = this.splashAge[p] + dt;
+      const nextAge = this.splashAge[p] + safeDt;
       if (nextAge >= this.splashMaxAge[p]) {
         const last = this.activeSplashes - 1;
         if (p !== last) {
@@ -844,7 +931,7 @@ export class CombatVfxRenderer {
         continue;
       }
       this.splashAge[p] = nextAge;
-      this.splashY[p] += dt * 1.35;
+      this.splashY[p] += safeDt * 1.35;
       const t = nextAge / this.splashMaxAge[p];
       const pop =
         t < 0.28
@@ -879,7 +966,7 @@ export class CombatVfxRenderer {
     // 4. Update Stylized Cartoon Fireballs (white-yellow core -> bright orange -> crimson smoke pop)
     let fb = 0;
     while (fb < this.activeFireballs) {
-      const nextAge = this.fbAge[fb] + dt;
+      const nextAge = this.fbAge[fb] + safeDt;
       if (nextAge >= this.fbMaxAge[fb]) {
         const last = this.activeFireballs - 1;
         if (fb !== last) {
@@ -933,7 +1020,7 @@ export class CombatVfxRenderer {
     // 5. Update Gravity-Arcing Popping Tire Debris
     let td = 0;
     while (td < this.activeTires) {
-      const nextAge = this.tireAge[td] + dt;
+      const nextAge = this.tireAge[td] + safeDt;
       if (nextAge >= this.tireMaxAge[td]) {
         const last = this.activeTires - 1;
         if (td !== last) {
@@ -955,12 +1042,12 @@ export class CombatVfxRenderer {
         continue;
       }
       this.tireAge[td] = nextAge;
-      this.tireVy[td] -= 22.0 * dt;
-      this.tireX[td] += this.tireVx[td] * dt;
-      this.tireY[td] += this.tireVy[td] * dt;
-      this.tireZ[td] += this.tireVz[td] * dt;
-      this.tireRx[td] += this.tireSpinX[td] * dt;
-      this.tireRy[td] += this.tireSpinY[td] * dt;
+      this.tireVy[td] -= 22.0 * safeDt;
+      this.tireX[td] += this.tireVx[td] * safeDt;
+      this.tireY[td] += this.tireVy[td] * safeDt;
+      this.tireZ[td] += this.tireVz[td] * safeDt;
+      this.tireRx[td] += this.tireSpinX[td] * safeDt;
+      this.tireRy[td] += this.tireSpinY[td] * safeDt;
 
       if (this.tireY[td] < 0.28) {
         this.tireY[td] = 0.28;
@@ -998,7 +1085,7 @@ export class CombatVfxRenderer {
 
     let c = 0;
     while (c < this.activeCoins) {
-      const nextAge = this.coinAge[c] + dt;
+      const nextAge = this.coinAge[c] + safeDt;
       if (nextAge >= this.coinMaxAge[c]) {
         const landedValue = this.coinValue[c];
         const last = this.activeCoins - 1;
@@ -1034,10 +1121,10 @@ export class CombatVfxRenderer {
 
       if (nextAge <= popDur) {
         // Phase 1: Energetic upward fountain pop from dead enemy / broken barrel
-        this.coinVy[c] -= 18.0 * dt;
-        this.coinX[c] += this.coinVx[c] * dt;
-        this.coinY[c] = Math.max(0.45, this.coinY[c] + this.coinVy[c] * dt);
-        this.coinZ[c] += this.coinVz[c] * dt;
+        this.coinVy[c] -= 18.0 * safeDt;
+        this.coinX[c] += this.coinVx[c] * safeDt;
+        this.coinY[c] = Math.max(0.45, this.coinY[c] + this.coinVy[c] * safeDt);
+        this.coinZ[c] += this.coinVz[c] * safeDt;
         this.coinStartX[c] = this.coinX[c];
         this.coinStartY[c] = this.coinY[c];
         this.coinStartZ[c] = this.coinZ[c];
@@ -1076,7 +1163,7 @@ export class CombatVfxRenderer {
     // 7. Update Velocity-Stretched Additive Impact Sparks (O(1) swap-remove, zero GC)
     let sp = 0;
     while (sp < this.activeSparks) {
-      const nextAge = this.sparkAge[sp] + dt;
+      const nextAge = this.sparkAge[sp] + safeDt;
       if (nextAge >= this.sparkMaxAge[sp]) {
         const last = this.activeSparks - 1;
         if (sp !== last) {
@@ -1096,10 +1183,10 @@ export class CombatVfxRenderer {
         continue;
       }
       this.sparkAge[sp] = nextAge;
-      this.sparkVy[sp] -= 24.0 * dt;
-      this.sparkX[sp] += this.sparkVx[sp] * dt;
-      this.sparkY[sp] += this.sparkVy[sp] * dt;
-      this.sparkZ[sp] += this.sparkVz[sp] * dt;
+      this.sparkVy[sp] -= 24.0 * safeDt;
+      this.sparkX[sp] += this.sparkVx[sp] * safeDt;
+      this.sparkY[sp] += this.sparkVy[sp] * safeDt;
+      this.sparkZ[sp] += this.sparkVz[sp] * safeDt;
       if (this.sparkY[sp] < 0.05) {
         this.sparkY[sp] = 0.05;
         this.sparkVy[sp] = Math.abs(this.sparkVy[sp]) * 0.35;

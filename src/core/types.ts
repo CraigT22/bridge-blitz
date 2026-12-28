@@ -41,7 +41,10 @@ export interface SplitHordeEchelonDefinition {
   readonly chargerRatio?: number;
 }
 
+export type SplitLaneCount = 2 | 3;
+
 export interface SplitCausewayDefinition {
+  readonly laneCount?: SplitLaneCount;
   readonly siegeColumnSpan: number;
   readonly marchSpeed: number;
   readonly dividerStartZ: number;
@@ -223,16 +226,20 @@ export interface UpgradeLevels {
 
 export type SkinThemeId = 'TACTICAL' | 'UNICORN';
 
+export type GraphicsQuality = 'hd' | 'med';
+
 export interface GameSettings {
   muted: boolean;
   haptics: boolean;
   skinTheme: SkinThemeId;
   skinDefaultV72Applied?: boolean;
+  quality: GraphicsQuality;
 }
 
 export interface SaveDataV1 {
   version: 1;
   coins: number;
+  gems: number;
   unlockedStage: number;
   selectedStage: number;
   selectedMode: GameMode;
@@ -265,6 +272,7 @@ export interface RunSummary {
   warChestMultiplier: number;
   difficultyMultiplier: number;
   totalCoinsEarned: number;
+  gemsEarned?: number;
   secondChanceUsed?: boolean;
 }
 
@@ -311,5 +319,11 @@ export interface TelemetrySnapshot {
   feverActive?: boolean;
   shieldActive?: boolean;
   secondChanceUsed?: boolean;
+  gems?: number;
+  weaponOvercharge?: number;
+  queuedBonusSoldiers?: number;
+  quality?: GraphicsQuality;
+  splitLaneCount?: SplitLaneCount;
+  activeSlideRewards?: number;
   upgrades: UpgradeLevels;
 }

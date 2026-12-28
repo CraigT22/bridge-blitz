@@ -151,6 +151,12 @@ export class InputController {
     this.lastPointerClientX = clientX;
   }
 
+  public cancelActivePointer(): void {
+    this.pointerActive = false;
+    this.activePointerId = -1;
+    this.accumulatedDragDeltaWorldX = 0;
+  }
+
   /**
    * Consumes frame lateral displacement in world X units combining drag, keyboard, and Web Gamepad.
    */
