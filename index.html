@@ -17,9 +17,9 @@
       type="image/svg+xml"
       href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='%232ee884'%3E%3Cpath d='M12 2L4 6v6c0 5.2 3.4 9.9 8 11 4.6-1.1 8-5.8 8-11V6l-8-4z'/%3E%3C/svg%3E"
     />
-    <script type="module" crossorigin src="./assets/index-BfX3xXBc.js"></script>
+    <script type="module" crossorigin src="./assets/index-BOL9mbc5.js"></script>
     <link rel="modulepreload" crossorigin href="./assets/three-vendor-B-qXygaF.js">
-    <link rel="stylesheet" crossorigin href="./assets/index-DnN6H1X5.css">
+    <link rel="stylesheet" crossorigin href="./assets/index-CF5XN8on.css">
   </head>
   <body>
     <div id="game-viewport" class="game-viewport" data-skin="TACTICAL">
@@ -96,15 +96,33 @@
               <span id="hub-boss-preview" class="sky-stage-banner__sub">BOSS: VANGUARD IRONWARDEN</span>
             </div>
             <div id="hub-controls-row" class="hub-controls-row">
-              <div id="hub-mode-bar" class="hub-mode-bar" role="tablist" aria-label="Board Mode">
-                <button class="hub-mode-pill is-active" data-select-mode="CAMPAIGN" type="button">CAMPAIGN</button>
-                <button class="hub-mode-pill" data-select-mode="SPLIT_CAUSEWAY" type="button">SPLIT</button>
-                <button class="hub-mode-pill" data-select-mode="ENDLESS" type="button">ENDLESS</button>
-              </div>
-              <div id="hub-difficulty-bar" class="hub-difficulty-bar" role="radiogroup" aria-label="Difficulty Tier">
-                <button class="hub-diff-pill hub-diff-pill--normal is-active" data-select-difficulty="NORMAL" type="button">NORMAL 1×</button>
-                <button class="hub-diff-pill hub-diff-pill--hard" data-select-difficulty="HARD" type="button">HARD 1.5×</button>
-                <button class="hub-diff-pill hub-diff-pill--nightmare" data-select-difficulty="NIGHTMARE" type="button">NIGHTMARE 2.25×</button>
+              <button
+                id="btn-hub-mode-summary"
+                class="hub-mode-summary-pill"
+                type="button"
+                aria-expanded="false"
+                aria-controls="hub-controls-popover"
+                aria-label="Select Board Mode and Difficulty"
+              >
+                <span id="hub-mode-summary-text" class="hub-mode-summary-pill__text">CAMPAIGN • NORMAL 1×</span>
+                <span class="hub-mode-summary-pill__caret" aria-hidden="true">▾</span>
+              </button>
+              <div
+                id="hub-controls-popover"
+                class="hub-controls-popover is-hidden"
+                role="region"
+                aria-label="Mode and Difficulty Selector"
+              >
+                <div id="hub-mode-bar" class="hub-mode-bar" role="tablist" aria-label="Board Mode">
+                  <button class="hub-mode-pill is-active" data-select-mode="CAMPAIGN" type="button">CAMPAIGN</button>
+                  <button class="hub-mode-pill" data-select-mode="SPLIT_CAUSEWAY" type="button">SPLIT</button>
+                  <button class="hub-mode-pill" data-select-mode="ENDLESS" type="button">ENDLESS</button>
+                </div>
+                <div id="hub-difficulty-bar" class="hub-difficulty-bar" role="radiogroup" aria-label="Difficulty Tier">
+                  <button class="hub-diff-pill hub-diff-pill--normal is-active" data-select-difficulty="NORMAL" type="button">NORMAL 1×</button>
+                  <button class="hub-diff-pill hub-diff-pill--hard" data-select-difficulty="HARD" type="button">HARD 1.5×</button>
+                  <button class="hub-diff-pill hub-diff-pill--nightmare" data-select-difficulty="NIGHTMARE" type="button">NIGHTMARE 2.25×</button>
+                </div>
               </div>
             </div>
           </div>
@@ -159,6 +177,15 @@
             <span id="coin-count" class="coin-pill__value">0</span>
           </div>
           <div id="coin-spend-pop" class="coin-spend-pop is-hidden" aria-hidden="true">-0</div>
+          <div id="gem-pill" class="gem-pill" title="Star Gems">
+            <svg viewBox="0 0 24 24" width="15" height="15" aria-hidden="true">
+              <polygon points="12,2 21,9 12,22 3,9" fill="#32f5ff" stroke="#06131f" stroke-width="2" />
+              <polygon class="gem-pill__facet" points="12,2 17,9 12,18 7,9" fill="#c4ffff" opacity="0.72" />
+              <line x1="3" y1="9" x2="21" y2="9" stroke="#06131f" stroke-width="1.4" />
+            </svg>
+            <span id="gem-count" class="gem-pill__value">0</span>
+          </div>
+          <div id="gem-spend-pop" class="gem-spend-pop is-hidden" aria-hidden="true">-0 💎</div>
           <button id="btn-hub-skin-toggle" class="hub-skin-toggle" type="button" aria-pressed="false" title="Toggle Girls vs. Boys Unicorn Magic Skin">
             <span id="hub-skin-toggle-icon" class="hub-skin-toggle__icon" aria-hidden="true">🦄</span>
             <span id="hub-skin-toggle-label" class="hub-skin-toggle__label">MAGIC</span>
@@ -187,6 +214,10 @@
             <span>Tactical Haptics</span>
             <span id="badge-haptics" class="settings-row__badge">ON</span>
           </button>
+          <button id="btn-toggle-quality" class="settings-row settings-row--quality" type="button" aria-pressed="true" aria-label="Graphics Quality: HD">
+            <span>Graphics Quality</span>
+            <span id="badge-quality" class="settings-row__badge settings-row__badge--quality is-hd">HD</span>
+          </button>
           <button id="btn-export-save" class="settings-row" type="button">
             <span>Export Save JSON</span>
             <span class="settings-row__badge">SAVE</span>
@@ -209,7 +240,24 @@
         <div id="tab-panel-battle" class="hub-tab-panel hub-tab-panel--live">
           <!-- Open Bridge Sightline + Right-Side Floating ADD COMMANDO Button -->
           <div class="live-bridge-stage">
-            <aside class="side-recruit-rail">
+            <aside id="side-recruit-rail" class="side-recruit-rail">
+              <button
+                id="btn-gem-soldier"
+                class="gem-soldier-btn"
+                type="button"
+                title="Spend Star Gems for +1 bonus soldier on the upcoming run"
+              >
+                <span id="gem-soldier-queued" class="gem-soldier-btn__queued is-hidden">+0</span>
+                <span class="gem-soldier-btn__icon" aria-hidden="true">
+                  <svg viewBox="0 0 24 24" width="18" height="18">
+                    <polygon points="12,2 21,9 12,22 3,9" fill="#38f6ff" stroke="#06131f" stroke-width="2" />
+                    <polygon points="12,2 17,9 12,18 7,9" fill="#d4ffff" opacity="0.78" />
+                  </svg>
+                </span>
+                <span id="gem-soldier-title" class="gem-soldier-btn__title">+1 SOLDIER</span>
+                <span id="gem-soldier-cost" class="gem-soldier-btn__cost">1💎</span>
+              </button>
+
               <button id="btn-add-soldier" class="recruit-float-btn" data-upgrade="startingSquad" type="button">
                 <span class="recruit-float-btn__lvl" data-lvl="startingSquad">1/9</span>
                 <div class="recruit-float-btn__art" aria-hidden="true">
@@ -277,37 +325,46 @@
               </div>
             </button>
 
-            <!-- CARD 2: DAMAGE -->
-            <button class="tactical-upg-card tactical-upg-card--damage" data-upgrade="bulletPower" type="button">
-              <div class="tactical-upg-card__head">
-                <span class="tactical-upg-card__lvl-badge" data-lvl="bulletPower">1</span>
-                <span class="tactical-upg-card__name" data-upg-title="bulletPower">ORDNANCE</span>
-              </div>
-              <div class="tactical-upg-card__body">
-                <div class="tactical-upg-card__art" aria-hidden="true">
-                  <svg viewBox="0 0 64 44" width="54" height="36">
-                    <g stroke="#09111c" stroke-width="2.2" stroke-linejoin="miter">
-                      <polygon class="upg-svg-burst" points="32,3 43,14 54,12 46,24 53,35 39,34 32,42 25,34 11,35 18,24 10,12 21,14" fill="#ff3366" />
-                      <polygon class="upg-svg-core" points="32,10 39,20 36,33 28,33 25,20" fill="#ffc938" />
-                    </g>
-                  </svg>
+            <!-- CARD 2: DAMAGE + OPTIONAL GEM EVOLUTION JUMP (ZERO NESTED BUTTONS) -->
+            <div id="damage-upgrade-slot" class="tactical-upg-slot tactical-upg-slot--damage">
+              <button
+                id="btn-gem-evolve"
+                class="gem-evolve-pill is-hidden"
+                type="button"
+                title="Spend Star Gems to jump directly to the next weapon evolution"
+              >
+                <span id="gem-evolve-label" class="gem-evolve-pill__label">★ Lv2 SMG</span>
+                <span id="gem-evolve-cost" class="gem-evolve-pill__cost">2💎</span>
+              </button>
+
+              <button class="tactical-upg-card tactical-upg-card--damage" data-upgrade="bulletPower" type="button">
+                <div class="tactical-upg-card__head">
+                  <span class="tactical-upg-card__lvl-badge" data-lvl="bulletPower">1</span>
+                  <span class="tactical-upg-card__name" data-upg-title="bulletPower">ORDNANCE</span>
                 </div>
-                <span class="tactical-upg-card__stat" data-stat="bulletPower">+0%</span>
-                <div id="damage-evolve-meter" class="evolve-meter">
-                  <span id="damage-evolve-label" class="evolve-meter__label">0/4 → Lv2</span>
-                  <div class="evolve-meter__track">
-                    <div id="damage-evolve-fill" class="evolve-meter__fill" style="width: 0%"></div>
+                <div class="tactical-upg-card__body">
+                  <div class="tactical-upg-card__art" aria-hidden="true">
+                    <svg viewBox="0 0 64 44" width="54" height="36">
+                      <g stroke="#09111c" stroke-width="2.2" stroke-linejoin="miter">
+                        <polygon class="upg-svg-burst" points="32,3 43,14 54,12 46,24 53,35 39,34 32,42 25,34 11,35 18,24 10,12 21,14" fill="#ff3366" />
+                        <polygon class="upg-svg-core" points="32,10 39,20 36,33 28,33 25,20" fill="#ffc938" />
+                      </g>
+                    </svg>
                   </div>
+                  <span class="tactical-upg-card__stat" data-stat="bulletPower">+0%</span>
+                  <div id="damage-evolve-meter" class="evolve-meter">
+                    <span id="damage-evolve-label" class="evolve-meter__label">0/4 → SMG</span>
+                  </div>
+                  <div class="mini-pips" data-pips="bulletPower"></div>
                 </div>
-                <div class="mini-pips" data-pips="bulletPower"></div>
-              </div>
-              <div class="tactical-upg-card__cta">
-                <span class="tactical-upg-card__cta-label" data-cta-label="bulletPower">UPGRADE</span>
-                <span class="tactical-upg-card__cta-cost">
-                  <i class="coin-dot"></i><b data-cost="bulletPower">35</b>
-                </span>
-              </div>
-            </button>
+                <div class="tactical-upg-card__cta">
+                  <span class="tactical-upg-card__cta-label" data-cta-label="bulletPower">UPGRADE</span>
+                  <span class="tactical-upg-card__cta-cost">
+                    <i class="coin-dot"></i><b data-cost="bulletPower">35</b>
+                  </span>
+                </div>
+              </button>
+            </div>
 
             <!-- CARD 3: REVENUE -->
             <button class="tactical-upg-card tactical-upg-card--revenue" data-upgrade="warChest" type="button">
@@ -367,7 +424,7 @@
 
             <div id="armory-stat-bars" class="armory-stat-bars"></div>
             <p id="armory-item-note" class="armory-spec-card__note">
-              Weapon Lock Active: Shattering lower/equal ordnance pods or blast barricades never downgrades your gun (+50 Credits &amp; +1 Commando).
+              Always-Upgrade Overcharge: Mid-run drops always advance +1 tier up to Lv5, then stack Overcharge ranks (MK-II → MK-IV, +18% DPS per rank)!
             </p>
           </div>
         </div>
@@ -424,6 +481,10 @@
             <button id="btn-pause-haptics" class="settings-row" type="button">
               <span>Tactical Haptics</span>
               <span id="badge-pause-haptics" class="settings-row__badge">ON</span>
+            </button>
+            <button id="btn-pause-quality" class="settings-row settings-row--quality" type="button" aria-pressed="true" aria-label="Graphics Quality: HD">
+              <span>Graphics Quality</span>
+              <span id="badge-pause-quality" class="settings-row__badge settings-row__badge--quality is-hd">HD</span>
             </button>
           </div>
 
@@ -489,6 +550,15 @@
               <polygon class="payout-hero-box__core" points="19,12 29,12 36,19 36,29 29,36 19,36 12,29 12,19" fill="#28f8dc" />
             </svg>
             <strong id="sum-total-coins" class="payout-hero-box__amount">+0</strong>
+          </div>
+
+          <div id="sum-gems-badge" class="payout-hero-gems" aria-label="Star Gems Earned">
+            <svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true">
+              <polygon points="12,2 21,9 12,22 3,9" fill="#32f5ff" stroke="#06131f" stroke-width="2" />
+              <polygon points="12,2 17,9 12,18 7,9" fill="#c4ffff" opacity="0.72" />
+            </svg>
+            <strong id="sum-gems-earned" class="payout-hero-gems__amount">+0</strong>
+            <span class="payout-hero-gems__label">STAR GEMS</span>
           </div>
 
           <div class="payout-breakdown">
