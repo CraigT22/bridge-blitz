@@ -1166,7 +1166,7 @@ describe('Tier 5 WCR-03: EnemyWaveSlot clears all barrels and deactivates when a
       waveB.unitX[i] = 0;
       waveB.unitZ[i] = 0;
     }
-    const clash = waveB.resolveSquadCollision(0, 0, 40);
+    const clash = waveB.resolveSquadCollision(0, 0, 60);
     expect(clash).not.toBeNull();
     expect(waveB.aliveCount).toBe(0);
     expect(waveB.active).toBe(false);

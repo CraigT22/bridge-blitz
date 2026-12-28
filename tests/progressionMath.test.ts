@@ -39,8 +39,8 @@ describe('progressionMath', () => {
   it('computes diminishing-returns multipliers with unbounded late-level tail past Lv10 and caps startingSquad at 8', () => {
     expect(MAX_STARTING_SQUAD_LEVEL).toBe(8);
     expect(getFireRateMultiplier(0)).toBe(1);
-    expect(getFireRateMultiplier(4)).toBeCloseTo(1 + (0.06 * 4) / (1 + 0.032 * 4), 5);
-    expect(getBulletPowerMultiplier(2)).toBeCloseTo(1 + (0.095 * 2) / (1 + 0.025 * 2), 5);
+    expect(getFireRateMultiplier(4)).toBeCloseTo(1 + (0.044 * 4) / (1 + 0.038 * 4), 5);
+    expect(getBulletPowerMultiplier(2)).toBeCloseTo(1 + (0.075 * 2) / (1 + 0.030 * 2), 5);
     expect(getWarChestMultiplier(4)).toBeCloseTo(1 + (0.10 * 4) / (1 + 0.025 * 4), 5);
 
     // Diminishing returns early (lv0->1 > lv8->9) + sustained unbounded linear tail past lv10
@@ -49,14 +49,14 @@ describe('progressionMath', () => {
     const fireTail = getFireRateMultiplier(20) - getFireRateMultiplier(10);
     expect(fireGainMid).toBeGreaterThan(0);
     expect(fireGainMid).toBeLessThan(fireGainEarly);
-    expect(fireTail).toBeGreaterThan(0.18);
+    expect(fireTail).toBeGreaterThan(0.12);
 
     const powerGainEarly = getBulletPowerMultiplier(1) - getBulletPowerMultiplier(0);
     const powerGainMid = getBulletPowerMultiplier(9) - getBulletPowerMultiplier(8);
     const powerTail = getBulletPowerMultiplier(20) - getBulletPowerMultiplier(10);
     expect(powerGainMid).toBeGreaterThan(0);
     expect(powerGainMid).toBeLessThan(powerGainEarly);
-    expect(powerTail).toBeGreaterThan(0.45);
+    expect(powerTail).toBeGreaterThan(0.32);
 
     expect(getStartingSquadCount(0)).toBe(1);
     expect(getStartingSquadCount(MAX_STARTING_SQUAD_LEVEL)).toBe(9);
@@ -101,9 +101,9 @@ describe('progressionMath', () => {
     expect(nightmare.coinMultiplier).toBe(2.25);
 
     expect(normal.enableWaveShooters).toBe(false);
-    expect(normal.enableWaveHeavies).toBe(false);
+    expect(normal.enableWaveHeavies).toBe(true);
     expect(normal.enableWaveChargers).toBe(false);
-    expect(normal.enableBruteAmbush).toBe(false);
+    expect(normal.enableBruteAmbush).toBe(true);
     expect(normal.midBruteCount).toBe(2);
 
     expect(hard.enableWaveShooters).toBe(false);
@@ -124,9 +124,10 @@ describe('progressionMath', () => {
     expect(normal.enemyBoltDamage).toBe(0);
     expect(hard.enemyBoltDamage).toBe(0);
     expect(nightmare.enemyBoltDamage).toBe(0);
-    // Normal leans into big squishier swarms (higher waveCountMult, lower enemyHpMult)
-    expect(normal.waveCountMult).toBeGreaterThan(hard.waveCountMult);
-    expect(normal.enemyHpMult).toBeLessThan(0.75);
+    expect(normal.enemyHpMult).toBeGreaterThanOrEqual(1.25);
+    expect(normal.enemySpeedMult).toBeLessThan(0.75);
+    expect(hard.enemySpeedMult).toBeGreaterThan(normal.enemySpeedMult);
+    expect(nightmare.enemySpeedMult).toBeGreaterThan(hard.enemySpeedMult);
   });
 
   it('formats large coins with K/M/B suffixes while keeping < 10,000 obstacle/Brute HP raw integers', () => {
@@ -222,7 +223,7 @@ describe('progressionMath', () => {
     expect(normal.lethalBarricadeCrash).toBe(false);
     expect(hard.lethalBarricadeCrash).toBe(true);
     expect(nightmare.lethalBarricadeCrash).toBe(true);
-    expect(normS1.boss.maxHp).toBe(Math.round(16000 * 0.80));
+    expect(normS1.boss.maxHp).toBe(Math.round(16000 * normal.bossHpMult));
     expect(normS1.boss.salvoDamage).toBe(0);
     expect(normS1.trackLength).toBe(684);
     expect(normS1.enemyWaves).toHaveLength(6);
@@ -237,6 +238,7 @@ describe('progressionMath', () => {
     expect(normS1.gatePairs).toHaveLength(6);
     expect(normS1.gatePairs[1].full?.operator).toBe('ADD');
     expect(normS1.gatePairs[1].full?.initialValue).toBe(-6);
+    expect(normS1.gatePairs[1].full?.damagePerIncrement).toBeGreaterThanOrEqual(12);
     expect(normS1.gatePairs.some((gp) => Boolean(gp.center))).toBe(true);
     expect(
       normS1.gatePairs.some(
@@ -252,15 +254,15 @@ describe('progressionMath', () => {
       )
     ).toBe(true);
     expect(normS1.enemyWaves.every((w) => (w.shooterCount ?? 0) === 0)).toBe(true);
-    expect(normS1.enemyWaves.every((w) => (w.heavyCount ?? 0) === 0)).toBe(true);
+    expect(normS1.enemyWaves.some((w) => (w.heavyCount ?? 0) > 0)).toBe(true);
     expect(normS1.enemyWaves.every((w) => (w.chargerCount ?? 0) === 0)).toBe(true);
-    expect(normS1.enemyWaves[0].count).toBeGreaterThanOrEqual(40);
+    expect(normS1.enemyWaves[0].count).toBeGreaterThanOrEqual(36);
     expect(normS1.enemyWaves[0].count).toBeLessThanOrEqual(60);
-    expect(normS1.enemyWaves[normS1.enemyWaves.length - 1].count).toBeGreaterThanOrEqual(320);
+    expect(normS1.enemyWaves[normS1.enemyWaves.length - 1].count).toBeGreaterThanOrEqual(260);
     expect(normS1.enemyWaves[normS1.enemyWaves.length - 1].count).toBeLessThanOrEqual(380);
     expect(normS1.enemyWaves.some((w) => (w.explosiveBarrels ?? 0) >= 2)).toBe(true);
     expect(normS1.enemyWaves.some((w) => (w.goldenRunners ?? 0) >= 1)).toBe(true);
-    expect(normS1.enemyWaves[0].hpPerEnemy).toBeLessThan(baseS1.enemyWaves[0].hpPerEnemy);
+    expect(normS1.enemyWaves[0].hpPerEnemy).toBeGreaterThanOrEqual(12);
 
     // Proportional barricade crash attrition on Normal preserves surviving squad rather than 1-frame wipeout
     const { computeBarricadeCrashAttrition } = await import('../src/entities/TireWeaponStack');
@@ -289,15 +291,17 @@ describe('progressionMath', () => {
     expect(nmS1.enemyWaves[0].hpPerEnemy).toBeGreaterThan(hardS1.enemyWaves[0].hpPerEnemy);
     expect(nmS1.boss.salvoInterval).toBeLessThan(hardS1.boss.salvoInterval);
 
-    // Split Causeway Normal & Hard parity: zero shooters across all tiers, long streaming Center-Channel rivers
+    // Split Causeway Normal & Hard parity: zero shooters, Heavies active on Normal, 2 Goliaths, calm river speed
     const normSplit = applyDifficultyToStage(CAMPAIGN_STAGES[1], 'NORMAL');
     const hardSplit = applyDifficultyToStage(CAMPAIGN_STAGES[1], 'HARD');
     expect(normSplit.splitCauseway).toBeDefined();
-    expect(normSplit.splitCauseway!.goliathSpawns).toHaveLength(1);
+    expect(normSplit.splitCauseway!.goliathSpawns).toHaveLength(2);
     expect(hardSplit.splitCauseway!.goliathSpawns).toHaveLength(3);
     expect(normSplit.splitCauseway!.rightEchelons[0].startZ).toBe(34);
-    expect(normSplit.splitCauseway!.leftQueue[0].barrelHp).toBeLessThanOrEqual(45);
-    expect(normSplit.splitCauseway!.rightEchelons.every((e) => e.rank !== 2)).toBe(true);
+    expect(normSplit.splitCauseway!.leftQueue[0].barrelHp).toBeGreaterThanOrEqual(85);
+    expect(normSplit.splitCauseway!.marchSpeed).toBeGreaterThanOrEqual(2.0);
+    expect(normSplit.splitCauseway!.marchSpeed).toBeLessThanOrEqual(2.85);
+    expect(normSplit.splitCauseway!.rightEchelons.some((e) => e.rank === 2)).toBe(true);
     expect(normSplit.splitCauseway!.rightEchelons.every((e) => (e.shooterRatio ?? 0) === 0)).toBe(true);
     expect(hardSplit.splitCauseway!.rightEchelons.every((e) => (e.shooterRatio ?? 0) === 0)).toBe(true);
     expect(normSplit.splitCauseway!.rightEchelons.every((e) => (e.chargerRatio ?? 0) === 0)).toBe(true);
@@ -305,64 +309,42 @@ describe('progressionMath', () => {
       (sum, e) => sum + e.cols * e.rows,
       0
     );
-    expect(normSplitTroopers).toBeGreaterThanOrEqual(1100);
+    expect(normSplitTroopers).toBeGreaterThanOrEqual(900);
     expect(normSplitTroopers).toBeLessThanOrEqual(2400);
     const firstEch = normSplit.splitCauseway!.rightEchelons[0];
-    const lastEch = normSplit.splitCauseway!.rightEchelons[normSplit.splitCauseway!.rightEchelons.length - 1];
     expect(firstEch.rows).toBeGreaterThanOrEqual(5);
-    expect(lastEch.cols * lastEch.rows).toBeGreaterThanOrEqual(60);
   });
 
-  it('evolves permanent starter weapon tiers at bulletPower milestones Lv4, Lv9, and Lv15', () => {
+  it('caps permanent starter weapon evolution at Tier 2 SMG/Uni-Horn at bulletPower Lv5 so Tier 3-5 are earned mid-run', () => {
     expect(getStarterWeaponTier(0)).toBe(1);
-    expect(getStarterWeaponTier(3)).toBe(1);
-    expect(getStarterWeaponTier(4)).toBe(2);
-    expect(getStarterWeaponTier(8)).toBe(2);
-    expect(getStarterWeaponTier(9)).toBe(3);
-    expect(getStarterWeaponTier(14)).toBe(3);
-    expect(getStarterWeaponTier(15)).toBe(4);
-    expect(getStarterWeaponTier(25)).toBe(4);
+    expect(getStarterWeaponTier(4)).toBe(1);
+    expect(getStarterWeaponTier(5)).toBe(2);
+    expect(getStarterWeaponTier(9)).toBe(2);
+    expect(getStarterWeaponTier(15)).toBe(2);
+    expect(getStarterWeaponTier(25)).toBe(2);
 
     const p0 = getWeaponEvolutionProgress(0);
     expect(p0.currentTier).toBe(1);
     expect(p0.nextTier).toBe(2);
     expect(p0.currentStep).toBe(0);
-    expect(p0.requiredSteps).toBe(4);
+    expect(p0.requiredSteps).toBe(5);
     expect(p0.oneTapAway).toBe(false);
 
-    const p3 = getWeaponEvolutionProgress(3);
-    expect(p3.currentTier).toBe(1);
-    expect(p3.nextTier).toBe(2);
-    expect(p3.currentStep).toBe(3);
-    expect(p3.requiredSteps).toBe(4);
-    expect(p3.nextLevel).toBe(4);
-    expect(p3.oneTapAway).toBe(true);
-
     const p4 = getWeaponEvolutionProgress(4);
-    expect(p4.currentTier).toBe(2);
-    expect(p4.nextTier).toBe(3);
-    expect(p4.currentStep).toBe(0);
+    expect(p4.currentTier).toBe(1);
+    expect(p4.nextTier).toBe(2);
+    expect(p4.currentStep).toBe(4);
     expect(p4.requiredSteps).toBe(5);
-    expect(p4.nextLevel).toBe(9);
-    expect(p4.oneTapAway).toBe(false);
+    expect(p4.nextLevel).toBe(5);
+    expect(p4.oneTapAway).toBe(true);
 
-    const p8 = getWeaponEvolutionProgress(8);
-    expect(p8.currentTier).toBe(2);
-    expect(p8.nextTier).toBe(3);
-    expect(p8.oneTapAway).toBe(true);
-
-    const p14 = getWeaponEvolutionProgress(14);
-    expect(p14.currentTier).toBe(3);
-    expect(p14.nextTier).toBe(4);
-    expect(p14.oneTapAway).toBe(true);
-
-    const p15 = getWeaponEvolutionProgress(15);
-    expect(p15.currentTier).toBe(4);
-    expect(p15.nextTier).toBeNull();
-    expect(p15.nextLevel).toBeNull();
-    expect(p15.currentStep).toBe(1);
-    expect(p15.requiredSteps).toBe(1);
-    expect(p15.oneTapAway).toBe(false);
+    const p5 = getWeaponEvolutionProgress(5);
+    expect(p5.currentTier).toBe(2);
+    expect(p5.nextTier).toBeNull();
+    expect(p5.nextLevel).toBeNull();
+    expect(p5.currentStep).toBe(1);
+    expect(p5.requiredSteps).toBe(1);
+    expect(p5.oneTapAway).toBe(false);
   });
 
   it('computes Star Gem run payouts with guaranteed floors, monotonic component scaling, and invalid-input clamping', async () => {
@@ -633,7 +615,7 @@ describe('progressionMath', () => {
     expect(getGemSoldierBoostCost(1.8)).toBe(2);
   });
 
-  it('surfaces Gem Evolution Jump offers only within 1..2 levels of Lv4/Lv9/Lv15 and applies immutable jumps safely', async () => {
+  it('surfaces Gem Evolution Jump offers only within 1..2 levels of Lv5 (v9.4.0 Tier 2 starter cap) and applies immutable jumps safely', async () => {
     const { createDefaultSaveData } = await import('../src/core/SaveManager');
 
     expect(GEM_EVOLVE_MAX_GAP).toBe(2);
@@ -642,12 +624,8 @@ describe('progressionMath', () => {
       number,
       { targetLevel: number; targetTier: 2 | 3 | 4; remainingLevels: number; gemCost: number }
     > = {
-      2: { targetLevel: 4, targetTier: 2, remainingLevels: 2, gemCost: 4 },
-      3: { targetLevel: 4, targetTier: 2, remainingLevels: 1, gemCost: 2 },
-      7: { targetLevel: 9, targetTier: 3, remainingLevels: 2, gemCost: 6 },
-      8: { targetLevel: 9, targetTier: 3, remainingLevels: 1, gemCost: 3 },
-      13: { targetLevel: 15, targetTier: 4, remainingLevels: 2, gemCost: 8 },
-      14: { targetLevel: 15, targetTier: 4, remainingLevels: 1, gemCost: 4 },
+      3: { targetLevel: 5, targetTier: 2, remainingLevels: 2, gemCost: 4 },
+      4: { targetLevel: 5, targetTier: 2, remainingLevels: 1, gemCost: 2 },
     };
 
     for (let lv = 0; lv <= 20; lv++) {
@@ -674,67 +652,67 @@ describe('progressionMath', () => {
     expect(noOfferRes.offer).toBeNull();
     expect(noOfferRes.save).toBe(lv0Save);
 
-    // Insufficient gems at Lv2 (needs 4 Gems) returns offer metadata without mutating save
+    // Insufficient gems at Lv3 (needs 4 Gems) returns offer metadata without mutating save
     const poorSave = {
       ...baseSave,
       gems: 3,
-      upgrades: { ...baseSave.upgrades, bulletPower: 2 },
+      upgrades: { ...baseSave.upgrades, bulletPower: 3 },
     };
     const poorRes = attemptGemEvolutionJump(poorSave);
     expect(poorRes.ok).toBe(false);
     expect(poorRes.offer?.gemCost).toBe(4);
     expect(poorRes.save).toBe(poorSave);
     expect(poorSave.gems).toBe(3);
-    expect(poorSave.upgrades.bulletPower).toBe(2);
+    expect(poorSave.upgrades.bulletPower).toBe(3);
 
-    // Affordable jump at Lv2 -> Lv4 deducts 4 Gems immutably and unlocks Tier 2 starter
+    // Affordable jump at Lv3 -> Lv5 deducts 4 Gems immutably and unlocks Tier 2 starter
     const richSave = {
       ...baseSave,
       gems: 10,
-      upgrades: { ...baseSave.upgrades, bulletPower: 2 },
+      upgrades: { ...baseSave.upgrades, bulletPower: 3 },
       settings: { ...baseSave.settings },
     };
     const jumpRes = attemptGemEvolutionJump(richSave);
     expect(jumpRes.ok).toBe(true);
-    expect(jumpRes.offer?.targetLevel).toBe(4);
+    expect(jumpRes.offer?.targetLevel).toBe(5);
     expect(jumpRes.save.gems).toBe(6);
-    expect(jumpRes.save.upgrades.bulletPower).toBe(4);
+    expect(jumpRes.save.upgrades.bulletPower).toBe(5);
     expect(getStarterWeaponTier(jumpRes.save.upgrades.bulletPower)).toBe(2);
     // Strict immutability check
     expect(jumpRes.save).not.toBe(richSave);
     expect(jumpRes.save.upgrades).not.toBe(richSave.upgrades);
     expect(jumpRes.save.settings).not.toBe(richSave.settings);
     expect(richSave.gems).toBe(10);
-    expect(richSave.upgrades.bulletPower).toBe(2);
-    // Chained jump immediately after reaching Lv4 has no offer
+    expect(richSave.upgrades.bulletPower).toBe(3);
+    // Chained jump immediately after reaching Lv5 has no offer (starter cap reached; Tier 3/4/5 earned mid-run)
     const secondJump = attemptGemEvolutionJump(jumpRes.save);
     expect(secondJump.ok).toBe(false);
     expect(secondJump.offer).toBeNull();
 
-    // Exact-gem jump at Lv14 -> Lv15 (cost 4) leaves 0 Gems and unlocks Tier 4 starter
+    // Exact-gem jump at Lv4 -> Lv5 (cost 2) leaves 0 Gems and unlocks Tier 2 starter
     const exactSave = {
       ...baseSave,
-      gems: 4,
-      upgrades: { ...baseSave.upgrades, bulletPower: 14 },
+      gems: 2,
+      upgrades: { ...baseSave.upgrades, bulletPower: 4 },
     };
     const exactRes = attemptGemEvolutionJump(exactSave);
     expect(exactRes.ok).toBe(true);
     expect(exactRes.save.gems).toBe(0);
-    expect(exactRes.save.upgrades.bulletPower).toBe(15);
-    expect(getStarterWeaponTier(exactRes.save.upgrades.bulletPower)).toBe(4);
+    expect(exactRes.save.upgrades.bulletPower).toBe(5);
+    expect(getStarterWeaponTier(exactRes.save.upgrades.bulletPower)).toBe(2);
 
     // Fractional & corrupt gems clamp to non-negative integers safely
     const fracReject = attemptGemEvolutionJump({
       ...baseSave,
       gems: 3.9,
-      upgrades: { ...baseSave.upgrades, bulletPower: 2 },
+      upgrades: { ...baseSave.upgrades, bulletPower: 3 },
     });
     expect(fracReject.ok).toBe(false);
 
     const fracOk = attemptGemEvolutionJump({
       ...baseSave,
       gems: 5.9,
-      upgrades: { ...baseSave.upgrades, bulletPower: 2 },
+      upgrades: { ...baseSave.upgrades, bulletPower: 3 },
     });
     expect(fracOk.ok).toBe(true);
     expect(fracOk.save.gems).toBe(1);
@@ -743,14 +721,14 @@ describe('progressionMath', () => {
       attemptGemEvolutionJump({
         ...baseSave,
         gems: -5,
-        upgrades: { ...baseSave.upgrades, bulletPower: 3 },
+        upgrades: { ...baseSave.upgrades, bulletPower: 4 },
       }).ok
     ).toBe(false);
     expect(
       attemptGemEvolutionJump({
         ...baseSave,
         gems: Number.NaN,
-        upgrades: { ...baseSave.upgrades, bulletPower: 3 },
+        upgrades: { ...baseSave.upgrades, bulletPower: 4 },
       }).ok
     ).toBe(false);
   });

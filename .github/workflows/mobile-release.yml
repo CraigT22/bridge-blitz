@@ -109,15 +109,14 @@ jobs:
       - name: Publish APK to GitHub Releases
         uses: softprops/action-gh-release@v2
         with:
-          tag_name: v9.3.0
-          name: Bridge Blitz v9.3.0 — Gameplay Overhaul, Close-Range Kiting, Overcharge & Star Gems APK
+          tag_name: v9.4.0
+          name: Bridge Blitz v9.4.0 — Weightier Pacing, Real Normal Challenge & Anti-Snowball Rebalance APK
           body: |
-            ### Bridge Blitz v9.3.0 — Gameplay Overhaul (`versionCode 32`)
-            - **Direct Chrome Download (installs cleanly over previous versions while keeping saved progress!)**: [BridgeBlitz-Pixel10XL.apk](https://raw.githubusercontent.com/CraigT22/bridge-blitz/gh-pages/download/BridgeBlitz-Pixel10XL.apk?v=32)
-            - **What's New in v9.3.0**:
-              - **Split Causeway Overhaul & Close-Range Kiting**: Removed phantom backline defense-line deaths (strictly physical collision only), added alternating **2-Lane Wide Kiting Arenas** (odd stages: 38% Quick-Build / 62% Open Horde & Giant arena) and **3-Lane Mega-Vaults** (even stages), narrowed divider bullet dead-zone (`0.22m → 0.09m`) for clean straddle shooting, added fast physical slide-out rewards (`3.0s` pickup window), and cut queue follow-up lock (`0.50s → 0.10s`).
-              - **Close-Range Bait-and-Sidestep Giants (All Modes)**: Giants now step into true melee kiting range (`3.0m`) with controlled lateral tracking (`2.2 m/s`) and body-anchored club swings so you can bait, sidestep, chip tire stacks, and weave back safely.
-              - **Always-Upgrade Overcharge Weapons & Star Gems Loop**: Mid-run weapon pickups always advance `+1` tier up to Lv5 and then stack **Overcharge ranks** (`MK-II → MK-IV`, `+18%` DPS per rank) with bright golden/prismatic spear bolts and HUD badge (`Lv5 PLASMA ★II`). Earn **Star Gems** every run (`100%` backward-compatible with existing `bridge_blitz_save_v1` progress) to trigger right-thumb **`+1 SOLDIER`** pre-run boosts (`1 → 2 → 3💎`, taking over the slot once Vanguard hits `9/9 MAX`) or an optional Damage-card **Evolution Jump** when 1–2 levels away from a milestone.
-              - **Combat Readability & Feel**: Compacted max visual squad footprint to `~38%` of bridge width while keeping `60`-unit logical math intact, smoothly dimmed dense volleys past 18 emitters, added matte-grey death ragdolls with subtle smoke puffs, limited micro-HP bars to wounded Heavies/Elites, and throttled overlapping combat text.
-              - **Portrait Phone HUD & `QUALITY: HD / MED` Toggle**: Collapsed Mode and Difficulty selectors into a single expandable pill (`SPLIT • NORMAL 1× ▾`) for an unobstructed live bridge vista, upgraded bottom upgrade cards with crisp 5-pip milestone bars, and added a live saved **`QUALITY: HD / MED`** toggle in Settings and Pause (`HD` up to `2×` DPR with full volumetrics/weather/sparks; `MED` caps DPR at `1.25×` and lightens ocean reflections/weather/sparks while staying 100% zero-FBO).
+            ### Bridge Blitz v9.4.0 — Pacing & Difficulty Rebalance (`versionCode 33`)
+            - **Direct Chrome Download (installs cleanly over previous versions while keeping saved progress!)**: [BridgeBlitz-Pixel10XL.apk](https://raw.githubusercontent.com/CraigT22/bridge-blitz/gh-pages/download/BridgeBlitz-Pixel10XL.apk?v=33)
+            - **What's New in v9.4.0**:
+              - **~35% Calmer, Weightier Pacing**: Slowed Standard Bridge march (`7.7 → 5.0 m/s`), calmed Split Causeway river (`2.05–2.85 m/s` on Normal, removing the frantic `1.58×` rear surge sprint and post-divider rush), and smoothed weapon fire rates and bolt velocities (`24–34 m/s`) so HP ticks read crisply and you have real time to aim, bait Giants, and weave lanes.
+              - **Real Challenge on Normal (Plus Steeper Hard & Nightmare)**: Raised effective enemy, tire-stack, drum, and Boss toughness across Normal (`enemyHpMult 1.35`, `drumHpMult 1.65`, `gateCostMult 2.10`, `bossHpMult 1.15`), re-enabled **Armored Heavies** across Normal Standard & Split stages, added a **2nd Goliath** (`44%` and `78%`) to Normal Split Causeway, increased Heavy/Charger contact lethality, and eliminated early Beat 1 gate snowballing (`+37` at 7% progress is gone!).
+              - **Anti-Snowball Tier 2 Starter Cap**: Permanent hub weapon evolution now caps at **Tier 2 (`Lv2 SMG / Spiral Horn` at Damage Lv5)** so Tier 3 Assault/Starlance, Tier 4 Minigun/Prism, and Tier 5 Plasma/Alicorn are earned mid-run on every stage, alongside tightened permanent Fire Rate / Damage upgrade slopes and `14%` Overcharge ranks (`MK-II → MK-IV`).
+              - **100% Save Compatible**: Installs cleanly over `v9.3.0` (`versionCode 32`) with your existing `bridge_blitz_save_v1` coins, Star Gems, stage unlocks, upgrades, and `QUALITY: HD / MED` setting intact.
           files: BridgeBlitz-Pixel10XL.apk

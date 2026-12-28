@@ -19,8 +19,8 @@ import {
   type ParallelShotTrajectory,
 } from '../math/weaponMath';
 
-/** v8.0 Forward march speed (+18.5% snappier arcade momentum over v7.4's 6.5 m/s). */
-export const SQUAD_MARCH_SPEED = 7.7;
+/** v9.4.0 Weightier, tactical forward march speed (~35% calmer than v8.0's 7.7 m/s). */
+export const SQUAD_MARCH_SPEED = 5.0;
 
 const GOLDEN_RATIO_CONJ = 0.6180339887498949;
 const _slotOffset = { x: 0, z: 0 };
@@ -193,12 +193,12 @@ export class SquadController {
       this.z -= SQUAD_MARCH_SPEED * dt;
     }
     if (animateMarch || absVel > 0.35) {
-      const strideRate = animateMarch ? 1.12 : Math.min(1.05, 0.4 + absVel * 0.12);
+      const strideRate = animateMarch ? 0.78 : Math.min(0.84, 0.32 + absVel * 0.10);
       this.marchPhase += dt * strideRate;
-      this.barrelSpinAngle += dt * (this.weaponTier === 4 ? 26.0 : 4.2);
+      this.barrelSpinAngle += dt * (this.weaponTier === 4 ? 19.0 : 3.2);
     } else {
-      this.marchPhase += dt * 0.35;
-      this.barrelSpinAngle += dt * 3.2;
+      this.marchPhase += dt * 0.28;
+      this.barrelSpinAngle += dt * 2.4;
     }
 
     // Soft concentric spring flocking into a compact circular/oval blob (~1.25 lanes wide at 40 soldiers):

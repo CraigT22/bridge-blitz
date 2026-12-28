@@ -218,10 +218,12 @@ describe('ObjectPool & Core State Integrity', () => {
         expect(stage.splitCauseway!.rightEchelons[0].rows).toBeGreaterThanOrEqual(5);
         expect(stage.splitCauseway!.rightEchelons.every((e) => (e.shooterRatio ?? 0) === 0)).toBe(true);
         expect(stage.splitCauseway!.goliathSpawns.length).toBe(3);
-        expect(stage.splitCauseway!.marchSpeed).toBeGreaterThanOrEqual(4.4);
-        expect(stage.splitCauseway!.leftQueue[0].barrelHp).toBeGreaterThanOrEqual(35);
+        expect(stage.splitCauseway!.marchSpeed).toBeGreaterThanOrEqual(2.65);
+        expect(stage.splitCauseway!.marchSpeed).toBeLessThanOrEqual(3.6);
+        expect(stage.splitCauseway!.leftQueue[0].barrelHp).toBeGreaterThanOrEqual(48);
         expect(stage.splitCauseway!.leftQueue[27].barrelHp).toBeGreaterThanOrEqual(40000);
-        expect(stage.splitCauseway!.goliathSpawns[0].speed).toBeGreaterThanOrEqual(3.8);
+        expect(stage.splitCauseway!.goliathSpawns[0].speed).toBeGreaterThanOrEqual(2.2);
+        expect(stage.splitCauseway!.goliathSpawns[0].speed).toBeLessThanOrEqual(3.2);
       }
 
       seenChassis.add(stage.boss.chassis);
@@ -241,7 +243,8 @@ describe('ObjectPool & Core State Integrity', () => {
     });
     expect(split1.boss.salvoLanes).toBe(2);
     expect(split2.boss.salvoLanes).toBe(2);
-    expect(split1.splitCauseway!.marchSpeed).toBeGreaterThanOrEqual(4.4);
+    expect(split1.splitCauseway!.marchSpeed).toBeGreaterThanOrEqual(2.5);
+    expect(split1.splitCauseway!.marchSpeed).toBeLessThanOrEqual(3.6);
     expect(split6.splitCauseway!.marchSpeed).toBeGreaterThan(split1.splitCauseway!.marchSpeed);
     expect(split6.boss.maxHp).toBeGreaterThan(split1.boss.maxHp);
 
@@ -661,7 +664,7 @@ describe('ObjectPool & Core State Integrity', () => {
     expect(spawnedWideRight).toBeGreaterThan(0);
 
     const steeredLeftS1 = new Set<number>();
-    for (let tick = 0; tick < 160; tick++) {
+    for (let tick = 0; tick < 260; tick++) {
       ctrl1.update(0.05, ctrl1.leftLaneCenterX, 0, true);
       for (let i = 0; i < Math.min(30, ctrl1.totalTroopers); i++) {
         if (
@@ -686,7 +689,7 @@ describe('ObjectPool & Core State Integrity', () => {
     }
 
     const steeredLeftS2 = new Set<number>();
-    for (let tick = 0; tick < 160; tick++) {
+    for (let tick = 0; tick < 260; tick++) {
       ctrl2.update(0.05, LEFT_LANE_CENTER_X, 0, true);
       for (let i = 0; i < Math.min(30, ctrl2.totalTroopers); i++) {
         if (
@@ -815,9 +818,9 @@ describe('ObjectPool & Core State Integrity', () => {
     finale.configure(finaleDef);
 
     expect(opener.aliveCount).toBe(openerDef.count);
-    expect(opener.aliveCount).toBeGreaterThanOrEqual(40);
+    expect(opener.aliveCount).toBeGreaterThanOrEqual(36);
     expect(finale.aliveCount).toBe(finaleDef.count);
-    expect(finale.aliveCount).toBeGreaterThanOrEqual(320);
+    expect(finale.aliveCount).toBeGreaterThanOrEqual(260);
     expect(finale.aliveCount).toBeLessThanOrEqual(400);
 
     // Measure longitudinal depth along Z: waves stretch into long streaming rivers rather than short wide blocks!
@@ -833,13 +836,15 @@ describe('ObjectPool & Core State Integrity', () => {
 
     let finMinZ = Infinity;
     let finMaxZ = -Infinity;
+    let finHeavyCount = 0;
     for (let i = 0; i < finale.getConfiguredCount(); i++) {
       if (finale.unitZ[i] < finMinZ) finMinZ = finale.unitZ[i];
       if (finale.unitZ[i] > finMaxZ) finMaxZ = finale.unitZ[i];
-      expect(finale.unitIsHeavy[i]).toBe(0);
+      if (finale.unitIsHeavy[i] === 1) finHeavyCount++;
       expect(finale.unitIsShooter[i]).toBe(0);
       expect(finale.unitIsCharger[i]).toBe(0);
     }
+    expect(finHeavyCount).toBeGreaterThan(0);
 
     const openerSpan = openMaxZ - openMinZ;
     const finaleSpan = finMaxZ - finMinZ;
@@ -951,11 +956,11 @@ describe('ObjectPool & Core State Integrity', () => {
         plan.intervalSeconds) *
       bossArmor;
 
-    // Even factoring 2.6s of Sovereign Titan Enrage Aegis shield (45% damage absorption), 60-squad Lv5 + Lv16 stats clears cleanly < 22s
+    // Even factoring 2.6s of Sovereign Titan Enrage Aegis shield (45% damage absorption), 60-squad Lv5 + Lv16 stats clears cleanly < 36s at v9.4.0 weighty pace
     const timeTo50Pct = (nm10.boss.maxHp * 0.5) / rawDps;
     const remainingHpAfterAegis = Math.max(0, nm10.boss.maxHp * 0.5 - rawDps * 0.55 * 2.6);
     const timeToKill = timeTo50Pct + 2.6 + remainingHpAfterAegis / (rawDps * 1.18);
-    expect(timeToKill).toBeLessThanOrEqual(22);
+    expect(timeToKill).toBeLessThanOrEqual(36);
 
     const prevDoc = (globalThis as { document?: unknown }).document;
     const makeFakeCtx = (): unknown =>
@@ -2253,7 +2258,7 @@ describe('ObjectPool & Core State Integrity', () => {
     ctrl.setSkinTheme('TACTICAL');
     expect(ctrl.root.children.filter((c) => c.visible)).toHaveLength(0);
 
-    // 4. Defensive: resolveSquadCollision sanitizes NaN / non-finite chargerDamageBonus to 1 (4 + 1 = 5)
+    // 4. Defensive: resolveSquadCollision sanitizes NaN / non-finite chargerDamageBonus to 1 (5 + 1 = 6)
     ctrl.configure(generateSplitCausewayStage(1).splitCauseway!, 0);
     for (let i = 0; i < ctrl.totalTroopers; i++) {
       ctrl.unitAlive[i] = 0;
@@ -2270,7 +2275,7 @@ describe('ObjectPool & Core State Integrity', () => {
     expect(nanChargerHit).not.toBeNull();
     expect(nanChargerHit!.hitByCharger).toBe(true);
     expect(Number.isFinite(nanChargerHit!.playerLosses)).toBe(true);
-    expect(nanChargerHit!.playerLosses).toBe(5);
+    expect(nanChargerHit!.playerLosses).toBe(6);
 
     ctrl.unitAlive[1] = 1;
     ctrl.unitRank[1] = 2;
@@ -2283,7 +2288,7 @@ describe('ObjectPool & Core State Integrity', () => {
     const infChargerHit = ctrl.resolveSquadCollision(0, 0, 10, Number.POSITIVE_INFINITY);
     expect(infChargerHit).not.toBeNull();
     expect(infChargerHit!.hitByCharger).toBe(true);
-    expect(infChargerHit!.playerLosses).toBe(5);
+    expect(infChargerHit!.playerLosses).toBe(6);
   });
 
   it('hardens MidBridgeBrute (D9/D10) and SquadController (D11) against non-finite spatial, range, dt, delta, and multiplier inputs', async () => {
@@ -2904,14 +2909,14 @@ describe('ObjectPool & Core State Integrity', () => {
       // 4th stack is capped at MAX_GEM_SOLDIER_BOOST
       expect(queuedBonus < MAX_GEM_SOLDIER_BOOST).toBe(false);
 
-      // Damage Evolution Jump from bulletPower 3 -> 4 (cost 2 Gems, Tier 1 -> Tier 2)
+      // Damage Evolution Jump from bulletPower 3 -> 5 (cost 4 Gems, Tier 1 -> Tier 2 v9.4.0 starter cap)
       const jump = attemptGemEvolutionJump(mgr.getData());
       expect(jump.ok).toBe(true);
-      expect(jump.offer?.gemCost).toBe(2);
-      expect(jump.offer?.targetLevel).toBe(4);
+      expect(jump.offer?.gemCost).toBe(4);
+      expect(jump.offer?.targetLevel).toBe(5);
       mgr.save(jump.save);
-      expect(mgr.getData().gems).toBe(2);
-      expect(mgr.getData().upgrades.bulletPower).toBe(4);
+      expect(mgr.getData().gems).toBe(0);
+      expect(mgr.getData().upgrades.bulletPower).toBe(5);
       expect(getStarterWeaponTier(mgr.getData().upgrades.bulletPower)).toBe(2);
 
       // Toggle graphics quality HD -> MED and verify reload persistence
@@ -2919,8 +2924,8 @@ describe('ObjectPool & Core State Integrity', () => {
         d.settings.quality = 'med';
       });
       const reloaded = new SaveManager().getData();
-      expect(reloaded.gems).toBe(2);
-      expect(reloaded.upgrades.bulletPower).toBe(4);
+      expect(reloaded.gems).toBe(0);
+      expect(reloaded.upgrades.bulletPower).toBe(5);
       expect(reloaded.settings.quality).toBe('med');
 
       // Reset Campaign Data restores gems === 0 and quality === 'hd'
@@ -3001,9 +3006,9 @@ describe('ObjectPool & Core State Integrity', () => {
       expect(squad.weaponOvercharge).toBe(MAX_WEAPON_OVERCHARGE);
 
       // Verify exact integer DPS bonus percentages (zero IEEE-754 float noise) & badges
-      expect(Math.round((getWeaponOverchargeMultiplier(1) - 1) * 100)).toBe(18);
-      expect(Math.round((getWeaponOverchargeMultiplier(2) - 1) * 100)).toBe(36);
-      expect(Math.round((getWeaponOverchargeMultiplier(3) - 1) * 100)).toBe(54);
+      expect(Math.round((getWeaponOverchargeMultiplier(1) - 1) * 100)).toBe(14);
+      expect(Math.round((getWeaponOverchargeMultiplier(2) - 1) * 100)).toBe(28);
+      expect(Math.round((getWeaponOverchargeMultiplier(3) - 1) * 100)).toBe(42);
       expect(formatWeaponBadge(5, 1, 'TACTICAL')).toBe('Lv5 PLASMA ★II');
       expect(formatWeaponBadge(5, 3, 'TACTICAL')).toBe('Lv5 PLASMA ★IV');
       expect(formatWeaponBadge(5, 2, 'UNICORN')).toBe('Lv5 ALICORN ★III');

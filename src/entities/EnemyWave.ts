@@ -474,13 +474,13 @@ export class EnemyWaveSlot {
     const withinEngage = !blockedByGate && !blockedByWall && squadZ - this.z < 56;
     this.isMarching = withinEngage;
 
-    const formationSpeedMul = this.formation === 'WEDGE_BLITZ' ? 1.16 : 1.0;
+    const formationSpeedMul = this.formation === 'WEDGE_BLITZ' ? 1.09 : 1.0;
     const rearSurgeMul =
-      this.initialCount >= 16 && this.aliveCount < this.initialCount * 0.65 ? 1.12 : 1.0;
+      this.initialCount >= 16 && this.aliveCount < this.initialCount * 0.65 ? 1.06 : 1.0;
 
     if (withinEngage) {
       this.z = Math.min(maxAllowedUnitZ, this.z + this.speed * formationSpeedMul * dt);
-      this.marchPhase += dt * (this.formation === 'WEDGE_BLITZ' ? 12.0 : 10.8);
+      this.marchPhase += dt * (this.formation === 'WEDGE_BLITZ' ? 8.6 : 7.6);
     }
 
     for (let b = 0; b < this.barrelCount; b++) {
@@ -562,8 +562,8 @@ export class EnemyWaveSlot {
               this.lastStepStartedCharge = true;
             }
           } else {
-            // Sprint straight down locked lane at 3.1x speed!
-            const rushSpeed = this.speed * 3.1;
+            // Sprint straight down locked lane at 2.25x speed!
+            const rushSpeed = this.speed * 2.25;
             this.unitZ[i] = Math.min(maxAllowedUnitZ, uz + rushSpeed * dt);
             this.unitHitFlash[i] = Math.max(this.unitHitFlash[i], 0.42);
             if (projectileSystem) {
@@ -944,10 +944,10 @@ export class EnemyWaveSlot {
         Math.abs(this.unitX[i] - squadX) <= squadHalfW + unitRad
       ) {
         const dmg = isRushingCharger
-          ? 3 + Math.max(1, chargerDamageBonus)
+          ? 5 + Math.max(1, chargerDamageBonus)
           : isHeavy
-            ? 2
-            : 1;
+            ? 4
+            : 2;
         if (isRushingCharger) {
           hitByCharger = true;
         }

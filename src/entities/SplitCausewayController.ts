@@ -2032,10 +2032,10 @@ export class SplitCausewayController {
 
     const gapAhead = squadZ - closestAliveZ;
     const speedBoost =
-      this.siegeDistance > 20.0 && closestAliveZ > -900000 && gapAhead > 16.5 ? 1.58 : 1.0;
+      this.siegeDistance > 20.0 && closestAliveZ > -900000 && gapAhead > 22.0 ? 1.16 : 1.0;
     const stepSpeed = this.marchSpeed * speedBoost;
     this.siegeDistance = Math.min(this.siegeColumnSpan, this.siegeDistance + stepSpeed * dt);
-    this.marchPhase += dt * 13.2 * (speedBoost > 1 ? 1.28 : 1.0);
+    this.marchPhase += dt * 8.8 * (speedBoost > 1 ? 1.12 : 1.0);
 
     for (let b = 0; b < this.barrelCount; b++) {
       if (this.barrelAlive[b] === 0) {
@@ -2143,7 +2143,7 @@ export class SplitCausewayController {
         const dx = targetX - this.unitX[i];
         const dz = Math.max(0.35, squadZ + 0.25 - uz);
         const dist = Math.hypot(dx, dz);
-        const breachMul = (this.unitRank[i] === 2 ? 1.16 : 1.32) * rushMul;
+        const breachMul = (this.unitRank[i] === 2 ? 1.0 : 1.06) * rushMul;
         const chargeStep = stepSpeed * this.unitSpeedMul[i] * breachMul * dt;
         const inv = 1 / Math.max(0.001, dist);
         this.unitX[i] = Math.max(
@@ -2715,7 +2715,7 @@ export class SplitCausewayController {
         Math.abs(ux - squadX) <= squadHalfW + unitRad;
 
       if (directClash) {
-        const dmg = isRushingCharger ? 4 + safeChargerBonus : isHeavy ? 4 : 2;
+        const dmg = isRushingCharger ? 5 + safeChargerBonus : isHeavy ? 5 : 2;
         if (isRushingCharger) {
           hitByCharger = true;
         }

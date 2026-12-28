@@ -48,7 +48,7 @@ describe('gateMath', () => {
     expect(posHit.deltaIncrements).toBe(1);
   });
 
-  it('allows shootable ADD gates to climb smoothly past +10 (+2 -> +12+) under sustained DPS with v8.2 steeper resistance', () => {
+  it('allows shootable ADD gates to climb smoothly past +10 (+2 -> +12+) under sustained DPS with v9.4 steeper resistance', () => {
     const res = applyGateBulletHit(
       {
         operator: 'ADD',
@@ -57,7 +57,7 @@ describe('gateMath', () => {
         damagePerIncrement: 4,
         isLocked: false,
       },
-      165
+      280
     );
     expect(res.value).toBeGreaterThanOrEqual(12);
     expect(res.value).toBeLessThanOrEqual(MAX_ADD_GATE_VALUE);
@@ -90,7 +90,7 @@ describe('gateMath', () => {
     // Sustained DPS pushes freely past X3.5+
     const stepUncapped = applyGateBulletHit(
       { ...startRed, value: 1.9, hitAccumulator: 0 },
-      1150
+      1850
     );
     expect(stepUncapped.value).toBeGreaterThan(3.5);
     expect(stepUncapped.value).toBeLessThanOrEqual(MAX_SHOOTABLE_MUL_VALUE);

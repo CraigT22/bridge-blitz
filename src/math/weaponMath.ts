@@ -3,7 +3,7 @@ import type { SkinThemeId, WeaponSpec, WeaponTierId } from '../core/types';
 export const WEAPON_LOCK_BONUS_COINS = 25;
 export const WEAPON_LOCK_BONUS_SQUAD = 1;
 export const MAX_WEAPON_OVERCHARGE = 3;
-export const WEAPON_OVERCHARGE_DPS_STEP = 0.18;
+export const WEAPON_OVERCHARGE_DPS_STEP = 0.14;
 
 const OVERCHARGE_MK_LABELS: readonly string[] = ['', 'MK-II', 'MK-III', 'MK-IV'];
 const OVERCHARGE_BADGE_SUFFIXES: readonly string[] = ['', ' ★II', ' ★III', ' ★IV'];
@@ -28,7 +28,7 @@ export const MAX_VISUAL_SOLDIERS = 40;
 export const MAX_ACTIVE_VOLLEY_EMITTERS = 26;
 export const OVERFLOW_SQUAD_COIN_BONUS = 10;
 export const COMMANDO_MODEL_SCALE = 1.66;
-export const BASE_SOLDIER_BULLET_DAMAGE = 2.75;
+export const BASE_SOLDIER_BULLET_DAMAGE = 2.30;
 export const PARALLEL_SHOT_RANGE = 48.0;
 
 export interface ParallelShotTrajectory {
@@ -59,9 +59,9 @@ export const WEAPON_SPECS: Readonly<Record<WeaponTierId, WeaponSpec>> = {
     name: 'Sidearm Pistol',
     shortBadge: 'Lv1 PISTOL',
     pattern: 'SINGLE',
-    fireRate: 3.4,
+    fireRate: 2.65,
     damageMultiplier: 1.0,
-    projectileSpeed: 31,
+    projectileSpeed: 24,
     pierceCount: 1,
     spreadRadians: 0.03,
     colorHex: 0x28f8dc,
@@ -72,9 +72,9 @@ export const WEAPON_SPECS: Readonly<Record<WeaponTierId, WeaponSpec>> = {
     name: 'Tactical SMG',
     shortBadge: 'Lv2 SMG',
     pattern: 'SINGLE',
-    fireRate: 5.0,
-    damageMultiplier: 1.06,
-    projectileSpeed: 35,
+    fireRate: 3.75,
+    damageMultiplier: 1.08,
+    projectileSpeed: 27,
     pierceCount: 1,
     spreadRadians: 0.042,
     colorHex: 0x18dcff,
@@ -85,9 +85,9 @@ export const WEAPON_SPECS: Readonly<Record<WeaponTierId, WeaponSpec>> = {
     name: 'Assault Rifle',
     shortBadge: 'Lv3 RIFLE',
     pattern: 'BURST_2',
-    fireRate: 4.5,
-    damageMultiplier: 1.45,
-    projectileSpeed: 38,
+    fireRate: 3.45,
+    damageMultiplier: 1.48,
+    projectileSpeed: 29,
     pierceCount: 1,
     spreadRadians: 0.038,
     colorHex: 0xff922b,
@@ -98,9 +98,9 @@ export const WEAPON_SPECS: Readonly<Record<WeaponTierId, WeaponSpec>> = {
     name: 'Rotary Minigun',
     shortBadge: 'Lv4 MINIGUN',
     pattern: 'TWIN_CONVERGE',
-    fireRate: 6.0,
-    damageMultiplier: 1.50,
-    projectileSpeed: 40,
+    fireRate: 4.55,
+    damageMultiplier: 1.54,
+    projectileSpeed: 31,
     pierceCount: 1,
     spreadRadians: 0.038,
     colorHex: 0xff4d6d,
@@ -111,13 +111,13 @@ export const WEAPON_SPECS: Readonly<Record<WeaponTierId, WeaponSpec>> = {
     name: 'Plasma Pulse Rifle',
     shortBadge: 'Lv5 PLASMA',
     pattern: 'PIERCING',
-    fireRate: 4.8,
-    damageMultiplier: 2.15,
-    projectileSpeed: 44,
+    fireRate: 3.75,
+    damageMultiplier: 2.20,
+    projectileSpeed: 34,
     pierceCount: 2,
     spreadRadians: 0.028,
     colorHex: 0x38f6ff,
-    bossArmorFactor: 1.20,
+    bossArmorFactor: 1.25,
   },
 };
 

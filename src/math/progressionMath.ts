@@ -50,20 +50,20 @@ export const DIFFICULTY_PROFILES: Readonly<Record<DifficultyTier, DifficultyProf
     label: 'Normal',
     shortBadge: 'NORMAL 1×',
     coinMultiplier: 1.0,
-    enemyHpMult: 0.60,
-    enemySpeedMult: 1.0,
-    waveCountMult: 1.65,
-    drumHpMult: 0.82,
-    gateCostMult: 0.82,
-    bossHpMult: 0.80,
-    bossTempoMult: 1.0,
-    threatCadenceMult: 1.0,
+    enemyHpMult: 1.35,
+    enemySpeedMult: 0.68,
+    waveCountMult: 1.20,
+    drumHpMult: 1.65,
+    gateCostMult: 2.10,
+    bossHpMult: 1.15,
+    bossTempoMult: 0.88,
+    threatCadenceMult: 0.92,
     enemyBoltDamage: 0,
     chargerDamageBonus: 0,
     enableWaveShooters: false,
-    enableWaveHeavies: false,
+    enableWaveHeavies: true,
     enableWaveChargers: false,
-    enableBruteAmbush: false,
+    enableBruteAmbush: true,
     midBruteCount: 2,
     gateDecayGraceSec: Infinity,
     lethalBarricadeCrash: false,
@@ -73,14 +73,14 @@ export const DIFFICULTY_PROFILES: Readonly<Record<DifficultyTier, DifficultyProf
     label: 'Hard',
     shortBadge: 'HARD 1.5×',
     coinMultiplier: 1.5,
-    enemyHpMult: 1.12,
-    enemySpeedMult: 1.10,
-    waveCountMult: 1.15,
-    drumHpMult: 1.15,
-    gateCostMult: 1.12,
-    bossHpMult: 1.12,
-    bossTempoMult: 1.14,
-    threatCadenceMult: 1.18,
+    enemyHpMult: 1.95,
+    enemySpeedMult: 0.78,
+    waveCountMult: 1.28,
+    drumHpMult: 2.15,
+    gateCostMult: 2.65,
+    bossHpMult: 1.38,
+    bossTempoMult: 1.0,
+    threatCadenceMult: 1.10,
     enemyBoltDamage: 0,
     chargerDamageBonus: 2,
     enableWaveShooters: false,
@@ -88,7 +88,7 @@ export const DIFFICULTY_PROFILES: Readonly<Record<DifficultyTier, DifficultyProf
     enableWaveChargers: true,
     enableBruteAmbush: true,
     midBruteCount: 2,
-    gateDecayGraceSec: 0.65,
+    gateDecayGraceSec: 0.72,
     lethalBarricadeCrash: true,
   },
   NIGHTMARE: {
@@ -96,14 +96,14 @@ export const DIFFICULTY_PROFILES: Readonly<Record<DifficultyTier, DifficultyProf
     label: 'Nightmare',
     shortBadge: 'NIGHTMARE 2.25×',
     coinMultiplier: 2.25,
-    enemyHpMult: 1.65,
-    enemySpeedMult: 1.22,
-    waveCountMult: 1.28,
-    drumHpMult: 1.45,
-    gateCostMult: 1.40,
-    bossHpMult: 1.36,
-    bossTempoMult: 1.30,
-    threatCadenceMult: 1.52,
+    enemyHpMult: 2.65,
+    enemySpeedMult: 0.88,
+    waveCountMult: 1.38,
+    drumHpMult: 2.75,
+    gateCostMult: 3.30,
+    bossHpMult: 1.58,
+    bossTempoMult: 1.15,
+    threatCadenceMult: 1.35,
     enemyBoltDamage: 0,
     chargerDamageBonus: 3,
     enableWaveShooters: false,
@@ -111,7 +111,7 @@ export const DIFFICULTY_PROFILES: Readonly<Record<DifficultyTier, DifficultyProf
     enableWaveChargers: true,
     enableBruteAmbush: true,
     midBruteCount: 3,
-    gateDecayGraceSec: 0.48,
+    gateDecayGraceSec: 0.55,
     lethalBarricadeCrash: true,
   },
 };
@@ -251,16 +251,16 @@ export function computeUpgradeCost(key: UpgradeKey, currentLevel: number): numbe
  */
 export function getFireRateMultiplier(level: number): number {
   const l = Math.max(0, level);
-  return 1 + (0.06 * l) / (1 + 0.032 * l) + Math.max(0, l - 10) * 0.018;
+  return 1 + (0.044 * l) / (1 + 0.038 * l) + Math.max(0, l - 10) * 0.012;
 }
 
 /**
- * Ordnance damage scaling (+9.5%/lv early tapering) plus an unbounded linear tail past Lv10
+ * Ordnance damage scaling (+7.5%/lv early tapering) plus an unbounded linear tail past Lv10
  * so high-tier investments meaningfully scale into late Campaign and Endless Nightmare sectors.
  */
 export function getBulletPowerMultiplier(level: number): number {
   const l = Math.max(0, level);
-  return 1 + (0.095 * l) / (1 + 0.025 * l) + Math.max(0, l - 10) * 0.045;
+  return 1 + (0.075 * l) / (1 + 0.030 * l) + Math.max(0, l - 10) * 0.032;
 }
 
 export function getStartingSquadCount(level: number): number {
@@ -429,18 +429,16 @@ export interface WeaponEvolutionMilestone {
 }
 
 /**
- * v8.9.0 Permanent Starter Weapon Evolution milestones unlocked via Damage (`bulletPower`) upgrades:
- * - Lv0..3  -> Tier 1 (Sidearm Pistol / Star Wand)
- * - Lv4..8  -> Tier 2 (Tactical SMG / Uni-Horn)
- * - Lv9..14 -> Tier 3 (Assault Rifle / Wing Wand)
- * - Lv15+   -> Tier 4 (Rotary Minigun / Prism Horn)
- * Tier 5 (Plasma Pulse / Starlight Cannon) remains the pinnacle mid-run pickup!
+ * v9.4.0 Permanent Starter Weapon Evolution milestones unlocked via Damage (`bulletPower`) upgrades:
+ * - Lv0..4 -> Tier 1 (Sidearm Pistol / Star Wand)
+ * - Lv5+   -> Tier 2 (Tactical SMG / Spiral Unicorn Horn)
+ * Tier 3 (Assault Rifle / Wing Wand), Tier 4 (Rotary Minigun / Prism Horn), and Tier 5
+ * (Plasma Pulse / Royal Alicorn) are earned mid-run from weapon stacks & pods so every run
+ * builds up from scrappy to powerful!
  */
 export const STARTER_WEAPON_EVOLUTION_MILESTONES: ReadonlyArray<WeaponEvolutionMilestone> = [
   { requiredBulletPowerLevel: 0, tier: 1 },
-  { requiredBulletPowerLevel: 4, tier: 2 },
-  { requiredBulletPowerLevel: 9, tier: 3 },
-  { requiredBulletPowerLevel: 15, tier: 4 },
+  { requiredBulletPowerLevel: 5, tier: 2 },
 ];
 
 export function getStarterWeaponTier(bulletPowerLevel: number): WeaponTierId {
@@ -610,7 +608,7 @@ export interface GemEvolutionJumpOffer {
 /**
  * Returns an optional Star Gem Evolution Jump offer on the Damage card when bulletPower is
  * within 1..GEM_EVOLVE_MAX_GAP (1..2) levels of the next starter weapon evolution milestone
- * (Lv4 -> Tier 2, Lv9 -> Tier 3, Lv15 -> Tier 4). Cost = remainingLevels * targetTier.
+ * (v9.4.0 cap: Lv5 -> Tier 2; Tier 3/4/5 earned mid-run). Cost = remainingLevels * targetTier.
  */
 export function getGemEvolutionJumpOffer(
   bulletPowerLevel: number

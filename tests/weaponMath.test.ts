@@ -60,27 +60,27 @@ describe('weaponMath', () => {
     expect(mk2.lockedBonusTriggered).toBe(false);
     expect(mk2.bonusCoins).toBe(0);
     expect(mk2.bonusSquad).toBe(0);
-    expect(mk2.bannerText).toBe('OVERCHARGE MK-II! +18% DPS');
+    expect(mk2.bannerText).toBe('OVERCHARGE MK-II! +14% DPS');
 
     const mk3 = resolveWeaponPickup(5, 3, 'TACTICAL', 1);
     expect(mk3.equippedTier).toBe(5);
     expect(mk3.overchargeRank).toBe(2);
     expect(mk3.upgraded).toBe(true);
     expect(mk3.overcharged).toBe(true);
-    expect(mk3.bannerText).toBe('OVERCHARGE MK-III! +18% DPS');
+    expect(mk3.bannerText).toBe('OVERCHARGE MK-III! +14% DPS');
 
     const mk4 = resolveWeaponPickup(5, 5, 'TACTICAL', 2);
     expect(mk4.equippedTier).toBe(5);
     expect(mk4.overchargeRank).toBe(3);
     expect(mk4.upgraded).toBe(true);
     expect(mk4.overcharged).toBe(true);
-    expect(mk4.bannerText).toBe('OVERCHARGE MK-IV! +18% DPS');
+    expect(mk4.bannerText).toBe('OVERCHARGE MK-IV! +14% DPS');
 
     // Unicorn themed Overcharge banner
     const uniMk2 = resolveWeaponPickup(5, 2, 'UNICORN', 0);
     expect(uniMk2.overchargeRank).toBe(1);
     expect(uniMk2.overcharged).toBe(true);
-    expect(uniMk2.bannerText).toBe('MAGIC OVERCHARGE MK-II! +18% DPS');
+    expect(uniMk2.bannerText).toBe('MAGIC OVERCHARGE MK-II! +14% DPS');
 
     // Invalid/out-of-bounds currentOvercharge values sanitize cleanly
     expect(resolveWeaponPickup(5, 2, 'TACTICAL', -3).overchargeRank).toBe(1);
@@ -109,17 +109,17 @@ describe('weaponMath', () => {
     expect(maxUni.bannerText).toBe('MAX ALICORN MK-IV! +25 COINS');
   });
 
-  it('formats Tactical & Unicorn weapon badges and scales computeSquadVolleyPlan DPS by exact +18% per Overcharge rank', () => {
+  it('formats Tactical & Unicorn weapon badges and scales computeSquadVolleyPlan DPS by exact +14% per Overcharge rank', () => {
     expect(MAX_WEAPON_OVERCHARGE).toBe(3);
-    expect(WEAPON_OVERCHARGE_DPS_STEP).toBeCloseTo(0.18, 6);
+    expect(WEAPON_OVERCHARGE_DPS_STEP).toBeCloseTo(0.14, 6);
 
     expect(getWeaponOverchargeMultiplier(0)).toBeCloseTo(1.0, 5);
-    expect(getWeaponOverchargeMultiplier(1)).toBeCloseTo(1.18, 5);
-    expect(getWeaponOverchargeMultiplier(2)).toBeCloseTo(1.36, 5);
-    expect(getWeaponOverchargeMultiplier(3)).toBeCloseTo(1.54, 5);
+    expect(getWeaponOverchargeMultiplier(1)).toBeCloseTo(1.14, 5);
+    expect(getWeaponOverchargeMultiplier(2)).toBeCloseTo(1.28, 5);
+    expect(getWeaponOverchargeMultiplier(3)).toBeCloseTo(1.42, 5);
     expect(getWeaponOverchargeMultiplier(-2)).toBeCloseTo(1.0, 5);
-    expect(getWeaponOverchargeMultiplier(1.9)).toBeCloseTo(1.18, 5);
-    expect(getWeaponOverchargeMultiplier(99)).toBeCloseTo(1.54, 5);
+    expect(getWeaponOverchargeMultiplier(1.9)).toBeCloseTo(1.14, 5);
+    expect(getWeaponOverchargeMultiplier(99)).toBeCloseTo(1.42, 5);
     expect(getWeaponOverchargeMultiplier(Number.NaN)).toBeCloseTo(1.0, 5);
     expect(getWeaponOverchargeMultiplier(Number.POSITIVE_INFINITY)).toBeCloseTo(1.0, 5);
 
