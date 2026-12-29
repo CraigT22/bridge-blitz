@@ -19,8 +19,8 @@ import {
   type ParallelShotTrajectory,
 } from '../math/weaponMath';
 
-/** v9.4.0 Weightier, tactical forward march speed (~35% calmer than v8.0's 7.7 m/s). */
-export const SQUAD_MARCH_SPEED = 5.0;
+/** v9.4.1 Harmonized tactical forward march speed (5.6 m/s -> crisp ~70-80s viaduct runs). */
+export const SQUAD_MARCH_SPEED = 5.6;
 
 const GOLDEN_RATIO_CONJ = 0.6180339887498949;
 const _slotOffset = { x: 0, z: 0 };
@@ -193,7 +193,7 @@ export class SquadController {
       this.z -= SQUAD_MARCH_SPEED * dt;
     }
     if (animateMarch || absVel > 0.35) {
-      const strideRate = animateMarch ? 0.78 : Math.min(0.84, 0.32 + absVel * 0.10);
+      const strideRate = animateMarch ? 0.86 : Math.min(0.90, 0.34 + absVel * 0.10);
       this.marchPhase += dt * strideRate;
       this.barrelSpinAngle += dt * (this.weaponTier === 4 ? 19.0 : 3.2);
     } else {

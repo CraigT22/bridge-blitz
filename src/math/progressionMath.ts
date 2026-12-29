@@ -50,14 +50,14 @@ export const DIFFICULTY_PROFILES: Readonly<Record<DifficultyTier, DifficultyProf
     label: 'Normal',
     shortBadge: 'NORMAL 1×',
     coinMultiplier: 1.0,
-    enemyHpMult: 1.35,
-    enemySpeedMult: 0.68,
-    waveCountMult: 1.20,
-    drumHpMult: 1.65,
-    gateCostMult: 2.10,
-    bossHpMult: 1.15,
-    bossTempoMult: 0.88,
-    threatCadenceMult: 0.92,
+    enemyHpMult: 1.30,
+    enemySpeedMult: 0.74,
+    waveCountMult: 1.15,
+    drumHpMult: 1.05,
+    gateCostMult: 1.85,
+    bossHpMult: 1.05,
+    bossTempoMult: 0.92,
+    threatCadenceMult: 0.95,
     enemyBoltDamage: 0,
     chargerDamageBonus: 0,
     enableWaveShooters: false,
@@ -73,14 +73,14 @@ export const DIFFICULTY_PROFILES: Readonly<Record<DifficultyTier, DifficultyProf
     label: 'Hard',
     shortBadge: 'HARD 1.5×',
     coinMultiplier: 1.5,
-    enemyHpMult: 1.95,
-    enemySpeedMult: 0.78,
-    waveCountMult: 1.28,
-    drumHpMult: 2.15,
-    gateCostMult: 2.65,
-    bossHpMult: 1.38,
-    bossTempoMult: 1.0,
-    threatCadenceMult: 1.10,
+    enemyHpMult: 1.80,
+    enemySpeedMult: 0.84,
+    waveCountMult: 1.25,
+    drumHpMult: 1.48,
+    gateCostMult: 2.35,
+    bossHpMult: 1.32,
+    bossTempoMult: 1.04,
+    threatCadenceMult: 1.12,
     enemyBoltDamage: 0,
     chargerDamageBonus: 2,
     enableWaveShooters: false,
@@ -96,13 +96,13 @@ export const DIFFICULTY_PROFILES: Readonly<Record<DifficultyTier, DifficultyProf
     label: 'Nightmare',
     shortBadge: 'NIGHTMARE 2.25×',
     coinMultiplier: 2.25,
-    enemyHpMult: 2.65,
-    enemySpeedMult: 0.88,
-    waveCountMult: 1.38,
-    drumHpMult: 2.75,
-    gateCostMult: 3.30,
-    bossHpMult: 1.58,
-    bossTempoMult: 1.15,
+    enemyHpMult: 2.40,
+    enemySpeedMult: 0.94,
+    waveCountMult: 1.36,
+    drumHpMult: 1.98,
+    gateCostMult: 2.95,
+    bossHpMult: 1.55,
+    bossTempoMult: 1.18,
     threatCadenceMult: 1.35,
     enemyBoltDamage: 0,
     chargerDamageBonus: 3,
@@ -251,16 +251,16 @@ export function computeUpgradeCost(key: UpgradeKey, currentLevel: number): numbe
  */
 export function getFireRateMultiplier(level: number): number {
   const l = Math.max(0, level);
-  return 1 + (0.044 * l) / (1 + 0.038 * l) + Math.max(0, l - 10) * 0.012;
+  return 1 + (0.040 * l) / (1 + 0.040 * l) + Math.max(0, l - 10) * 0.010;
 }
 
 /**
- * Ordnance damage scaling (+7.5%/lv early tapering) plus an unbounded linear tail past Lv10
+ * Ordnance damage scaling (+6.8%/lv early tapering) plus an unbounded linear tail past Lv10
  * so high-tier investments meaningfully scale into late Campaign and Endless Nightmare sectors.
  */
 export function getBulletPowerMultiplier(level: number): number {
   const l = Math.max(0, level);
-  return 1 + (0.075 * l) / (1 + 0.030 * l) + Math.max(0, l - 10) * 0.032;
+  return 1 + (0.068 * l) / (1 + 0.034 * l) + Math.max(0, l - 10) * 0.024;
 }
 
 export function getStartingSquadCount(level: number): number {

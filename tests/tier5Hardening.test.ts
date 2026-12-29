@@ -1467,7 +1467,7 @@ describe('Tier 5 WCR-07: Drop #8 post-MK-IV overflow through Split slide-out pic
             false
           );
           let claimed = false;
-          for (let tick = 0; tick < 60 && !claimed; tick++) {
+          for (let tick = 0; tick < 140 && !claimed; tick++) {
             controller.updateSlidePickups(
               1 / 60,
               controller.leftLaneCenterX,
@@ -1506,7 +1506,7 @@ describe('Tier 5 WCR-07: Drop #8 post-MK-IV overflow through Split slide-out pic
 
         let drop8Claimed = false;
         let overflowCoinsAwarded = 0;
-        for (let tick = 0; tick < 60 && !drop8Claimed; tick++) {
+        for (let tick = 0; tick < 140 && !drop8Claimed; tick++) {
           controller.updateSlidePickups(
             1 / 60,
             controller.leftLaneCenterX,

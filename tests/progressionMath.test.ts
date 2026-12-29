@@ -39,8 +39,8 @@ describe('progressionMath', () => {
   it('computes diminishing-returns multipliers with unbounded late-level tail past Lv10 and caps startingSquad at 8', () => {
     expect(MAX_STARTING_SQUAD_LEVEL).toBe(8);
     expect(getFireRateMultiplier(0)).toBe(1);
-    expect(getFireRateMultiplier(4)).toBeCloseTo(1 + (0.044 * 4) / (1 + 0.038 * 4), 5);
-    expect(getBulletPowerMultiplier(2)).toBeCloseTo(1 + (0.075 * 2) / (1 + 0.030 * 2), 5);
+    expect(getFireRateMultiplier(4)).toBeCloseTo(1 + (0.040 * 4) / (1 + 0.040 * 4), 5);
+    expect(getBulletPowerMultiplier(2)).toBeCloseTo(1 + (0.068 * 2) / (1 + 0.034 * 2), 5);
     expect(getWarChestMultiplier(4)).toBeCloseTo(1 + (0.10 * 4) / (1 + 0.025 * 4), 5);
 
     // Diminishing returns early (lv0->1 > lv8->9) + sustained unbounded linear tail past lv10
@@ -49,14 +49,14 @@ describe('progressionMath', () => {
     const fireTail = getFireRateMultiplier(20) - getFireRateMultiplier(10);
     expect(fireGainMid).toBeGreaterThan(0);
     expect(fireGainMid).toBeLessThan(fireGainEarly);
-    expect(fireTail).toBeGreaterThan(0.12);
+    expect(fireTail).toBeGreaterThan(0.10);
 
     const powerGainEarly = getBulletPowerMultiplier(1) - getBulletPowerMultiplier(0);
     const powerGainMid = getBulletPowerMultiplier(9) - getBulletPowerMultiplier(8);
     const powerTail = getBulletPowerMultiplier(20) - getBulletPowerMultiplier(10);
     expect(powerGainMid).toBeGreaterThan(0);
     expect(powerGainMid).toBeLessThan(powerGainEarly);
-    expect(powerTail).toBeGreaterThan(0.32);
+    expect(powerTail).toBeGreaterThan(0.24);
 
     expect(getStartingSquadCount(0)).toBe(1);
     expect(getStartingSquadCount(MAX_STARTING_SQUAD_LEVEL)).toBe(9);
@@ -225,10 +225,12 @@ describe('progressionMath', () => {
     expect(nightmare.lethalBarricadeCrash).toBe(true);
     expect(normS1.boss.maxHp).toBe(Math.round(16000 * normal.bossHpMult));
     expect(normS1.boss.salvoDamage).toBe(0);
-    expect(normS1.trackLength).toBe(684);
+    expect(normS1.trackLength).toBe(384);
     expect(normS1.enemyWaves).toHaveLength(6);
     expect(normS1.wildcardOrbs).toHaveLength(4);
     expect(normS1.midBrutes).toHaveLength(2);
+    expect(hardS1.midBrutes![0].maxHp).toBeGreaterThan(normS1.midBrutes![0].maxHp);
+    expect(hardS1.supplyDrums[0].hp).toBeGreaterThan(normS1.supplyDrums[0].hp);
     expect(normS1.midBrutes![0].initialX).toBeLessThan(0);
     expect(normS1.midBrutes![1].initialX).toBeGreaterThan(0);
     expect(normS1.midBrutes![0].z).toBe(normS1.midBrutes![1].z);
@@ -262,7 +264,7 @@ describe('progressionMath', () => {
     expect(normS1.enemyWaves[normS1.enemyWaves.length - 1].count).toBeLessThanOrEqual(380);
     expect(normS1.enemyWaves.some((w) => (w.explosiveBarrels ?? 0) >= 2)).toBe(true);
     expect(normS1.enemyWaves.some((w) => (w.goldenRunners ?? 0) >= 1)).toBe(true);
-    expect(normS1.enemyWaves[0].hpPerEnemy).toBeGreaterThanOrEqual(12);
+    expect(normS1.enemyWaves[0].hpPerEnemy).toBeGreaterThanOrEqual(14);
 
     // Proportional barricade crash attrition on Normal preserves surviving squad rather than 1-frame wipeout
     const { computeBarricadeCrashAttrition } = await import('../src/entities/TireWeaponStack');
@@ -291,16 +293,17 @@ describe('progressionMath', () => {
     expect(nmS1.enemyWaves[0].hpPerEnemy).toBeGreaterThan(hardS1.enemyWaves[0].hpPerEnemy);
     expect(nmS1.boss.salvoInterval).toBeLessThan(hardS1.boss.salvoInterval);
 
-    // Split Causeway Normal & Hard parity: zero shooters, Heavies active on Normal, 2 Goliaths, calm river speed
+    // Split Causeway Normal & Hard parity: zero shooters, Heavies active on Normal, 2 Goliaths, harmonized ~3.8-4.5 m/s speed
     const normSplit = applyDifficultyToStage(CAMPAIGN_STAGES[1], 'NORMAL');
     const hardSplit = applyDifficultyToStage(CAMPAIGN_STAGES[1], 'HARD');
     expect(normSplit.splitCauseway).toBeDefined();
     expect(normSplit.splitCauseway!.goliathSpawns).toHaveLength(2);
     expect(hardSplit.splitCauseway!.goliathSpawns).toHaveLength(3);
-    expect(normSplit.splitCauseway!.rightEchelons[0].startZ).toBe(34);
-    expect(normSplit.splitCauseway!.leftQueue[0].barrelHp).toBeGreaterThanOrEqual(85);
-    expect(normSplit.splitCauseway!.marchSpeed).toBeGreaterThanOrEqual(2.0);
-    expect(normSplit.splitCauseway!.marchSpeed).toBeLessThanOrEqual(2.85);
+    expect(normSplit.splitCauseway!.rightEchelons[0].startZ).toBe(24);
+    expect(normSplit.splitCauseway!.leftQueue[0].barrelHp).toBeGreaterThanOrEqual(150);
+    expect(normSplit.splitCauseway!.leftQueue[27].barrelHp).toBeLessThanOrEqual(30000);
+    expect(normSplit.splitCauseway!.marchSpeed).toBeGreaterThanOrEqual(3.7);
+    expect(normSplit.splitCauseway!.marchSpeed).toBeLessThanOrEqual(4.6);
     expect(normSplit.splitCauseway!.rightEchelons.some((e) => e.rank === 2)).toBe(true);
     expect(normSplit.splitCauseway!.rightEchelons.every((e) => (e.shooterRatio ?? 0) === 0)).toBe(true);
     expect(hardSplit.splitCauseway!.rightEchelons.every((e) => (e.shooterRatio ?? 0) === 0)).toBe(true);

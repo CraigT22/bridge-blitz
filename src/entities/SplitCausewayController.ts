@@ -59,11 +59,11 @@ const MAX_SPLIT_BARRELS = 12;
 const CELEBRATION_SPARK_COUNT = 14;
 const SPLIT_CHARGER_TELEGRAPH_BASE_SEC = 0.56;
 const SPLIT_QUEUE_ADVANCE_LOCK_SEC = 0.10;
-const SPLIT_QUEUE_SLIDE_DECAY = 18.0;
+const SPLIT_QUEUE_SLIDE_DECAY = 4.8;
 const MAX_SPLIT_SLIDE_PICKUPS = 12;
-const SLIDE_PICKUP_SPEED_Z = 18.0;
+const SLIDE_PICKUP_SPEED_Z = 5.6;
 const SLIDE_PICKUP_LINGER_EXPIRE_SEC = 3.0;
-const SLIDE_PICKUP_MAX_TOTAL_AGE_SEC = 6.0;
+const SLIDE_PICKUP_MAX_TOTAL_AGE_SEC = 8.0;
 const SLIDE_PICKUP_CLAIM_PAD_X = 1.45;
 const SLIDE_PICKUP_CLAIM_HALF_Z = 1.65;
 
@@ -1941,7 +1941,7 @@ export class SplitCausewayController {
     this.spinClock += dt * 2.4;
 
     const beltSpeed =
-      0.48 + Math.min(2.2, Math.max(this.slideProgress, this.rightSlideProgress)) * 3.8;
+      0.28 + Math.min(1.2, Math.max(this.slideProgress, this.rightSlideProgress)) * 0.65;
     this.conveyorBeltTex.offset.y = (this.conveyorBeltTex.offset.y + dt * beltSpeed) % 1;
 
     if (this.retractedForBoss) {
@@ -2018,7 +2018,7 @@ export class SplitCausewayController {
       return;
     }
 
-    // Keep the Walled Enemy River surging smoothly whenever gap ahead of squad > 16.5m
+    // Keep the Walled Enemy River flowing steadily whenever gap ahead of squad > 18m
     let closestAliveZ = -999999;
     for (let i = 0; i < this.totalTroopers; i++) {
       if (
@@ -2032,10 +2032,10 @@ export class SplitCausewayController {
 
     const gapAhead = squadZ - closestAliveZ;
     const speedBoost =
-      this.siegeDistance > 20.0 && closestAliveZ > -900000 && gapAhead > 22.0 ? 1.16 : 1.0;
+      this.siegeDistance > 16.0 && closestAliveZ > -900000 && gapAhead > 18.0 ? 1.22 : 1.0;
     const stepSpeed = this.marchSpeed * speedBoost;
     this.siegeDistance = Math.min(this.siegeColumnSpan, this.siegeDistance + stepSpeed * dt);
-    this.marchPhase += dt * 8.8 * (speedBoost > 1 ? 1.12 : 1.0);
+    this.marchPhase += dt * 10.6 * (speedBoost > 1 ? 1.14 : 1.0);
 
     for (let b = 0; b < this.barrelCount; b++) {
       if (this.barrelAlive[b] === 0) {
@@ -2357,10 +2357,11 @@ export class SplitCausewayController {
       return _missResult;
     }
 
+    const frontBayZ = this.sectorBaseZ - evalSplitQueueOffsetZ(0);
     const barrelZ = this.sectorBaseZ - evalSplitQueueOffsetZ(this.slideProgress);
     const minZ = Math.min(bz, prevBz) - 1.25;
     const maxZ = Math.max(bz, prevBz) + 1.25;
-    if (barrelZ < minZ || barrelZ > maxZ) {
+    if (frontBayZ < minZ || barrelZ > maxZ) {
       return _missResult;
     }
     if (Math.abs(bx - this._leftLaneCenterX) > this.leftBarrelHitHalfWidthX) {
@@ -2433,10 +2434,11 @@ export class SplitCausewayController {
       return _missResult;
     }
 
+    const frontBayZ = this.sectorBaseZ - evalSplitQueueOffsetZ(0);
     const barrelZ = this.sectorBaseZ - evalSplitQueueOffsetZ(this.rightSlideProgress);
     const minZ = Math.min(bz, prevBz) - 1.25;
     const maxZ = Math.max(bz, prevBz) + 1.25;
-    if (barrelZ < minZ || barrelZ > maxZ) {
+    if (frontBayZ < minZ || barrelZ > maxZ) {
       return _missResult;
     }
     if (Math.abs(bx - RIGHT_VAULT_CENTER_X) > THREE_LANE_BARREL_HIT_HALF_WIDTH_X) {

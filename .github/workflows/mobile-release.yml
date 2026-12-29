@@ -109,14 +109,14 @@ jobs:
       - name: Publish APK to GitHub Releases
         uses: softprops/action-gh-release@v2
         with:
-          tag_name: v9.4.0
-          name: Bridge Blitz v9.4.0 — Weightier Pacing, Real Normal Challenge & Anti-Snowball Rebalance APK
+          tag_name: v9.4.1
+          name: Bridge Blitz v9.4.1 — Harmonized Split Lane Speeds, Re-Curved TTKs & 70s Stage Pacing APK
           body: |
-            ### Bridge Blitz v9.4.0 — Pacing & Difficulty Rebalance (`versionCode 33`)
-            - **Direct Chrome Download (installs cleanly over previous versions while keeping saved progress!)**: [BridgeBlitz-Pixel10XL.apk](https://raw.githubusercontent.com/CraigT22/bridge-blitz/gh-pages/download/BridgeBlitz-Pixel10XL.apk?v=33)
-            - **What's New in v9.4.0**:
-              - **~35% Calmer, Weightier Pacing**: Slowed Standard Bridge march (`7.7 → 5.0 m/s`), calmed Split Causeway river (`2.05–2.85 m/s` on Normal, removing the frantic `1.58×` rear surge sprint and post-divider rush), and smoothed weapon fire rates and bolt velocities (`24–34 m/s`) so HP ticks read crisply and you have real time to aim, bait Giants, and weave lanes.
-              - **Real Challenge on Normal (Plus Steeper Hard & Nightmare)**: Raised effective enemy, tire-stack, drum, and Boss toughness across Normal (`enemyHpMult 1.35`, `drumHpMult 1.65`, `gateCostMult 2.10`, `bossHpMult 1.15`), re-enabled **Armored Heavies** across Normal Standard & Split stages, added a **2nd Goliath** (`44%` and `78%`) to Normal Split Causeway, increased Heavy/Charger contact lethality, and eliminated early Beat 1 gate snowballing (`+37` at 7% progress is gone!).
-              - **Anti-Snowball Tier 2 Starter Cap**: Permanent hub weapon evolution now caps at **Tier 2 (`Lv2 SMG / Spiral Horn` at Damage Lv5)** so Tier 3 Assault/Starlance, Tier 4 Minigun/Prism, and Tier 5 Plasma/Alicorn are earned mid-run on every stage, alongside tightened permanent Fire Rate / Damage upgrade slopes and `14%` Overcharge ranks (`MK-II → MK-IV`).
-              - **100% Save Compatible**: Installs cleanly over `v9.3.0` (`versionCode 32`) with your existing `bridge_blitz_save_v1` coins, Star Gems, stage unlocks, upgrades, and `QUALITY: HD / MED` setting intact.
+            ### Bridge Blitz v9.4.1 — Harmonized Split Pacing & Unified Balance (`versionCode 34`)
+            - **Direct Chrome Download (installs cleanly over previous versions while keeping saved progress!)**: [BridgeBlitz-Pixel10XL.apk](https://raw.githubusercontent.com/CraigT22/bridge-blitz/gh-pages/download/BridgeBlitz-Pixel10XL.apk?v=34)
+            - **What's New in v9.4.1**:
+              - **Matched Split Causeway Lane Speeds**: Eliminated the 9.5× speed mismatch between the enemy river and the crate/add-a-soldier conveyor. Split enemies now advance at a purposeful `~3.85–4.55 m/s` (first contact in `~5.8s` instead of `16.3s`, Goliaths marching WITH the horde at `~3.2–3.7 m/s`), while broken crate & add-a-soldier gate pickups glide smoothly down the conveyor at `5.6 m/s` (down from `18.0 m/s`) and incoming queue bays roll forward smoothly (`SPLIT_QUEUE_SLIDE_DECAY 18.0 → 4.8`).
+              - **Re-Curved Crate, Enemy, Giant & Boss TTKs**: Fixed the `0.4s` early-crate machine-gun pop → `286,000 HP` late-crate brick wall on Split Causeway with a smooth, reachable 28-node curve (`189 → 15,540 HP` on S1 Normal so Lv4/Lv5 weapons & Overcharge are genuinely earnable mid-run) and crackable `714 → 13,230 HP` Right Mega-Vaults. Raised Normal early drum (`97 HP`) & grunt (`16–33 HP`) durability so early targets don't vaporize in 1 frame, and fixed the Normal vs Hard Twin Giant HP inversion (`4,300×2` Normal → `6,030×2` Hard).
+              - **Tight ~68–76s Stage Length Across Both Boards**: Trimmed bloated 2.5–3.3 minute runs down to a punchy `~68–76s` (`384–490m` Standard Bridge at `5.6 m/s`; `~289–295m` Split Causeway at `~3.85–4.5 m/s`).
+              - **100% Save Compatible**: Installs cleanly over `v9.4.0` (`versionCode 33`) keeping all saved coins, Star Gems, unlocks, upgrades, and settings.
           files: BridgeBlitz-Pixel10XL.apk

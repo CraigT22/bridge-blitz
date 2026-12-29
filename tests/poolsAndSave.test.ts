@@ -167,8 +167,8 @@ describe('ObjectPool & Core State Integrity', () => {
     for (let i = 0; i < CAMPAIGN_STAGES.length; i++) {
       const stage = CAMPAIGN_STAGES[i];
       expect(stage.stageNumber).toBe(i + 1);
-      expect(stage.trackLength).toBeGreaterThanOrEqual(740);
-      expect(stage.trackLength).toBeLessThanOrEqual(920);
+      expect(stage.trackLength).toBeGreaterThanOrEqual(390);
+      expect(stage.trackLength).toBeLessThanOrEqual(510);
       expect(stage.supplyDrums.length).toBeGreaterThanOrEqual(24);
       expect(stage.supplyDrums[0].z).toBeGreaterThanOrEqual(-32);
       expect(stage.supplyDrums.every((d) => (d.rollSpeed ?? 0) > 0)).toBe(true);
@@ -218,12 +218,13 @@ describe('ObjectPool & Core State Integrity', () => {
         expect(stage.splitCauseway!.rightEchelons[0].rows).toBeGreaterThanOrEqual(5);
         expect(stage.splitCauseway!.rightEchelons.every((e) => (e.shooterRatio ?? 0) === 0)).toBe(true);
         expect(stage.splitCauseway!.goliathSpawns.length).toBe(3);
-        expect(stage.splitCauseway!.marchSpeed).toBeGreaterThanOrEqual(2.65);
-        expect(stage.splitCauseway!.marchSpeed).toBeLessThanOrEqual(3.6);
-        expect(stage.splitCauseway!.leftQueue[0].barrelHp).toBeGreaterThanOrEqual(48);
-        expect(stage.splitCauseway!.leftQueue[27].barrelHp).toBeGreaterThanOrEqual(40000);
-        expect(stage.splitCauseway!.goliathSpawns[0].speed).toBeGreaterThanOrEqual(2.2);
-        expect(stage.splitCauseway!.goliathSpawns[0].speed).toBeLessThanOrEqual(3.2);
+        expect(stage.splitCauseway!.marchSpeed).toBeGreaterThanOrEqual(3.8);
+        expect(stage.splitCauseway!.marchSpeed).toBeLessThanOrEqual(4.6);
+        expect(stage.splitCauseway!.leftQueue[0].barrelHp).toBeGreaterThanOrEqual(150);
+        expect(stage.splitCauseway!.leftQueue[27].barrelHp).toBeGreaterThanOrEqual(12000);
+        expect(stage.splitCauseway!.leftQueue[27].barrelHp).toBeLessThanOrEqual(55000);
+        expect(stage.splitCauseway!.goliathSpawns[0].speed).toBeGreaterThanOrEqual(3.1);
+        expect(stage.splitCauseway!.goliathSpawns[0].speed).toBeLessThanOrEqual(3.8);
       }
 
       seenChassis.add(stage.boss.chassis);
@@ -243,8 +244,8 @@ describe('ObjectPool & Core State Integrity', () => {
     });
     expect(split1.boss.salvoLanes).toBe(2);
     expect(split2.boss.salvoLanes).toBe(2);
-    expect(split1.splitCauseway!.marchSpeed).toBeGreaterThanOrEqual(2.5);
-    expect(split1.splitCauseway!.marchSpeed).toBeLessThanOrEqual(3.6);
+    expect(split1.splitCauseway!.marchSpeed).toBeGreaterThanOrEqual(3.8);
+    expect(split1.splitCauseway!.marchSpeed).toBeLessThanOrEqual(4.6);
     expect(split6.splitCauseway!.marchSpeed).toBeGreaterThan(split1.splitCauseway!.marchSpeed);
     expect(split6.boss.maxHp).toBeGreaterThan(split1.boss.maxHp);
 
@@ -1480,8 +1481,8 @@ describe('ObjectPool & Core State Integrity', () => {
       );
       expect(ctrl.activeSlidePickupCount).toBe(1);
 
-      // Slide 0.60s (10.8m at 18 m/s) while squad is far away on the right -> arrives without claiming
-      for (let i = 0; i < 6; i++) {
+      // Slide 2.0s (10.8m at 5.6 m/s -> arrives in 1.93s) while squad is far away on the right -> arrives without claiming
+      for (let i = 0; i < 20; i++) {
         ctrl.updateSlidePickups(0.1, 3.5, 0, 1.0, (c) => claimed.push(c));
       }
       expect(claimed).toHaveLength(0);
@@ -1494,18 +1495,18 @@ describe('ObjectPool & Core State Integrity', () => {
       expect(claimed[0].isRightMegaVault).toBe(false);
       expect(ctrl.activeSlidePickupCount).toBe(0);
 
-      // Untouched WEAPON and COINS pickups stay alive at 2.0s and expire cleanly past 3.0s linger
+      // Untouched WEAPON and COINS pickups (-9.0m @ 5.6 m/s = 1.61s travel) stay alive at 3.6s (2.0s linger) and expire cleanly past 3.0s linger
       ctrl.spawnSlideOutReward(ctrl.leftLaneCenterX, -9.0, { kind: 'WEAPON', weaponTier: 3 }, false);
       ctrl.spawnSlideOutReward(RIGHT_VAULT_CENTER_X, -9.0, { kind: 'COINS', coins: 250 }, true);
       expect(ctrl.activeSlidePickupCount).toBe(2);
 
-      for (let i = 0; i < 20; i++) {
+      for (let i = 0; i < 36; i++) {
         ctrl.updateSlidePickups(0.1, 0, 0, 0.5, (c) => claimed.push(c));
       }
       expect(ctrl.activeSlidePickupCount).toBe(2);
       expect(claimed).toHaveLength(1);
 
-      for (let i = 0; i < 18; i++) {
+      for (let i = 0; i < 15; i++) {
         ctrl.updateSlidePickups(0.1, 0, 0, 0.5, (c) => claimed.push(c));
       }
       expect(ctrl.activeSlidePickupCount).toBe(0);
