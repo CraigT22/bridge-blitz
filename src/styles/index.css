@@ -307,6 +307,33 @@ button {
   background: rgba(6, 10, 16, 0.88);
 }
 
+.boss-hud__callout {
+  margin-top: 6px;
+  text-align: center;
+  font-family: var(--font-display);
+  font-size: 13px;
+  font-weight: 900;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  padding: 2px 8px;
+  border-radius: 3px;
+  background: rgba(5, 10, 18, 0.88);
+  text-shadow: 0 1px 4px rgba(0, 0, 0, 0.92);
+  color: #ffd866;
+}
+
+.boss-hud__callout.boss-hud__callout--negative {
+  color: #ff587a;
+}
+
+.boss-hud__callout.boss-hud__callout--gold {
+  color: #ffd866;
+}
+
+.boss-hud__callout.boss-hud__callout--cyan {
+  color: #48f6ff;
+}
+
 /* Pooled Floating Combat Text */
 .combat-text-layer {
   position: absolute;

@@ -176,6 +176,9 @@ export class HudController {
   private readonly bossHpEl = mustEl<HTMLElement>('boss-hp-text');
   private readonly bossFillEl = mustEl<HTMLElement>('boss-hp-fill');
   private readonly bossSegmentsEl = mustEl<HTMLElement>('boss-hp-segments');
+  private readonly bossCalloutEl: HTMLElement | null =
+    typeof document !== 'undefined' ? document.getElementById('boss-callout') : null;
+  private bossCalloutTimer = 0;
 
   private readonly stagingOverlayEl = mustEl<HTMLElement>('pre-run-overlay');
   private readonly tabPanels: Record<'BATTLE' | 'ARMORY' | 'MAP', HTMLElement>;
@@ -1960,6 +1963,38 @@ export class HudController {
       this.bossHudEl.classList.add('is-hidden');
       this.bossHudEl.classList.remove('is-enraged', 'is-aegis');
       this.bossAegisBadgeEl.classList.add('is-hidden');
+      this.clearBossMessage();
+    }
+  }
+
+  public showBossMessage(
+    message: string,
+    variant: 'negative' | 'gold' | 'cyan' = 'gold',
+    duration = 1.6
+  ): void {
+    if (!this.bossCalloutEl || !message || message.trim().length === 0) {
+      return;
+    }
+    this.bossCalloutEl.textContent = message;
+    this.bossCalloutEl.className = `boss-hud__callout boss-hud__callout--${variant}`;
+    this.bossCalloutTimer = Math.max(0.3, duration);
+  }
+
+  public clearBossMessage(): void {
+    this.bossCalloutTimer = 0;
+    if (this.bossCalloutEl) {
+      this.bossCalloutEl.textContent = '';
+      this.bossCalloutEl.className = 'boss-hud__callout is-hidden';
+    }
+  }
+
+  public tickBossMessage(dt: number): void {
+    if (this.bossCalloutTimer <= 0 || !Number.isFinite(dt) || dt <= 0) {
+      return;
+    }
+    this.bossCalloutTimer = Math.max(0, this.bossCalloutTimer - dt);
+    if (this.bossCalloutTimer <= 0) {
+      this.clearBossMessage();
     }
   }
 
@@ -2007,16 +2042,25 @@ export class HudController {
     }, 2400);
   }
 
-  public syncFtue(step: number, state: GameState): void {
+  public syncFtue(step: number, state: GameState, showGateHint = false): void {
     this.currentFtueStep = step;
     this.latestGameState = state;
     if (
-      step >= 3 ||
       state === 'PAUSED' ||
       state === 'VICTORY' ||
       state === 'DEFEAT' ||
       this.isModePopoverOpen
     ) {
+      this.ftueTooltipEl.classList.add('is-hidden');
+      return;
+    }
+    if (showGateHint && state === 'RUNNING') {
+      this.ftueKickerEl.textContent = '★ RED GATE';
+      this.ftueTextEl.textContent = 'Shoot the red gate. It turns blue!';
+      this.ftueTooltipEl.classList.remove('is-hidden');
+      return;
+    }
+    if (step >= 3) {
       this.ftueTooltipEl.classList.add('is-hidden');
       return;
     }

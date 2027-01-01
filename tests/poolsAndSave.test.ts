@@ -2340,9 +2340,9 @@ describe('ObjectPool & Core State Integrity', () => {
     expect(nearBrute.hp).toBe(1000);
     expect(nearBrute.defeated).toBe(false);
     expect(nearBrute.active).toBe(true);
-    // Valid finite hit still succeeds normally
+    // Valid finite hit still succeeds normally (25% approach shield applies before duel range)
     expect(nearBrute.tryBulletHit(1.5, -10.5, -9.5, 50, -1, 0, 44)).toBe('HIT');
-    expect(nearBrute.hp).toBe(950);
+    expect(nearBrute.hp).toBe(987.5);
 
     // Far Giant at z = -500 cannot be damaged/defeated via NaN/Infinity squadZ or maxHitRangeZ
     const farBrute = new MidBridgeBrute(1);

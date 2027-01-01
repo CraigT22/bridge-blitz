@@ -125,7 +125,7 @@ export const WEAPON_SPECS: Readonly<Record<WeaponTierId, WeaponSpec>> = {
     shortBadge: 'Lv5 PLASMA',
     pattern: 'PIERCING',
     fireRate: 3.80,
-    damageMultiplier: 2.28,
+    damageMultiplier: 2.55,
     projectileSpeed: 64,
     pierceCount: 2,
     spreadRadians: 0.028,

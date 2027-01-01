@@ -121,8 +121,70 @@ export const DIFFICULTY_PROFILES: Readonly<Record<DifficultyTier, DifficultyProf
   },
 };
 
-export function getDifficultyProfile(tier: DifficultyTier = 'NORMAL'): DifficultyProfile {
-  return DIFFICULTY_PROFILES[tier] ?? DIFFICULTY_PROFILES.NORMAL;
+export const NORMAL_STAGE10_ENEMY_SPEED_MULT = 0.84;
+export const NORMAL_STAGE10_WAVE_COUNT_MULT = 1.24;
+export const NORMAL_STAGE10_GATE_COST_MULT = 2.10;
+export const NORMAL_STAGE10_ENEMY_HP_MULT = 1.65;
+export const NORMAL_STAGE10_DRUM_HP_MULT = 1.38;
+export const NORMAL_STAGE10_BOSS_HP_MULT = 1.45;
+export const NORMAL_STAGE10_BOSS_TEMPO_MULT = 1.04;
+export const NORMAL_STAGE10_THREAT_CADENCE_MULT = 1.12;
+
+export function getDifficultyProfile(
+  tier: DifficultyTier = 'NORMAL',
+  stageNumber = 1
+): DifficultyProfile {
+  const base = DIFFICULTY_PROFILES[tier] ?? DIFFICULTY_PROFILES.NORMAL;
+  if (base.id !== 'NORMAL' || !Number.isFinite(stageNumber) || stageNumber <= 1) {
+    return base;
+  }
+  const hard = DIFFICULTY_PROFILES.HARD;
+  const t = Math.max(0, Math.min(1, (Math.floor(stageNumber) - 1) / 9));
+  const lerpClamped = (s1: number, s10: number, cap: number): number =>
+    Number(Math.min(cap, s1 + (s10 - s1) * t).toFixed(4));
+  return {
+    ...base,
+    enemyHpMult: lerpClamped(
+      base.enemyHpMult,
+      NORMAL_STAGE10_ENEMY_HP_MULT,
+      hard.enemyHpMult
+    ),
+    enemySpeedMult: lerpClamped(
+      base.enemySpeedMult,
+      NORMAL_STAGE10_ENEMY_SPEED_MULT,
+      hard.enemySpeedMult
+    ),
+    waveCountMult: lerpClamped(
+      base.waveCountMult,
+      NORMAL_STAGE10_WAVE_COUNT_MULT,
+      hard.waveCountMult
+    ),
+    drumHpMult: lerpClamped(
+      base.drumHpMult,
+      NORMAL_STAGE10_DRUM_HP_MULT,
+      hard.drumHpMult
+    ),
+    gateCostMult: lerpClamped(
+      base.gateCostMult,
+      NORMAL_STAGE10_GATE_COST_MULT,
+      hard.gateCostMult
+    ),
+    bossHpMult: lerpClamped(
+      base.bossHpMult,
+      NORMAL_STAGE10_BOSS_HP_MULT,
+      hard.bossHpMult
+    ),
+    bossTempoMult: lerpClamped(
+      base.bossTempoMult,
+      NORMAL_STAGE10_BOSS_TEMPO_MULT,
+      hard.bossTempoMult
+    ),
+    threatCadenceMult: lerpClamped(
+      base.threatCadenceMult,
+      NORMAL_STAGE10_THREAT_CADENCE_MULT,
+      hard.threatCadenceMult
+    ),
+  };
 }
 
 export function isSplitModeUnlocked(save: Pick<SaveDataV1, 'unlockedStage' | 'bestSplitStage'>): boolean {
@@ -338,7 +400,7 @@ export function computeRunCoinPayout(input: RunPayoutInput): RunPayoutBreakdown 
   const distanceCoins = Math.max(10, Math.round(clampedProgress * baseDistanceRate));
   const killCoins = Math.round(input.enemiesDefeated * (1.2 + input.stageNumber * 0.35));
   const stageClearPart = input.clearedStage
-    ? Math.round(input.bossRewardCoins * 1.45 + 140 * input.stageNumber)
+    ? Math.round(input.bossRewardCoins * 0.45 + 45 * input.stageNumber)
     : 0;
   const bonusCoins = Math.round(input.bonusCoinsCollected + stageClearPart);
   const warChestMultiplier = getWarChestMultiplier(input.warChestLevel);

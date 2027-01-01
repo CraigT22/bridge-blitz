@@ -2,7 +2,7 @@ import type { SceneManager, ScreenProjection } from './SceneManager';
 
 export type PopupVariant = 'positive' | 'negative' | 'gold' | 'cyan';
 
-export const MAX_ACTIVE_POPUPS = 8;
+export const MAX_ACTIVE_POPUPS = 4;
 
 const COALESCE_WINDOW_SEC = 0.30;
 const COALESCE_DIST_X = 2.4;

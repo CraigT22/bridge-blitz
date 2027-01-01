@@ -312,7 +312,11 @@ describe('progressionMath', () => {
     expect(normSplit.splitCauseway).toBeDefined();
     expect(normSplit.splitCauseway!.goliathSpawns).toHaveLength(2);
     expect(hardSplit.splitCauseway!.goliathSpawns).toHaveLength(3);
-    expect(normSplit.splitCauseway!.rightEchelons[0].startZ).toBe(32);
+    expect(normSplit.splitCauseway!.rightEchelons[0].startZ).toBeCloseTo(
+      32 + (normSplit.splitCauseway!.marchSpeed / 0.98) * 2.0,
+      0
+    );
+    expect(normSplit.splitCauseway!.rightEchelons[0].startZ).toBeGreaterThanOrEqual(39);
     expect(normSplit.splitCauseway!.leftQueue[0].barrelHp).toBeGreaterThanOrEqual(80);
     expect(normSplit.splitCauseway!.leftQueue[27].barrelHp).toBeLessThanOrEqual(30000);
     expect(normSplit.splitCauseway!.marchSpeed).toBeGreaterThanOrEqual(3.7);

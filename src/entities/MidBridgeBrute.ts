@@ -130,14 +130,20 @@ class EditableBruteChestBarTexture {
     this.texture.magFilter = THREE.LinearFilter;
   }
 
-  public redrawIfDirty(hp: number, maxHp: number, hitFlash: number): void {
+  public redrawIfDirty(
+    hp: number,
+    maxHp: number,
+    hitFlash: number,
+    approachShield = false
+  ): void {
     if (!this.ctx || !this.canvas) {
       return;
     }
     const shown = Math.max(0, Math.ceil(hp));
     const ratioBucket = Math.max(0, Math.min(50, Math.round((shown / Math.max(1, maxHp)) * 50)));
     const flashFlag = hitFlash > 0.28 ? 1 : 0;
-    const sig = `${shown}:${ratioBucket}:${flashFlag}`;
+    const shieldFlag = approachShield ? 1 : 0;
+    const sig = `${shown}:${ratioBucket}:${flashFlag}:${shieldFlag}`;
     if (sig === this.lastSig) {
       return;
     }
@@ -172,7 +178,7 @@ class EditableBruteChestBarTexture {
     ctx.fillStyle = 'rgba(14, 22, 36, 0.95)';
     ctx.fill();
     ctx.lineWidth = 4;
-    ctx.strokeStyle = flashFlag ? '#ffd86b' : '#ff3366';
+    ctx.strokeStyle = flashFlag ? '#ffd86b' : approachShield ? '#48e8ff' : '#ff3366';
     ctx.stroke();
 
     const fillW = Math.max(0, Math.round((barW - 10) * (ratioBucket / 50)));
@@ -182,14 +188,44 @@ class EditableBruteChestBarTexture {
       ctx.clip();
 
       const grad = ctx.createLinearGradient(0, barY, 0, barY + barH);
-      grad.addColorStop(0, flashFlag ? '#ffe082' : '#ff5277');
-      grad.addColorStop(0.55, flashFlag ? '#ff9f2e' : '#e01e50');
-      grad.addColorStop(1, '#9c0f38');
+      grad.addColorStop(0, flashFlag ? '#ffe082' : approachShield ? '#5ce1ff' : '#ff5277');
+      grad.addColorStop(0.55, flashFlag ? '#ff9f2e' : approachShield ? '#1f88d9' : '#e01e50');
+      grad.addColorStop(1, approachShield ? '#104982' : '#9c0f38');
       ctx.fillStyle = grad;
       ctx.fillRect(barX + 5, barY + 5, fillW, barH - 10);
 
       ctx.fillStyle = 'rgba(255, 255, 255, 0.24)';
       ctx.fillRect(barX + 8, barY + 7, Math.max(0, fillW - 8), 12);
+      ctx.restore();
+    }
+
+    if (approachShield) {
+      // Crisp armored shield emblem indicating 75% ranged damage reduction until duel range
+      const sx = barX + 44;
+      const sy = barY + barH / 2;
+      ctx.save();
+      ctx.beginPath();
+      ctx.moveTo(sx, sy - 24);
+      ctx.lineTo(sx + 21, sy - 15);
+      ctx.lineTo(sx + 18, sy + 7);
+      ctx.lineTo(sx, sy + 24);
+      ctx.lineTo(sx - 18, sy + 7);
+      ctx.lineTo(sx - 21, sy - 15);
+      ctx.closePath();
+      ctx.fillStyle = '#38f6ff';
+      ctx.fill();
+      ctx.lineWidth = 4;
+      ctx.strokeStyle = '#061224';
+      ctx.stroke();
+
+      ctx.beginPath();
+      ctx.moveTo(sx, sy - 16);
+      ctx.lineTo(sx + 11, sy - 10);
+      ctx.lineTo(sx + 9, sy + 4);
+      ctx.lineTo(sx, sy + 14);
+      ctx.closePath();
+      ctx.fillStyle = 'rgba(255, 255, 255, 0.52)';
+      ctx.fill();
       ctx.restore();
     }
 
@@ -201,9 +237,10 @@ class EditableBruteChestBarTexture {
     ctx.miterLimit = 3;
     ctx.lineWidth = 16;
     ctx.strokeStyle = '#050912';
-    ctx.strokeText(label, w / 2, barY + barH / 2 + 2);
+    const textCenterX = approachShield ? w / 2 + 24 : w / 2;
+    ctx.strokeText(label, textCenterX, barY + barH / 2 + 2);
     ctx.fillStyle = '#f6fcff';
-    ctx.fillText(label, w / 2, barY + barH / 2 + 2);
+    ctx.fillText(label, textCenterX, barY + barH / 2 + 2);
 
     this.texture.needsUpdate = true;
   }
@@ -264,6 +301,8 @@ export class MidBridgeBrute {
   private activeWideSlam = false;
   private activeWindupDur = CLUB_WINDUP_DURATION;
   private halfHpSummoned = false;
+  private hasReachedDuelRange = false;
+  private completedFullSwings = 0;
 
   constructor(slotIndex = 0) {
     this.entityId = BRUTE_ENTITY_ID + slotIndex;
@@ -998,6 +1037,8 @@ export class MidBridgeBrute {
     this.activeWideSlam = false;
     this.activeWindupDur = CLUB_WINDUP_DURATION;
     this.halfHpSummoned = false;
+    this.hasReachedDuelRange = false;
+    this.completedFullSwings = 0;
     this.lastStepSummonReinforcements = false;
     this.exposedTimer = 0;
 
@@ -1009,7 +1050,7 @@ export class MidBridgeBrute {
     this.clubArmPivot.rotation.set(0, 0, 0);
     this.uniMountPivot.position.set(0, 0, -0.25);
     this.uniMountPivot.rotation.set(0, 0.22, 0);
-    this.chestBarTex.redrawIfDirty(this.hp, this.maxHp, 0);
+    this.chestBarTex.redrawIfDirty(this.hp, this.maxHp, 0, true);
   }
 
   public hide(): void {
@@ -1017,16 +1058,26 @@ export class MidBridgeBrute {
     this.hp = 0;
     this.exposedTimer = 0;
     this.halfHpSummoned = false;
+    this.hasReachedDuelRange = false;
+    this.completedFullSwings = 0;
     this.lastStepSummonReinforcements = false;
     this.root.visible = false;
     this.dangerZoneGroup.visible = false;
+  }
+
+  public get isApproachShieldActive(): boolean {
+    return this.active && !this.defeated && this.hp > 0 && !this.hasReachedDuelRange;
+  }
+
+  public get hasCompletedFullSwing(): boolean {
+    return this.completedFullSwings >= 1;
   }
 
   public get isExposed(): boolean {
     return this.active && !this.defeated && this.hp > 0 && this.exposedTimer > 0;
   }
 
-  public triggerExposedWindow(duration = 1.65): void {
+  public triggerExposedWindow(duration = 1.1): void {
     if (!this.active || this.defeated || this.hp <= 0) {
       return;
     }
@@ -1146,6 +1197,9 @@ export class MidBridgeBrute {
       !blockedByGate &&
       (safeDividerTipZ !== undefined ? distZ < 105 : distZ < ENGAGE_WAKE_DIST_Z);
     const inDuelRange = !blockedByGate && distZ <= effectiveDuelDist + 0.15 && distZ > -2.5;
+    if (inDuelRange) {
+      this.hasReachedDuelRange = true;
+    }
     if (
       engaged &&
       !this.halfHpSummoned &&
@@ -1275,6 +1329,7 @@ export class MidBridgeBrute {
         rearPitch = 0.32 * (1 - recT);
         rearLiftY = -0.06 * (1 - recT);
         if (this.stateTimer <= 0) {
+          this.completedFullSwings += 1;
           this.attackState = 'COOLDOWN';
           this.stateTimer = Math.max(0.32, CLUB_COOLDOWN_DURATION / safeTempo);
         }
@@ -1314,7 +1369,7 @@ export class MidBridgeBrute {
     this.bodyRig.rotation.z = Math.sin(this.stridePhase) * 0.035;
 
     this.root.position.set(this.x, 0, this.z);
-    this.chestBarTex.redrawIfDirty(this.hp, this.maxHp, this.hitFlash);
+    this.chestBarTex.redrawIfDirty(this.hp, this.maxHp, this.hitFlash, this.isApproachShieldActive);
 
     return smashEvent;
   }
@@ -1390,8 +1445,10 @@ export class MidBridgeBrute {
       return 'NONE';
     }
 
-    const effDamage = this.exposedTimer > 0 ? damage * 1.5 : damage;
-    this.hp = Math.max(0, this.hp - effDamage);
+    const shieldMul = this.hasReachedDuelRange ? 1.0 : 0.25;
+    const effDamage = damage * shieldMul * (this.exposedTimer > 0 ? 1.5 : 1.0);
+    const minHp = this.completedFullSwings >= 1 ? 0 : 1;
+    this.hp = Math.max(minHp, this.hp - effDamage);
     if (this.hitFlashCooldown <= 0) {
       this.hitFlash = 1.0;
       this.hitFlashCooldown = 0.14;
@@ -1413,7 +1470,7 @@ export class MidBridgeBrute {
     if (!this.active || this.defeated || !this.root.visible) {
       return;
     }
-    this.chestBarTex.redrawIfDirty(this.hp, this.maxHp, this.hitFlash);
+    this.chestBarTex.redrawIfDirty(this.hp, this.maxHp, this.hitFlash, this.isApproachShieldActive);
   }
 
   public getActiveDangerSmashX(): number | null {

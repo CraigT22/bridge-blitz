@@ -975,7 +975,7 @@ describe('Tier 5 WCR-02: Zero per-bullet canvas strokeText raster storms across 
       expect(tel.strokeTextCount).toBe(0);
       brute.syncLabelTexture();
       expect(tel.strokeTextCount).toBe(1);
-      expect(tel.strokeTexts[0]).toBe(formatObstacleHp(400));
+      expect(tel.strokeTexts[0]).toBe(formatObstacleHp(475));
       tel.strokeTextCount = 0;
       brute.syncLabelTexture();
       expect(tel.strokeTextCount).toBe(0);

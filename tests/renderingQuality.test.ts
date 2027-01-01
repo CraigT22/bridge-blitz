@@ -1053,13 +1053,13 @@ describe('M2 Suite 6: CombatTextOverlay Coalescing, Throttling, Active Cap & Ban
     },
   };
 
-  it('coalesces numeric bursts, updates tight gate flips in-place, throttles spam, and caps active popups at 8', () => {
+  it('coalesces numeric bursts, updates tight gate flips in-place, throttles spam, and caps active popups at 4', () => {
     const fakeWin = createFakeWindow(412, 915, 2.0);
     const container = new FakeDomElement();
 
     withFakeDom({ window: fakeWin }, () => {
       const overlay = new CombatTextOverlay(container as unknown as HTMLElement);
-      expect(MAX_ACTIVE_POPUPS).toBe(8);
+      expect(MAX_ACTIVE_POPUPS).toBe(4);
 
       // Positive numeric coalescing (+10 + +15 + +8 => +33)
       overlay.spawn(0, 2.0, -10, '+10', 'gold');

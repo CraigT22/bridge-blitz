@@ -338,6 +338,12 @@ export class BridgeBlitzGame {
 
   // Per-run counters
   private liveCoinsThisRun = 0;
+  private liveCoinCarry = 0;
+  private liveCoinsUnscaledThisRun = 0;
+  private isRun1ThisAttempt = false;
+  private run1FreeOverdriveTriggered = false;
+  private run1GateHintActive = false;
+  private bruteSwingsThisRun = 0;
   private drumsBrokenThisRun = 0;
   private enemiesDefeatedThisRun = 0;
   private gatesFlippedThisRun = 0;
@@ -788,7 +794,8 @@ export class BridgeBlitzGame {
           this.squad.z,
           'OVERDRIVE! 6.5s',
           'cyan',
-          1.1
+          1.1,
+          1.25
         );
       }
     }
@@ -817,7 +824,8 @@ export class BridgeBlitzGame {
       worldZ,
       label,
       next === 'COIN_FRENZY' ? 'gold' : 'cyan',
-      1.08
+      1.08,
+      1.25
     );
   }
 
@@ -903,12 +911,13 @@ export class BridgeBlitzGame {
         goldenZ,
         `GOLDEN +${formatCoinAmount(earnedGold)}!`,
         'gold',
-        1.05
+        1.05,
+        1.25
       );
     }
     if (stoppedCharger) {
       this.vfx.spawnShockwave(lead.x, lead.z, 2.8, 0.30, 0xffd84d);
-      this.combatText.spawn(lead.x, 2.05, lead.z, 'CHARGER STOPPED!', 'gold', 0.92);
+      this.combatText.spawn(lead.x, 2.05, lead.z, 'CHARGER STOPPED!', 'gold', 0.92, 1.25);
     }
   }
 
@@ -932,7 +941,7 @@ export class BridgeBlitzGame {
     this.killStreak += amount;
     this.killStreakTimer = 3.2;
 
-    let chargeGain = amount * 1.02;
+    let chargeGain = amount * 0.45;
     if (
       (prevStreak < 25 && this.killStreak >= 25) ||
       (prevStreak < 50 && this.killStreak >= 50) ||
@@ -1006,6 +1015,13 @@ export class BridgeBlitzGame {
     this.endlessWave = 1;
     this.sectorBaseZ = 0;
     this.liveCoinsThisRun = 0;
+    this.liveCoinCarry = 0;
+    this.liveCoinsUnscaledThisRun = 0;
+    this.isRun1ThisAttempt = false;
+    this.run1FreeOverdriveTriggered = false;
+    this.run1GateHintActive = false;
+    this.bruteSwingsThisRun = 0;
+    this.hud.clearBossMessage();
     this.drumsBrokenThisRun = 0;
     this.enemiesDefeatedThisRun = 0;
     this.gatesFlippedThisRun = 0;
@@ -1347,6 +1363,10 @@ export class BridgeBlitzGame {
     }
     this.sound.unlockOnGesture();
     let save = this.saveManager.getData();
+    const wasFreshRun1 =
+      save.ftueStep === 0 &&
+      save.selectedMode === 'CAMPAIGN' &&
+      save.selectedStage === 1;
     if (save.ftueStep === 0) {
       save = this.saveManager.update((draft) => {
         if (draft.ftueStep === 0) {
@@ -1354,6 +1374,9 @@ export class BridgeBlitzGame {
         }
       });
     }
+    this.isRun1ThisAttempt = wasFreshRun1;
+    this.run1FreeOverdriveTriggered = false;
+    this.run1GateHintActive = false;
     this.squad.weaponTier = getStarterWeaponTier(save.upgrades.bulletPower);
     this.squad.weaponOvercharge = 0;
     this.runGemBoostSoldiers = 0;
@@ -1362,7 +1385,7 @@ export class BridgeBlitzGame {
     this.hud.closeModePopover();
     this.hud.setArmoryFocusMode(false);
     this.hud.setStagingVisible(false);
-    this.hud.syncFtue(save.ftueStep, 'RUNNING');
+    this.hud.syncFtue(save.ftueStep, 'RUNNING', false);
     this.stateMachine.transitionTo('RUNNING');
   }
 
@@ -1377,13 +1400,26 @@ export class BridgeBlitzGame {
       return 0;
     }
     const save = this.saveManager.getData();
-    const diffMult = getDifficultyProfile(save.difficulty).coinMultiplier;
+    const diffMult = getDifficultyProfile(
+      save.difficulty,
+      this.activeStageDef.stageNumber
+    ).coinMultiplier;
     const bonusBoost =
       1 +
       (this.isOverdriveActive() ? 0.15 : 0) +
       (this.activeWildcard === 'COIN_FRENZY' ? 0.75 : 0);
     const mult = getWarChestMultiplier(save.upgrades.warChest) * diffMult * bonusBoost;
-    const earned = Math.max(1, Math.round(rawBaseCoins * mult));
+    const unscaledEarned = Math.max(1, Math.round(rawBaseCoins * mult));
+    this.liveCoinsUnscaledThisRun += unscaledEarned;
+
+    // Scale campaign/split live win coins to ~35% with fractional carry (losses recover unscaled coins on defeat)
+    const liveScale = save.selectedMode === 'ENDLESS' ? 0.35 : 0.35;
+    const exactScaled = rawBaseCoins * mult * liveScale + this.liveCoinCarry;
+    const earned = Math.floor(exactScaled);
+    this.liveCoinCarry = exactScaled - earned;
+    if (earned <= 0) {
+      return 0;
+    }
     this.liveCoinsThisRun += earned;
 
     const updated = this.saveManager.updateDeferred((draft) => {
@@ -1398,14 +1434,16 @@ export class BridgeBlitzGame {
       this.sound.playCoinPickup();
     }
 
-    if (spawnWorldText) {
+    // Coins under 50 go to the counter only; small coin popups use 0.75 scale
+    if (spawnWorldText && earned >= 50) {
       this.combatText.spawn(
         worldX,
         1.95,
         worldZ,
         `+${formatCoinAmount(earned)}`,
         'gold',
-        0.82
+        0.82,
+        earned < 200 ? 0.75 : 1.0
       );
     }
     return earned;
@@ -2004,7 +2042,7 @@ export class BridgeBlitzGame {
       }
     }
 
-    this.combatText.spawn(originX, 2.35, originZ - 2, 'AIR STRIKE!', 'gold', 1.25);
+    this.combatText.spawn(originX, 2.35, originZ - 2, 'AIR STRIKE!', 'gold', 1.25, 1.25);
   }
 
   private handleWildcardOrbPickup(
@@ -2020,7 +2058,7 @@ export class BridgeBlitzGame {
       this.sceneManager.addFovKick(2.8);
       this.vfx.spawnShockwave(worldX, worldZ, 3.8, 0.38, colorHex);
       this.particlePool.spawnBurst(worldX, 1.1, worldZ, 22, 6.4, colorHex);
-      this.combatText.spawn(worldX, 2.35, worldZ, 'AEGIS SHIELD!', 'cyan', 1.12);
+      this.combatText.spawn(worldX, 2.35, worldZ, 'AEGIS SHIELD!', 'cyan', 1.12, 1.25);
       return;
     }
 
@@ -2049,7 +2087,8 @@ export class BridgeBlitzGame {
       worldZ,
       label,
       modifier === 'COIN_FRENZY' ? 'gold' : 'cyan',
-      1.12
+      1.12,
+      1.25
     );
   }
 
@@ -2065,7 +2104,7 @@ export class BridgeBlitzGame {
       return;
     }
     const save = this.saveManager.getData();
-    const diffProfile = getDifficultyProfile(save.difficulty);
+    const diffProfile = getDifficultyProfile(save.difficulty, this.activeStageDef.stageNumber);
     const stageScale = Math.pow(1.20, Math.max(0, this.activeStageDef.stageNumber - 1));
     const baseUnitHp = Math.max(7, Math.round(19 * stageScale * diffProfile.enemyHpMult));
     const count = diffProfile.enableWaveHeavies
@@ -2094,14 +2133,7 @@ export class BridgeBlitzGame {
     });
     const isUnicorn = save.settings.skinTheme === 'UNICORN';
     this.vfx.spawnShockwave(0, this.boss.z + 2.2, 4.8, 0.38, isUnicorn ? 0x1a88ff : 0xff3b5c);
-    this.combatText.spawn(
-      0,
-      2.6,
-      this.boss.z + 2.2,
-      'ESCORTS INCOMING!',
-      'negative',
-      0.96
-    );
+    this.hud.showBossMessage('ESCORTS INCOMING!', 'negative', 1.6);
   }
 
   private spawnBruteAmbushWave(bruteZ: number): void {
@@ -2116,7 +2148,7 @@ export class BridgeBlitzGame {
       return;
     }
     const save = this.saveManager.getData();
-    const diffProfile = getDifficultyProfile(save.difficulty);
+    const diffProfile = getDifficultyProfile(save.difficulty, this.activeStageDef.stageNumber);
     const stageScale = Math.pow(1.20, Math.max(0, this.activeStageDef.stageNumber - 1));
     const count = Math.min(44, Math.round(24 * diffProfile.waveCountMult));
     const heavyCount = diffProfile.enableWaveHeavies
@@ -2231,8 +2263,9 @@ export class BridgeBlitzGame {
       }
       this.syncWildcardHud();
     }
+    this.hud.tickBossMessage(dt);
     const save = this.saveManager.getData();
-    const diffProfile = getDifficultyProfile(save.difficulty);
+    const diffProfile = getDifficultyProfile(save.difficulty, this.activeStageDef.stageNumber);
     const isUnicorn = save.settings.skinTheme === 'UNICORN';
     const isSplit = this.activeBoardLayout === 'SPLIT_CAUSEWAY';
     const splitDividerActive = isSplit && !this.splitCauseway.retractedForBoss;
@@ -2267,6 +2300,27 @@ export class BridgeBlitzGame {
     } else if (state === 'RUNNING') {
       if (save.ftueStep === 1 && (Math.abs(lateralDelta) > 0.04 || Math.abs(this.squad.x) > 0.35)) {
         this.handleDismissFtue(2);
+      }
+      if (this.isRun1ThisAttempt && !this.run1FreeOverdriveTriggered) {
+        if (this.computeSectorProgressRatio() >= 0.20) {
+          this.run1FreeOverdriveTriggered = true;
+          this.addOverdriveCharge(100);
+        }
+      }
+      if (this.isRun1ThisAttempt && !isSplit) {
+        const g1 = this.gatePairs[1];
+        const g1Vals = g1 && g1.active && !g1.triggered ? g1.getDebugValues() : null;
+        const g1Dist = g1Vals ? this.squad.z - g1Vals.z : Infinity;
+        const g1StillRed =
+          g1Vals !== null &&
+          ((g1Vals.full !== null && g1Vals.full < 0) ||
+            (g1Vals.left !== null && g1Vals.left < 0) ||
+            (g1Vals.right !== null && g1Vals.right < 0));
+        const nextGateHint = g1StillRed && g1Dist <= 44 && g1Dist >= -0.5;
+        if (nextGateHint !== this.run1GateHintActive) {
+          this.run1GateHintActive = nextGateHint;
+          this.hud.syncFtue(this.saveManager.getData().ftueStep, 'RUNNING', nextGateHint);
+        }
       }
       const marchingForward = !isSplit;
       const marchScale = haltedByBrute ? 0.32 : 1.0;
@@ -2384,14 +2438,7 @@ export class BridgeBlitzGame {
           this.stateMachine.transitionTo('BOSS_FIGHT');
           this.sceneManager.addShake(0.34);
           this.vfx.spawnShockwave(0, this.squad.z - 8.2, 4.2, 0.42, 0xffae42);
-          this.combatText.spawn(
-            0,
-            2.6,
-            this.boss.z,
-            `${this.boss.name.toUpperCase()}!`,
-            'negative',
-            1.1
-          );
+          this.hud.showBossMessage(`${this.boss.name.toUpperCase()}!`, 'negative', 1.8);
           if (!save.critLaneHintShown) {
             this.saveManager.update((draft) => {
               draft.critLaneHintShown = true;
@@ -2402,7 +2449,8 @@ export class BridgeBlitzGame {
               this.squad.z - 5.5,
               'CRIT LANE',
               'gold',
-              1.15
+              1.15,
+              1.25
             );
           }
         }
@@ -2412,14 +2460,7 @@ export class BridgeBlitzGame {
           this.squad.z = this.sectorBaseZ - this.activeStageDef.trackLength;
           this.wildcardOrbs.clear();
           this.stateMachine.transitionTo('BOSS_FIGHT');
-          this.combatText.spawn(
-            0,
-            2.6,
-            this.boss.z,
-            `${this.boss.name.toUpperCase()}!`,
-            'negative',
-            1.1
-          );
+          this.hud.showBossMessage(`${this.boss.name.toUpperCase()}!`, 'negative', 1.8);
           if (!save.critLaneHintShown) {
             this.saveManager.update((draft) => {
               draft.critLaneHintShown = true;
@@ -2430,7 +2471,8 @@ export class BridgeBlitzGame {
               this.squad.z - 5.5,
               'CRIT LANE',
               'gold',
-              1.15
+              1.15,
+              1.25
             );
           }
         }
@@ -2885,6 +2927,7 @@ export class BridgeBlitzGame {
           this.spawnBruteAmbushWave(brute.z);
         }
         if (bruteSmash) {
+          this.bruteSwingsThisRun += 1;
           this.sceneManager.addShake(bruteSmash.isWideSlam ? 0.56 : 0.48);
           this.vfx.spawnShockwave(
             bruteSmash.impactX,
@@ -2933,7 +2976,7 @@ export class BridgeBlitzGame {
               }
             }
           } else if (this.squad.logicalCount > 0) {
-            brute.triggerExposedWindow(1.65);
+            brute.triggerExposedWindow(1.1);
             this.addKillStreak(1);
             this.addOverdriveCharge(5.0);
             this.sound.playBossSalvoImpact(true);
@@ -2944,7 +2987,8 @@ export class BridgeBlitzGame {
               this.squad.z,
               'DODGED! CRIT 1.5×!',
               'gold',
-              0.92
+              0.92,
+              1.25
             );
           }
         }
@@ -2969,13 +3013,10 @@ export class BridgeBlitzGame {
         this.vfx.spawnShockwave(this.boss.x, this.boss.z + 0.5, 5.8, 0.52, 0xff2848);
         this.vfx.spawnShockwave(this.boss.x, this.boss.z + 0.5, 3.8, 0.36, 0xffd040);
         this.particlePool.spawnBurst(this.boss.x, 2.2, this.boss.z + 0.5, 30, 8.2, 0xff2e58, 0.22, 0.65);
-        this.combatText.spawn(
-          this.boss.x,
-          3.8,
-          this.boss.z,
+        this.hud.showBossMessage(
           isUnicorn ? 'UNICORN RAGE!' : 'BOSS ENRAGED!',
           'negative',
-          1.25
+          1.8
         );
       }
       if (this.boss.lastStepSummonEscorts && this.boss.lastStepEscortCount > 0) {
@@ -3704,13 +3745,10 @@ export class BridgeBlitzGame {
               this.vfx.spawnShockwave(this.boss.x, this.boss.z + 0.5, 3.4, 0.34, 0xffb830);
               this.spawnGoldConfettiShower(this.boss.x, 2.2, this.boss.z + 0.6, 14);
               const segEarned = this.awardLiveCoins(15, this.boss.x, this.boss.z + 0.8, false, 5);
-              this.combatText.spawn(
-                this.boss.x,
-                3.9,
-                this.boss.z,
-                `ARMOR BREAK! +${formatCoinAmount(segEarned)}`,
+              this.hud.showBossMessage(
+                segEarned > 0 ? `ARMOR BREAK! +${formatCoinAmount(segEarned)}` : 'ARMOR BREAK!',
                 'gold',
-                0.78
+                1.4
               );
             }
             if (bossRes === 'DEFEATED') {
@@ -4274,7 +4312,8 @@ export class BridgeBlitzGame {
       this.squad.z,
       'EMERGENCY SHIELD ACTIVATED!',
       'cyan',
-      1.15
+      1.15,
+      1.25
     );
     this.stateMachine.transitionTo(this.pendingReviveTargetState);
   }
@@ -4284,7 +4323,7 @@ export class BridgeBlitzGame {
     clearedStage: boolean
   ): RunSummary {
     const save = this.saveManager.getData();
-    const diffProfile = getDifficultyProfile(save.difficulty);
+    const diffProfile = getDifficultyProfile(save.difficulty, this.activeStageDef.stageNumber);
     const sectorProgress = clearedStage ? 1 : this.computeSectorProgressRatio();
     const rawRunDistance =
       this.computeRunDistanceMeters() +
@@ -4334,7 +4373,12 @@ export class BridgeBlitzGame {
     );
     this.gemsCreditedThisRun += gemDelta;
 
-    const totalRunCoins = this.liveCoinsThisRun + payout.totalCoinsEarned;
+    // Keep loss payouts intact so losses always buy upgrades, while wins stay ~35% of legacy totals
+    const lossLiveRecovery =
+      !clearedStage && save.selectedMode !== 'ENDLESS'
+        ? Math.max(0, Math.round(this.liveCoinsUnscaledThisRun - this.liveCoinsThisRun))
+        : 0;
+    const totalRunCoins = this.liveCoinsThisRun + lossLiveRecovery + payout.totalCoinsEarned;
 
     const summary: RunSummary = {
       outcome,
@@ -4351,7 +4395,7 @@ export class BridgeBlitzGame {
       drumsBroken: this.drumsBrokenThisRun,
       gatesFlipped: this.gatesFlippedThisRun,
       peakSquad: this.squad.peakCount,
-      liveCoinsEarned: this.liveCoinsThisRun,
+      liveCoinsEarned: this.liveCoinsThisRun + lossLiveRecovery,
       distanceCoins: payout.distanceCoins,
       killCoins: payout.killCoins,
       bonusCoins: payout.bonusCoins,
@@ -4362,7 +4406,7 @@ export class BridgeBlitzGame {
     };
 
     const updated = this.saveManager.update((draft) => {
-      draft.coins += payout.totalCoinsEarned;
+      draft.coins += payout.totalCoinsEarned + lossLiveRecovery;
       draft.gems += gemDelta;
       draft.highScoreSquad = Math.max(draft.highScoreSquad, this.squad.peakCount);
       if (draft.selectedMode === 'ENDLESS') {
@@ -4885,6 +4929,7 @@ export class BridgeBlitzGame {
     activeTireDebris: number;
     activeFireballs: number;
     haltedByBrute: boolean;
+    bruteSwingsThisRun: number;
     activeBrutes: Array<{ x: number; z: number; hp: number; maxHp: number; exposedTimer: number }>;
     bossWeakPointLaneX: number;
     bossIsTelegraphing: boolean;
@@ -5062,6 +5107,7 @@ export class BridgeBlitzGame {
       activeTireDebris: this.vfx.activeTireDebrisCount,
       activeFireballs: this.vfx.activeFireballCount,
       haltedByBrute: this.isAnyBruteHaltingMarch(this.squad.z),
+      bruteSwingsThisRun: this.bruteSwingsThisRun,
       activeBrutes: this.midBrutes
         .filter((b) => b.active && !b.defeated)
         .map((b) => ({

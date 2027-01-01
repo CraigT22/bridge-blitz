@@ -896,17 +896,25 @@ export class EnemyWaveSlot {
           this.unitChargeState[i] = 0;
           this.unitHitSlowTimer[i] = 0;
           this.aliveCount = Math.max(0, this.aliveCount - 1);
-          if (this.lastKillCount < this.lastKills.length) {
-            const slot = this.lastKills[this.lastKillCount++];
-            slot.x = this.unitX[i];
-            slot.z = this.unitZ[i];
-            slot.isHeavy = this.unitIsHeavy[i] === 1;
-            slot.stoppedCharger = wasCharging;
-            slot.isGolden = this.unitIsGolden[i] === 1;
-            slot.coinReward = wasCharging
-              ? Math.round(this.unitCoins[i] * 1.5)
-              : this.unitCoins[i];
+          if (this.lastKillCount >= this.lastKills.length) {
+            this.lastKills.push({
+              x: 0,
+              z: 0,
+              isHeavy: false,
+              stoppedCharger: false,
+              isGolden: false,
+              coinReward: 0,
+            });
           }
+          const slot = this.lastKills[this.lastKillCount++];
+          slot.x = this.unitX[i];
+          slot.z = this.unitZ[i];
+          slot.isHeavy = this.unitIsHeavy[i] === 1;
+          slot.stoppedCharger = wasCharging;
+          slot.isGolden = this.unitIsGolden[i] === 1;
+          slot.coinReward = wasCharging
+            ? Math.round(this.unitCoins[i] * 1.5)
+            : this.unitCoins[i];
           kills++;
         }
       }

@@ -501,5 +501,8 @@ export function computeBarricadeCrashAttrition(
   const frac = Math.min(maxFrac, (0.30 + 0.34 * hpRatio) * safeSev);
   const minFloor = safeSev >= 1.65 ? 8 : safeSev >= 1.35 ? 6 : 4;
   const loss = Math.max(minFloor, Math.ceil(logicalSquad * frac));
+  if (safeSev <= 1.05 && logicalSquad <= 8) {
+    return Math.min(Math.max(0, logicalSquad - 1), loss);
+  }
   return Math.min(logicalSquad, loss);
 }
