@@ -4,7 +4,12 @@ import { BulletPool } from '../src/core/ObjectPool';
 import { applyDifficultyToStage, CAMPAIGN_STAGES } from '../src/core/StageData';
 import {
   BOSS_MIN_SEGMENT_LIFE_SEC,
+  BOSS_SALVO_LANE_CENTERS,
+  BOSS_SEGMENT_BASE_LIFE_SEC,
+  BOSS_SEGMENT_FAST_LIFE_SEC,
   BOSS_SLAM_HIT_HALF_WIDTH,
+  BOSS_SLAM_RAIL_WIDTH,
+  BOSS_SLAM_STRIP_WIDTH,
   BossEntity,
 } from '../src/entities/BossEntity';
 import { computeRunCoinPayout, getDifficultyProfile } from '../src/math/progressionMath';
@@ -268,5 +273,143 @@ describe('Boss Fight Integrity, Safe Strips, Telegraph Visuals, Bullets & Coin P
     const ratio = hardCoins / normCoins;
     expect(ratio).toBeGreaterThanOrEqual(1.5);
     expect(ratio).toBeLessThanOrEqual(3.0);
+  });
+
+  it('draws slam red strips at exact BOSS_SLAM_HIT_HALF_WIDTH*2 with edge rails, non-flickering overlap, unchanged golden lane, and 0.1m hit parity', () => {
+    const scene = new THREE.Scene();
+    const boss = new BossEntity(scene);
+    boss.configure({ ...CAMPAIGN_STAGES[0].boss, maxHp: 1e9, advanceSpeed: 0 }, 100);
+
+    const internal = boss as unknown as {
+      laneVisuals: Array<{
+        carpetGroup: THREE.Group;
+        reticleRing: THREE.Mesh;
+      }>;
+      weakPointGroup: THREE.Group;
+      slamLockedMask: readonly [boolean, boolean, boolean];
+    };
+
+    expect(BOSS_SLAM_STRIP_WIDTH).toBeCloseTo(BOSS_SLAM_HIT_HALF_WIDTH * 2, 6);
+
+    // Check carpet geometry width & rail positions directly from scene graph
+    const lane0Children = internal.laneVisuals[0].carpetGroup.children as THREE.Mesh[];
+    const slamCarpetGeo = lane0Children[0].geometry as THREE.PlaneGeometry;
+    expect(slamCarpetGeo.parameters.width).toBeCloseTo(BOSS_SLAM_HIT_HALF_WIDTH * 2, 6);
+    const expectedRailX = BOSS_SLAM_HIT_HALF_WIDTH - BOSS_SLAM_RAIL_WIDTH * 0.5;
+    expect(lane0Children[1].position.x).toBeCloseTo(-expectedRailX, 6);
+    expect(lane0Children[2].position.x).toBeCloseTo(expectedRailX, 6);
+
+    // Golden lane size remains unchanged (3.06m carpet, rails at ±1.48m)
+    const wpChildren = internal.weakPointGroup.children as THREE.Mesh[];
+    const wpGeo = wpChildren[0].geometry as THREE.PlaneGeometry;
+    expect(wpGeo.parameters.width).toBeCloseTo(3.06, 6);
+    expect(wpChildren[1].position.x).toBeCloseTo(-1.48, 6);
+    expect(wpChildren[2].position.x).toBeCloseTo(1.48, 6);
+
+    // Adjacent red lanes have distinct Y heights and renderOrder to prevent 5cm overlap flicker
+    const squadZ = boss.z + 14.0;
+    boss.isEnraged = true;
+    for (let i = 0; i < 90 && !boss.isTelegraphingSalvo; i++) {
+      boss.update(1 / 60, true, -3.85, squadZ, 50, 1.0);
+    }
+    expect(boss.isTelegraphingSalvo).toBe(true);
+    const laneYs = internal.laneVisuals.map((v) => v.carpetGroup.position.y);
+    // Force sync of all 3 lanes by checking carpetMesh renderOrders
+    const carpetRenderOrders = internal.laneVisuals.map(
+      (v) => (v.carpetGroup.children[0] as THREE.Mesh).renderOrder
+    );
+    expect(new Set(carpetRenderOrders).size).toBe(3);
+    // Ensure active adjacent lanes have strictly distinct Y values
+    const activeLaneIndices = [0, 1, 2].filter((idx) => internal.slamLockedMask[idx]);
+    expect(activeLaneIndices.length).toBe(2);
+    expect(laneYs[activeLaneIndices[0]]).not.toBe(laneYs[activeLaneIndices[1]]);
+
+    // Sweep every 0.1m across [-6.0, +6.0] for both 1-lane and 2-lane (enraged) slams:
+    // player is hit iff inside the drawn red strip (<= 0.1m edge tolerance)
+    const drawnHalfW = slamCarpetGeo.parameters.width * 0.5;
+    let mismatches = 0;
+    for (const enraged of [false, true]) {
+      for (let xi = -60; xi <= 60; xi++) {
+        const testX = Number((xi * 0.1).toFixed(1));
+        boss.configure({ ...CAMPAIGN_STAGES[0].boss, maxHp: 1e9, advanceSpeed: 0 }, 100);
+        boss.isEnraged = enraged;
+        const sz = boss.z + 14.0;
+        let resolvedMask: readonly [boolean, boolean, boolean] = [false, false, false];
+        let hit = false;
+        let wasTel = false;
+        for (let tick = 0; tick < 240; tick++) {
+          boss.update(1 / 60, true, testX, sz, 100, 1.0);
+          if (boss.isTelegraphingSalvo) {
+            resolvedMask = [
+              internal.slamLockedMask[0],
+              internal.slamLockedMask[1],
+              internal.slamLockedMask[2],
+            ];
+          }
+          if (wasTel && !boss.isTelegraphingSalvo) {
+            hit = boss.lastStepSlamDamage > 0;
+            break;
+          }
+          wasTel = boss.isTelegraphingSalvo;
+        }
+        const inRed = [0, 1, 2].some(
+          (lane) => resolvedMask[lane] && Math.abs(testX - BOSS_SALVO_LANE_CENTERS[lane]) <= drawnHalfW
+        );
+        const nearEdge = [0, 1, 2].some(
+          (lane) =>
+            resolvedMask[lane] &&
+            Math.abs(Math.abs(testX - BOSS_SALVO_LANE_CENTERS[lane]) - drawnHalfW) <= 0.1
+        );
+        if (hit !== inRed && !nearEdge) {
+          mismatches++;
+        }
+      }
+    }
+    expect(mismatches).toBe(0);
+  });
+
+  it('drains boss health smoothly via sliding floor (<0.5s stall) and shortens segment life with stronger guns', () => {
+    const simFight = (dpsMultiplier: number) => {
+      const boss = new BossEntity(new THREE.Scene());
+      boss.configure({ ...CAMPAIGN_STAGES[0].boss, advanceSpeed: 0 }, 100);
+      const segHp = boss.maxHp / boss.segments;
+      const paceDps = segHp / BOSS_SEGMENT_BASE_LIFE_SEC;
+      const bulletDps = paceDps * dpsMultiplier;
+      const dt = 0.05;
+      const squadZ = boss.z + 12.0;
+
+      let elapsed = 0;
+      let maxStall = 0;
+      let curStall = 0;
+      let prevHp = boss.currentHp;
+
+      while (!boss.defeated && elapsed < 60) {
+        boss.update(dt, true, 0, squadZ, 50, 1.0);
+        boss.tryBulletHit(0, boss.z, boss.z + 2, bulletDps * dt, 1.0, -1);
+        elapsed += dt;
+        if (!boss.defeated) {
+          const drop = prevHp - boss.currentHp;
+          if (drop <= boss.maxHp * 0.0001) {
+            curStall += dt;
+            if (curStall > maxStall) maxStall = curStall;
+          } else {
+            curStall = 0;
+          }
+          prevHp = boss.currentHp;
+        }
+      }
+      return { elapsed, maxStall, defeated: boss.defeated };
+    };
+
+    const baseRun = simFight(1.2);
+    const strongRun = simFight(10.0);
+
+    expect(baseRun.defeated).toBe(true);
+    expect(strongRun.defeated).toBe(true);
+    expect(baseRun.maxStall).toBeLessThan(0.5);
+    expect(strongRun.maxStall).toBeLessThan(0.5);
+    expect(BOSS_SEGMENT_FAST_LIFE_SEC).toBeLessThan(BOSS_SEGMENT_BASE_LIFE_SEC);
+    // 10x firepower shortens fight by at least 20%
+    expect(strongRun.elapsed).toBeLessThan(baseRun.elapsed * 0.8);
   });
 });

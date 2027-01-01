@@ -2985,11 +2985,12 @@ export class BridgeBlitzGame {
         this.sound.playBossSalvoWarning();
         this.combatText.spawn(
           this.squad.x,
-          1.95,
+          2.25,
           this.squad.z - 1.2,
           'DODGE!',
           'negative',
-          1.0
+          1.05,
+          1.25
         );
       }
       if (this.boss.lastStepSalvoLaunched) {

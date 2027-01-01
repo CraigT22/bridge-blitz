@@ -509,8 +509,8 @@ describe('ObjectPool & Core State Integrity', () => {
     boss.configure(CAMPAIGN_STAGES[0].boss, 100);
     expect(boss.salvoDamage).toBe(0);
 
-    // Advance past the 2.2s minimum segment lifetime, then break first armor segment -> triggers recoil pushback (-Z) and 0.48s dampener
-    boss.update(2.25, true, 0, -100, 20, 1.0);
+    // Advance past the baseline segment lifetime, then break first armor segment -> triggers recoil pushback (-Z) and 0.48s dampener
+    boss.update(2.65, true, 0, -100, 20, 1.0);
     const startZ = boss.z;
     boss.tryBulletHit(0, boss.z, boss.z + 2, boss.maxHp * 0.25, 1.0, -1);
     expect(boss.lastStepSegmentBroken).toBe(true);
@@ -521,10 +521,10 @@ describe('ObjectPool & Core State Integrity', () => {
     boss.tryBulletHit(0, boss.z, boss.z + 2, boss.maxHp * 0.10, 1.0, -1);
     expect(hpAfterBreak - boss.currentHp).toBeLessThan(boss.maxHp * 0.08);
 
-    // Break through subsequent segments (respecting 2.2s min segment life) to drop below 50% HP -> triggers Enrage cleanly
-    boss.update(2.25, true, 0, -100, 20, 1.0);
+    // Break through subsequent segments (respecting baseline segment life) to drop below 50% HP -> triggers Enrage cleanly
+    boss.update(2.65, true, 0, -100, 20, 1.0);
     boss.tryBulletHit(0, boss.z, boss.z + 2, boss.maxHp * 0.25, 1.0, -1);
-    boss.update(2.25, true, 0, -100, 20, 1.0);
+    boss.update(2.65, true, 0, -100, 20, 1.0);
     boss.tryBulletHit(0, boss.z, boss.z + 2, boss.maxHp * 0.25, 1.0, -1);
     boss.update(0.05, true, 0, -100, 20, 1.0);
     expect(boss.isEnraged).toBe(true);
@@ -806,7 +806,7 @@ describe('ObjectPool & Core State Integrity', () => {
     // 2. Boss 75% HP triggers >= 12-unit Escort Phalanx even on NORMAL difficulty (tempoMult = 1.0)
     const boss = new BossEntity(scene);
     boss.configure(CAMPAIGN_STAGES[0].boss, 100);
-    boss.update(2.25, true, 0, -100, 25, 1.0);
+    boss.update(2.65, true, 0, -100, 25, 1.0);
     boss.tryBulletHit(0, boss.z, boss.z + 2, boss.maxHp * 0.28, 1.0, -1);
     boss.update(0.05, true, 0, -100, 25, 1.0);
     expect(boss.isEnraged).toBe(false);

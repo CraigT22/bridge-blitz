@@ -10,7 +10,11 @@ import { createAllUnicornBossChassisRigs } from '../rendering/UnicornBossRigFact
 export const BOSS_SALVO_LANE_CENTERS = [-3.85, 0.0, 3.85] as const;
 export const BOSS_SALVO_HIT_HALF_WIDTH = 1.72;
 export const BOSS_SLAM_HIT_HALF_WIDTH = 1.95;
-export const BOSS_MIN_SEGMENT_LIFE_SEC = 2.2;
+export const BOSS_SLAM_STRIP_WIDTH = BOSS_SLAM_HIT_HALF_WIDTH * 2;
+export const BOSS_SLAM_RAIL_WIDTH = 0.16;
+export const BOSS_SEGMENT_BASE_LIFE_SEC = 2.6;
+export const BOSS_SEGMENT_FAST_LIFE_SEC = 1.7;
+export const BOSS_MIN_SEGMENT_LIFE_SEC = BOSS_SEGMENT_BASE_LIFE_SEC;
 export const BOSS_TELEGRAPH_DURATION = 0.56;
 
 type LaneMask3 = readonly [boolean, boolean, boolean];
@@ -159,6 +163,9 @@ export class BossEntity {
   private aegisShieldTimer = 0;
   private segmentShieldTimer = 0;
   private segmentAge = 0;
+  private segmentFloorProgress = 0;
+  private segmentWindowDamage = 0;
+  private smoothedIncomingDps = 0;
   private weakPointLaneIdx: 0 | 1 | 2 = 1;
   private weakPointShiftTimer = 3.4;
   private barrelSpin = 0;
@@ -200,13 +207,16 @@ export class BossEntity {
 
     this.chevronTex = createSalvoChevronTexture();
 
-    // 1. Pre-allocate 3 Roadway Crimson Hazard-Chevron Telegraph Strips
-    const carpetGeo = new THREE.PlaneGeometry(3.06, 1.0);
-    carpetGeo.rotateX(-Math.PI / 2);
-    const railGeo = new THREE.PlaneGeometry(0.16, 1.0);
+    // 1. Pre-allocate 3 Roadway Crimson Hazard-Chevron Telegraph Strips matching BOSS_SLAM_HIT_HALF_WIDTH
+    const slamCarpetGeo = new THREE.PlaneGeometry(BOSS_SLAM_STRIP_WIDTH, 1.0);
+    slamCarpetGeo.rotateX(-Math.PI / 2);
+    const weakPointCarpetGeo = new THREE.PlaneGeometry(3.06, 1.0);
+    weakPointCarpetGeo.rotateX(-Math.PI / 2);
+    const railGeo = new THREE.PlaneGeometry(BOSS_SLAM_RAIL_WIDTH, 1.0);
     railGeo.rotateX(-Math.PI / 2);
     const reticleGeo = new THREE.RingGeometry(0.65, 1.28, 24);
     reticleGeo.rotateX(-Math.PI / 2);
+    const slamRailOffsetX = BOSS_SLAM_HIT_HALF_WIDTH - BOSS_SLAM_RAIL_WIDTH * 0.5;
 
     for (let lane = 0; lane < 3; lane++) {
       const root = new THREE.Group();
@@ -239,14 +249,18 @@ export class BossEntity {
       });
 
       const carpetGroup = new THREE.Group();
-      const carpetMesh = new THREE.Mesh(carpetGeo, carpetMat);
+      const carpetMesh = new THREE.Mesh(slamCarpetGeo, carpetMat);
+      carpetMesh.renderOrder = 10 + lane;
       const leftRail = new THREE.Mesh(railGeo, railMat);
-      leftRail.position.x = -1.53;
+      leftRail.position.set(-slamRailOffsetX, 0.008, 0);
+      leftRail.renderOrder = 14 + lane;
       const rightRail = new THREE.Mesh(railGeo, railMat);
-      rightRail.position.x = 1.53;
+      rightRail.position.set(slamRailOffsetX, 0.008, 0);
+      rightRail.renderOrder = 14 + lane;
       carpetGroup.add(carpetMesh, leftRail, rightRail);
 
       const reticleRing = new THREE.Mesh(reticleGeo, reticleMat);
+      reticleRing.renderOrder = 18 + lane;
       root.add(carpetGroup, reticleRing);
       scene.add(root);
 
@@ -277,11 +291,14 @@ export class BossEntity {
       side: THREE.DoubleSide,
       depthWrite: false,
     });
-    const wpCarpet = new THREE.Mesh(carpetGeo, this.weakPointCarpetMat);
+    const wpCarpet = new THREE.Mesh(weakPointCarpetGeo, this.weakPointCarpetMat);
+    wpCarpet.renderOrder = 22;
     const wpLeft = new THREE.Mesh(railGeo, this.weakPointRailMat);
-    wpLeft.position.x = -1.48;
+    wpLeft.position.set(-1.48, 0.002, 0);
+    wpLeft.renderOrder = 23;
     const wpRight = new THREE.Mesh(railGeo, this.weakPointRailMat);
-    wpRight.position.x = 1.48;
+    wpRight.position.set(1.48, 0.002, 0);
+    wpRight.renderOrder = 23;
     this.weakPointGroup.add(wpCarpet, wpLeft, wpRight);
     scene.add(this.weakPointGroup);
 
@@ -406,6 +423,9 @@ export class BossEntity {
     this.aegisShieldTimer = 0;
     this.segmentShieldTimer = 0;
     this.segmentAge = 0;
+    this.segmentFloorProgress = 0;
+    this.segmentWindowDamage = 0;
+    this.smoothedIncomingDps = 0;
     this.weakPointLaneIdx = 0;
     this.weakPointShiftTimer = 3.4;
     this.barrelSpin = 0;
@@ -582,6 +602,23 @@ export class BossEntity {
     }
 
     this.segmentAge += dt;
+    if (dt > 0) {
+      const segHpSpan = this.maxHp / Math.max(1, this.segments);
+      const paceDps = segHpSpan / BOSS_SEGMENT_BASE_LIFE_SEC;
+      const tickDps = this.segmentWindowDamage / dt;
+      this.segmentWindowDamage = 0;
+      const alpha = 1 - Math.exp(-dt / 0.35);
+      this.smoothedIncomingDps += (tickDps - this.smoothedIncomingDps) * alpha;
+      const dpsRatio = this.smoothedIncomingDps / Math.max(1, paceDps);
+      const powerT = dpsRatio <= 1 ? 0 : Math.min(1, Math.log10(dpsRatio));
+      const targetSegLife =
+        BOSS_SEGMENT_BASE_LIFE_SEC -
+        (BOSS_SEGMENT_BASE_LIFE_SEC - BOSS_SEGMENT_FAST_LIFE_SEC) * powerT;
+      this.segmentFloorProgress = Math.min(
+        1,
+        this.segmentFloorProgress + dt / Math.max(0.5, targetSegLife)
+      );
+    }
     if (this.staggerTimer > 0) {
       this.staggerTimer = Math.max(0, this.staggerTimer - dt);
     }
@@ -743,14 +780,15 @@ export class BossEntity {
       }
 
       const laneX = BOSS_SALVO_LANE_CENTERS[lane];
-      vis.carpetGroup.position.set(laneX, 0.08, stripMidZ);
+      const laneY = 0.072 + lane * 0.003;
+      vis.carpetGroup.position.set(laneX, laneY, stripMidZ);
       vis.carpetGroup.scale.set(1, 1, stripLen);
 
       vis.carpetMat.opacity = 0.45 + 0.30 * chargeRatio;
       vis.railMat.opacity = 0.85 + 0.15 * pulse;
 
       const retScale = 1.25 - 0.35 * chargeRatio;
-      vis.reticleRing.position.set(laneX, 0.09, squadZ);
+      vis.reticleRing.position.set(laneX, 0.090 + lane * 0.001, squadZ);
       vis.reticleRing.scale.set(retScale, retScale, 1);
       vis.reticleMat.opacity = 0.72 + 0.25 * pulse;
     }
@@ -929,7 +967,10 @@ export class BossEntity {
       this.activeChassis === 'SOVEREIGN_TITAN' && this.aegisShieldTimer > 0 ? 0.55 : 1.0;
     const segShieldMul = this.segmentShieldTimer > 0 ? 0.50 : 1.0;
     const weakPointMul = this.getWeakPointMultiplier(bx);
+    const rawEffDamage = damage * bossArmorFactor * aegisMul * segShieldMul * weakPointMul;
+    this.segmentWindowDamage += rawEffDamage;
 
+    const segTop = (prevSeg / segCount) * this.maxHp;
     const segFloor =
       prevSeg > 1 ? ((prevSeg - 1) / segCount) * this.maxHp + 0.001 : 1;
     const nextSegFloor =
@@ -938,10 +979,16 @@ export class BossEntity {
         : prevSeg === 2
           ? 1
           : 0;
-    let nextHp =
-      this.currentHp - damage * bossArmorFactor * aegisMul * segShieldMul * weakPointMul;
-    if (this.segmentAge < BOSS_MIN_SEGMENT_LIFE_SEC) {
-      nextHp = Math.max(nextHp, segFloor);
+    let nextHp = this.currentHp - rawEffDamage;
+    if (this.segmentFloorProgress < 1) {
+      // Smooth sliding floor with 12% initial headroom so first hits register cleanly and bar drains continuously
+      const initialHeadroom = 0.12;
+      const effProgress = Math.min(
+        1,
+        initialHeadroom + (1 - initialHeadroom) * this.segmentFloorProgress
+      );
+      const slidingFloor = segTop - (segTop - segFloor) * effProgress;
+      nextHp = Math.max(nextHp, slidingFloor);
     } else if (nextSegFloor > 0 && nextHp < nextSegFloor) {
       nextHp = nextSegFloor;
     }
@@ -968,6 +1015,7 @@ export class BossEntity {
     if (nextSeg < prevSeg) {
       this.lastStepSegmentBroken = true;
       this.segmentAge = 0;
+      this.segmentFloorProgress = 0;
       this.staggerTimer = 0.55;
       this.segmentShieldTimer = 0.48;
       this.weakPointShiftTimer = 3.4;
