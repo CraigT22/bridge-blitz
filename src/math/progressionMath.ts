@@ -419,6 +419,56 @@ export function computeRunCoinPayout(input: RunPayoutInput): RunPayoutBreakdown 
   };
 }
 
+export const LOSS_PAYOUT_WIN_CAP_RATIO = 0.8;
+
+export interface StageWinPayoutEstimateInput {
+  readonly stageNumber: number;
+  readonly rawEnemyCoins: number;
+  readonly rawBruteCoins: number;
+  readonly bossRewardCoins: number;
+  readonly bossSegments: number;
+  readonly warChestLevel: number;
+  readonly difficultyMultiplier?: number;
+  readonly liveCoinScale?: number;
+}
+
+/**
+ * Conservative deterministic baseline win payout for a stage at the given War Chest
+ * level and difficulty multiplier, used to cap loss payouts at <= 80% of a stage win.
+ */
+export function estimateStageWinCoins(input: StageWinPayoutEstimateInput): number {
+  const warChestMult = getWarChestMultiplier(input.warChestLevel);
+  const diffMult = Math.max(1.0, input.difficultyMultiplier ?? 1.0);
+  const liveScale = Math.max(0.01, input.liveCoinScale ?? 0.35);
+  const expectedRawLive =
+    Math.max(0, input.rawEnemyCoins) * 0.75 +
+    Math.max(0, input.rawBruteCoins) * 0.85 +
+    Math.max(0, input.bossRewardCoins) +
+    Math.max(0, input.bossSegments) * 15;
+  const expectedWinLiveCoins = Math.round(expectedRawLive * liveScale * warChestMult * diffMult);
+  const clearPayout = computeRunCoinPayout({
+    progressRatio: 1.0,
+    stageNumber: input.stageNumber,
+    enemiesDefeated: 0,
+    bonusCoinsCollected: 0,
+    bossRewardCoins: input.bossRewardCoins,
+    clearedStage: true,
+    warChestLevel: input.warChestLevel,
+    difficultyMultiplier: diffMult,
+  }).totalCoinsEarned;
+  return Math.max(1, expectedWinLiveCoins + clearPayout);
+}
+
+/**
+ * Caps a non-victory run's total coin payout strictly at <= 80% of that stage's win payout.
+ */
+export function computeLossPayoutCap(stageWinCoins: number): number {
+  if (!Number.isFinite(stageWinCoins) || stageWinCoins <= 0) {
+    return 0;
+  }
+  return Math.floor(stageWinCoins * LOSS_PAYOUT_WIN_CAP_RATIO);
+}
+
 export function attemptPurchaseUpgrade(
   coins: number,
   upgrades: UpgradeLevels,

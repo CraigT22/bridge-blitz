@@ -24,8 +24,10 @@ import { formatGateLabel, resolveGateSquadCount } from '../math/gateMath';
 import {
   attemptGemEvolutionJump,
   attemptPurchaseUpgrade,
+  computeLossPayoutCap,
   computeRunCoinPayout,
   computeRunGemPayout,
+  estimateStageWinCoins,
   formatCoinAmount,
   formatUpgradeStatPreview,
   getBulletPowerMultiplier,
@@ -2308,6 +2310,10 @@ export class BridgeBlitzGame {
         }
       }
       if (this.isRun1ThisAttempt && !isSplit) {
+        const g0 = this.gatePairs[0];
+        const passedFirstGate =
+          this.gatesCollectedThisRun >= 1 &&
+          (!g0 || (g0.triggered && this.squad.z < g0.z - 1.0));
         const g1 = this.gatePairs[1];
         const g1Vals = g1 && g1.active && !g1.triggered ? g1.getDebugValues() : null;
         const g1Dist = g1Vals ? this.squad.z - g1Vals.z : Infinity;
@@ -2316,7 +2322,7 @@ export class BridgeBlitzGame {
           ((g1Vals.full !== null && g1Vals.full < 0) ||
             (g1Vals.left !== null && g1Vals.left < 0) ||
             (g1Vals.right !== null && g1Vals.right < 0));
-        const nextGateHint = g1StillRed && g1Dist <= 44 && g1Dist >= -0.5;
+        const nextGateHint = passedFirstGate && g1StillRed && g1Dist <= 44 && g1Dist >= -0.5;
         if (nextGateHint !== this.run1GateHintActive) {
           this.run1GateHintActive = nextGateHint;
           this.hud.syncFtue(this.saveManager.getData().ftueStep, 'RUNNING', nextGateHint);
@@ -2983,8 +2989,8 @@ export class BridgeBlitzGame {
             this.vfx.spawnShockwave(brute.x, brute.z, 3.0, 0.34, 0xffd238);
             this.combatText.spawn(
               this.squad.x,
-              1.82,
-              this.squad.z,
+              3.55,
+              this.squad.z - 0.35,
               'DODGED! CRIT 1.5×!',
               'gold',
               0.92,
@@ -3016,7 +3022,7 @@ export class BridgeBlitzGame {
         this.hud.showBossMessage(
           isUnicorn ? 'UNICORN RAGE!' : 'BOSS ENRAGED!',
           'negative',
-          1.8
+          2.2
         );
       }
       if (this.boss.lastStepSummonEscorts && this.boss.lastStepEscortCount > 0) {
@@ -3092,8 +3098,8 @@ export class BridgeBlitzGame {
         );
         this.combatText.spawn(
           this.squad.x,
-          1.7,
-          this.squad.z,
+          4.25,
+          this.squad.z - 0.35,
           'DODGED!',
           'cyan',
           0.75
@@ -4373,12 +4379,54 @@ export class BridgeBlitzGame {
     );
     this.gemsCreditedThisRun += gemDelta;
 
-    // Keep loss payouts intact so losses always buy upgrades, while wins stay ~35% of legacy totals
+    // Keep loss payouts helpful for upgrades, strictly capped at <= 80% of that stage's win payout
     const lossLiveRecovery =
       !clearedStage && save.selectedMode !== 'ENDLESS'
         ? Math.max(0, Math.round(this.liveCoinsUnscaledThisRun - this.liveCoinsThisRun))
         : 0;
-    const totalRunCoins = this.liveCoinsThisRun + lossLiveRecovery + payout.totalCoinsEarned;
+    let totalRunCoins = this.liveCoinsThisRun + lossLiveRecovery + payout.totalCoinsEarned;
+    let endCoinsDelta = payout.totalCoinsEarned + lossLiveRecovery;
+    let effectiveLiveCoins = this.liveCoinsThisRun + lossLiveRecovery;
+
+    if (!clearedStage && save.selectedMode !== 'ENDLESS') {
+      const isSplitStage =
+        this.activeStageDef.boardLayout === 'SPLIT_CAUSEWAY' &&
+        Boolean(this.activeStageDef.splitCauseway);
+      const rawEnemyCoins = isSplitStage
+        ? this.activeStageDef.splitCauseway!.rightEchelons.reduce(
+            (acc, e) => acc + e.rows * e.cols * e.coinPerKill,
+            0
+          )
+        : this.activeStageDef.enemyWaves.reduce(
+            (acc, w) => acc + w.count * (w.coinPerKill ?? 1),
+            0
+          );
+      const rawBruteCoins = isSplitStage
+        ? this.activeStageDef.splitCauseway!.goliathSpawns.reduce(
+            (acc, b) => acc + b.coinReward,
+            0
+          )
+        : (
+            this.activeStageDef.midBrutes ??
+            (this.activeStageDef.midBrute ? [this.activeStageDef.midBrute] : [])
+          ).reduce((acc, b) => acc + b.coinReward, 0);
+      const stageWinRef = estimateStageWinCoins({
+        stageNumber: this.activeStageDef.stageNumber,
+        rawEnemyCoins,
+        rawBruteCoins,
+        bossRewardCoins: this.activeStageDef.boss.rewardCoins,
+        bossSegments: this.activeStageDef.boss.segments,
+        warChestLevel: save.upgrades.warChest,
+        difficultyMultiplier: diffProfile.coinMultiplier,
+        liveCoinScale: 0.35,
+      });
+      const maxLossCoins = computeLossPayoutCap(stageWinRef);
+      if (totalRunCoins > maxLossCoins) {
+        totalRunCoins = maxLossCoins;
+        endCoinsDelta = totalRunCoins - this.liveCoinsThisRun;
+        effectiveLiveCoins = Math.max(0, totalRunCoins - payout.totalCoinsEarned);
+      }
+    }
 
     const summary: RunSummary = {
       outcome,
@@ -4395,7 +4443,7 @@ export class BridgeBlitzGame {
       drumsBroken: this.drumsBrokenThisRun,
       gatesFlipped: this.gatesFlippedThisRun,
       peakSquad: this.squad.peakCount,
-      liveCoinsEarned: this.liveCoinsThisRun + lossLiveRecovery,
+      liveCoinsEarned: effectiveLiveCoins,
       distanceCoins: payout.distanceCoins,
       killCoins: payout.killCoins,
       bonusCoins: payout.bonusCoins,
@@ -4406,7 +4454,7 @@ export class BridgeBlitzGame {
     };
 
     const updated = this.saveManager.update((draft) => {
-      draft.coins += payout.totalCoinsEarned + lossLiveRecovery;
+      draft.coins = Math.max(0, draft.coins + endCoinsDelta);
       draft.gems += gemDelta;
       draft.highScoreSquad = Math.max(draft.highScoreSquad, this.squad.peakCount);
       if (draft.selectedMode === 'ENDLESS') {

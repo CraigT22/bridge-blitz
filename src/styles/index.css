@@ -260,19 +260,30 @@ button {
 .boss-hud__header {
   display: flex;
   justify-content: space-between;
-  align-items: baseline;
+  align-items: center;
+  gap: 6px;
+  height: 18px;
+  min-height: 18px;
   margin-bottom: 4px;
 }
 
 .boss-hud__name {
+  min-width: 0;
+  flex: 1 1 auto;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
   font-family: var(--font-display);
   font-size: 13px;
   font-weight: 900;
-  letter-spacing: 0.09em;
+  letter-spacing: 0.06em;
   color: #ff6e91;
 }
 
 .boss-hud__hp {
+  flex: 0 0 auto;
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
   font-size: 12px;
   font-weight: 900;
   color: var(--amber-gold);
@@ -309,6 +320,11 @@ button {
 
 .boss-hud__callout {
   margin-top: 6px;
+  height: 22px;
+  line-height: 18px;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
   text-align: center;
   font-family: var(--font-display);
   font-size: 13px;
@@ -320,6 +336,10 @@ button {
   background: rgba(5, 10, 18, 0.88);
   text-shadow: 0 1px 4px rgba(0, 0, 0, 0.92);
   color: #ffd866;
+}
+
+.boss-hud__callout.is-empty {
+  visibility: hidden;
 }
 
 .boss-hud__callout.boss-hud__callout--negative {
@@ -338,6 +358,7 @@ button {
 .combat-text-layer {
   position: absolute;
   inset: 0;
+  z-index: 8;
 }
 
 .combat-popup {
@@ -4370,6 +4391,8 @@ button {
 }
 
 .boss-hud__aegis {
+  flex: 0 0 auto;
+  white-space: nowrap;
   padding: 2px 7px;
   border-radius: 4px;
   background: rgba(14, 52, 74, 0.96);

@@ -1942,9 +1942,7 @@ export class HudController {
     if (bossVisible && bossHp > 0) {
       this.bossHudEl.classList.remove('is-hidden');
       this.bossHudEl.classList.toggle('is-enraged', bossEnraged);
-      this.bossNameEl.textContent = bossEnraged
-        ? `${bossName.toUpperCase()} • ENRAGED!`
-        : bossName.toUpperCase();
+      this.bossNameEl.textContent = bossName.toUpperCase();
       const hpCeil = Math.max(0, Math.ceil(bossHp));
       this.bossHpEl.textContent = `${formatObstacleHp(hpCeil)} / ${formatObstacleHp(bossMaxHp)}`;
       const hpPct = Math.max(0, Math.min(100, (bossHp / Math.max(1, bossMaxHp)) * 100));
@@ -1983,8 +1981,8 @@ export class HudController {
   public clearBossMessage(): void {
     this.bossCalloutTimer = 0;
     if (this.bossCalloutEl) {
-      this.bossCalloutEl.textContent = '';
-      this.bossCalloutEl.className = 'boss-hud__callout is-hidden';
+      this.bossCalloutEl.textContent = '\u00A0';
+      this.bossCalloutEl.className = 'boss-hud__callout is-empty';
     }
   }
 

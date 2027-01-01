@@ -6,11 +6,18 @@ import {
   ENDLESS_WAVE_GROWTH_BASE,
   ENDLESS_WAVE_SPEED_GROWTH,
   generateEndlessWaveStage,
+  NORMAL_CAMPAIGN_ENEMY_BASE_HP,
 } from '../src/core/StageData';
 import { EnemyWaveSlot } from '../src/entities/EnemyWave';
 import { MidBridgeBrute } from '../src/entities/MidBridgeBrute';
 import { computeBarricadeCrashAttrition } from '../src/entities/TireWeaponStack';
-import { DIFFICULTY_PROFILES, getDifficultyProfile } from '../src/math/progressionMath';
+import {
+  computeLossPayoutCap,
+  DIFFICULTY_PROFILES,
+  estimateStageWinCoins,
+  getDifficultyProfile,
+  LOSS_PAYOUT_WIN_CAP_RATIO,
+} from '../src/math/progressionMath';
 import { WEAPON_SPECS } from '../src/math/weaponMath';
 import { MAX_ACTIVE_POPUPS } from '../src/rendering/CombatTextOverlay';
 
@@ -167,5 +174,135 @@ describe('Campaign Balance, Goliath Duels, Endless Scaling & Combat Polish', () 
     for (let i = 0; i < 60; i++) {
       expect(wave.lastKills[i].coinReward).toBeGreaterThan(0);
     }
+  });
+
+  it('preserves pre-Phase-2 Hard and Nightmare enemy HP scaling separate from Normal campaign curves', () => {
+    // Hard & Nightmare draw directly from CAMPAIGN_STAGES base curves (Stage 3 base enemyBaseHp = 22.5, NOT Normal override)
+    const rawS3 = CAMPAIGN_STAGES[2];
+    const hardS3 = applyDifficultyToStage(rawS3, 'HARD');
+    const nmS3 = applyDifficultyToStage(rawS3, 'NIGHTMARE');
+    const expectedRawS3W1 = Math.max(8, Math.round(22.5 * 1.5 * 0.92 * 0.54));
+
+    expect(rawS3.enemyWaves[0].hpPerEnemy).toBe(expectedRawS3W1);
+    expect(hardS3.enemyWaves[0].hpPerEnemy).toBe(
+      Math.round(expectedRawS3W1 * DIFFICULTY_PROFILES.HARD.enemyHpMult)
+    );
+    expect(nmS3.enemyWaves[0].hpPerEnemy).toBe(
+      Math.round(expectedRawS3W1 * DIFFICULTY_PROFILES.NIGHTMARE.enemyHpMult)
+    );
+
+    // Every Hard & Nightmare stage remains strictly monotonic in wave/echelon HP without Normal overrides leaking in
+    let prevHardStd = 0;
+    let prevNmStd = 0;
+    let prevHardSplit = 0;
+    let prevNmSplit = 0;
+    for (const raw of CAMPAIGN_STAGES) {
+      const h = applyDifficultyToStage(raw, 'HARD');
+      const n = applyDifficultyToStage(raw, 'NIGHTMARE');
+      if (raw.boardLayout === 'STANDARD_BRIDGE') {
+        const hLast = h.enemyWaves[h.enemyWaves.length - 1].hpPerEnemy;
+        const nLast = n.enemyWaves[n.enemyWaves.length - 1].hpPerEnemy;
+        expect(hLast).toBeGreaterThan(prevHardStd);
+        expect(nLast).toBeGreaterThan(prevNmStd);
+        expect(nLast).toBeGreaterThan(hLast);
+        prevHardStd = hLast;
+        prevNmStd = nLast;
+      } else {
+        const hLast = h.splitCauseway!.rightEchelons[h.splitCauseway!.rightEchelons.length - 1].hpPerUnit;
+        const nLast = n.splitCauseway!.rightEchelons[n.splitCauseway!.rightEchelons.length - 1].hpPerUnit;
+        expect(hLast).toBeGreaterThan(prevHardSplit);
+        expect(nLast).toBeGreaterThan(prevNmSplit);
+        expect(nLast).toBeGreaterThan(hLast);
+        prevHardSplit = hLast;
+        prevNmSplit = nLast;
+      }
+    }
+  });
+
+  it('caps non-victory loss coin payouts strictly at <= 80% of that stage win payout across all stages and difficulties', () => {
+    expect(LOSS_PAYOUT_WIN_CAP_RATIO).toBe(0.8);
+    expect(computeLossPayoutCap(0)).toBe(0);
+    expect(computeLossPayoutCap(-100)).toBe(0);
+    expect(computeLossPayoutCap(Number.NaN)).toBe(0);
+
+    for (const diff of ['NORMAL', 'HARD', 'NIGHTMARE'] as const) {
+      for (const raw of CAMPAIGN_STAGES) {
+        const stage = applyDifficultyToStage(raw, diff);
+        const prof = getDifficultyProfile(diff, stage.stageNumber);
+        const isSplit = stage.boardLayout === 'SPLIT_CAUSEWAY' && Boolean(stage.splitCauseway);
+        const rawEnemyCoins = isSplit
+          ? stage.splitCauseway!.rightEchelons.reduce((a, e) => a + e.rows * e.cols * e.coinPerKill, 0)
+          : stage.enemyWaves.reduce((a, w) => a + w.count * (w.coinPerKill ?? 1), 0);
+        const rawBruteCoins = isSplit
+          ? stage.splitCauseway!.goliathSpawns.reduce((a, b) => a + b.coinReward, 0)
+          : (stage.midBrutes ?? []).reduce((a, b) => a + b.coinReward, 0);
+
+        for (const warChestLevel of [0, 5, 15, 25]) {
+          const winRef = estimateStageWinCoins({
+            stageNumber: stage.stageNumber,
+            rawEnemyCoins,
+            rawBruteCoins,
+            bossRewardCoins: stage.boss.rewardCoins,
+            bossSegments: stage.boss.segments,
+            warChestLevel,
+            difficultyMultiplier: prof.coinMultiplier,
+          });
+          const cap = computeLossPayoutCap(winRef);
+          expect(winRef).toBeGreaterThan(0);
+          expect(cap).toBeLessThanOrEqual(Math.floor(winRef * 0.8));
+          expect(cap / winRef).toBeLessThanOrEqual(0.8);
+        }
+      }
+    }
+  });
+
+  it('smooths Normal enemy base HP and last-wave HP within each bridge type (<= 2.5x step ratio) and removes Endless Wave 1 center hazards', () => {
+    const stdStages = [1, 3, 5, 7, 9];
+    const splitStages = [2, 4, 6, 8, 10];
+
+    let prevStdBase = 0;
+    let prevStdLast = 0;
+    for (const sNum of stdStages) {
+      const base = NORMAL_CAMPAIGN_ENEMY_BASE_HP[sNum];
+      const norm = applyDifficultyToStage(CAMPAIGN_STAGES[sNum - 1], 'NORMAL');
+      const lastHp = norm.enemyWaves[norm.enemyWaves.length - 1].hpPerEnemy;
+      expect(base).toBeGreaterThan(prevStdBase);
+      if (prevStdLast > 0) {
+        expect(lastHp).toBeGreaterThan(prevStdLast);
+        expect(lastHp / prevStdLast).toBeLessThanOrEqual(2.5);
+      }
+      prevStdBase = base;
+      prevStdLast = lastHp;
+    }
+
+    let prevSplitBase = 0;
+    let prevSplitLast = 0;
+    for (const sNum of splitStages) {
+      const base = NORMAL_CAMPAIGN_ENEMY_BASE_HP[sNum];
+      const norm = applyDifficultyToStage(CAMPAIGN_STAGES[sNum - 1], 'NORMAL');
+      const echelons = norm.splitCauseway!.rightEchelons;
+      const lastHp = echelons[echelons.length - 1].hpPerUnit;
+      expect(base).toBeGreaterThan(prevSplitBase);
+      if (prevSplitLast > 0) {
+        expect(lastHp).toBeGreaterThan(prevSplitLast);
+        expect(lastHp / prevSplitLast).toBeLessThanOrEqual(2.5);
+      }
+      prevSplitBase = base;
+      prevSplitLast = lastHp;
+    }
+
+    // Endless Wave 1 has no DIV gates and no spiked center opener barrels, while Wave 3 introduces them
+    const endlessW1 = applyDifficultyToStage(generateEndlessWaveStage(1), 'NORMAL');
+    const endlessW3 = applyDifficultyToStage(generateEndlessWaveStage(3), 'NORMAL');
+    const w1HasDiv = endlessW1.gatePairs.some(
+      (gp) => gp.left?.operator === 'DIV' || gp.center?.operator === 'DIV' || gp.right?.operator === 'DIV'
+    );
+    const w3HasDiv = endlessW3.gatePairs.some(
+      (gp) => gp.left?.operator === 'DIV' || gp.center?.operator === 'DIV' || gp.right?.operator === 'DIV'
+    );
+    expect(w1HasDiv).toBe(false);
+    expect(w3HasDiv).toBe(true);
+    expect(endlessW1.supplyDrums[0].isHazard).toBe(false);
+    expect(endlessW3.supplyDrums[0].isHazard).toBe(true);
   });
 });
