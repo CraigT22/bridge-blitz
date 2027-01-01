@@ -113,7 +113,7 @@ describe('formationMath', () => {
     expect(bridgeRatio).toBeLessThanOrEqual(0.39);
   });
 
-  it('clamps only squad center to outer-lane boundary so flanking soldiers overhang curb while bullets clamp to playable rail', () => {
+  it('dynamically tightens squad center clamp by formation radius so zero soldiers overhang curb while bullets stay on playable deck', () => {
     const r1 = computeSquadOuterRadius(1);
     const r8 = computeSquadOuterRadius(8);
     const r24 = computeSquadOuterRadius(24);
@@ -123,25 +123,20 @@ describe('formationMath', () => {
     expect(r24).toBeGreaterThan(r8);
     expect(r40).toBeGreaterThanOrEqual(r24);
 
-    // Arcade center-clamped movement: 1-soldier and 40-soldier squads reach the exact same outer-lane center!
+    // 1-soldier squad reaches outer boundary; 40-soldier squad tightens cleanly so outer bodies stay inside ±BRIDGE_PLAYABLE_HALF_WIDTH
     expect(clampSquadCenterX(99, 1)).toBeCloseTo(SQUAD_CENTER_BOUNDARY_X, 5);
-    expect(clampSquadCenterX(99, 40)).toBeCloseTo(SQUAD_CENTER_BOUNDARY_X, 5);
-    expect(clampSquadCenterX(-99, 40)).toBeCloseTo(-SQUAD_CENTER_BOUNDARY_X, 5);
-
-    // Full 40-soldier phalanx pushed to far outer lane still overhangs bridge curb visually
-    const out = { x: 0, z: 0 };
-    let maxAbsX = 0;
-    for (let i = 0; i < 40; i++) {
-      getEliteFormationOffset(i, 40, out);
-      maxAbsX = Math.max(maxAbsX, Math.abs(out.x));
-    }
-    expect(SQUAD_CENTER_BOUNDARY_X + maxAbsX).toBeGreaterThan(BRIDGE_PLAYABLE_HALF_WIDTH);
+    const expectedLimit40 = Math.min(SQUAD_CENTER_BOUNDARY_X, BRIDGE_PLAYABLE_HALF_WIDTH - r40);
+    expect(clampSquadCenterX(99, 40)).toBeCloseTo(expectedLimit40, 5);
+    expect(clampSquadCenterX(-99, 40)).toBeCloseTo(-expectedLimit40, 5);
+    // Still reaches the 2-lane Split Causeway left lane center (-3.80m)!
+    expect(expectedLimit40).toBeGreaterThanOrEqual(3.80);
 
     const outerMostSoldierX = clampSquadCenterX(99, 40) + computeSquadOuterRadius(40);
-    expect(outerMostSoldierX).toBeGreaterThan(BRIDGE_PLAYABLE_HALF_WIDTH);
-    expect(outerMostSoldierX).toBeLessThanOrEqual(SOLDIER_VISUAL_OVERHANG_LIMIT_X + 0.65);
+    expect(outerMostSoldierX).toBeLessThanOrEqual(BRIDGE_PLAYABLE_HALF_WIDTH + 1e-5);
+    expect(clampSquadCenterX(99, 40) + 2.04).toBeLessThanOrEqual(BRIDGE_PLAYABLE_HALF_WIDTH);
+    expect(SOLDIER_VISUAL_OVERHANG_LIMIT_X).toBeLessThan(BRIDGE_PLAYABLE_HALF_WIDTH);
 
-    // Off-curb flanking bullet spawn X clamps strictly onto the playable outer-lane rail (±5.10m)
+    // Bullet spawn X clamps strictly inside the playable deck rail (±BULLET_PLAYABLE_RAIL_X)
     expect(clampBulletSpawnX(0.4, 0)).toBeCloseTo(0.4, 5);
     expect(clampBulletSpawnX(-3.2, 5)).toBeCloseTo(-3.2, 5);
     for (let i = 0; i < 40; i++) {

@@ -273,11 +273,17 @@ export class CombatTextOverlay {
       }
     }
 
-    // Step E: Populate slot and update pooled DOM element without layout reflow
+    // Step E: Populate slot with vertical lane slotting (statusCallout / squadGain / enemyDamage)
+    // bounded strictly under worldY + MAX_STACK_NUDGE_Y so popups stay compact and never overlap
+    const laneOffsetY = highPriority
+      ? 0.80
+      : variant === 'positive' || variant === 'negative'
+        ? 0.34
+        : 0.0;
     slot.active = true;
     slot.worldX = worldX;
-    slot.worldY = worldY;
     slot.baseWorldY = worldY;
+    slot.worldY = Math.min(worldY + MAX_STACK_NUDGE_Y, worldY + laneOffsetY);
     slot.worldZ = worldZ;
     slot.age = 0;
     slot.maxAge = safeDuration;

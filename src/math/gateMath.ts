@@ -7,6 +7,7 @@ export interface GateHitState {
   readonly hitAccumulator: number;
   readonly damagePerIncrement: number;
   readonly isLocked: boolean;
+  readonly maxValue?: number;
 }
 
 export interface GateHitOutcome {
@@ -17,6 +18,8 @@ export interface GateHitOutcome {
   readonly flippedToPositive: boolean;
   readonly ricochet: boolean;
   readonly ringProgress: number;
+  readonly atCap: boolean;
+  readonly justReachedCap: boolean;
 }
 
 export interface GateDecayState {
@@ -40,10 +43,10 @@ export interface GateDecayOutcome {
   readonly ringProgress: number;
 }
 
-export const MAX_ADD_GATE_VALUE = 99;
-export const MAX_SHOOTABLE_MUL_VALUE = 99.9;
-export const POSITIVE_GATE_RESISTANCE_SLOPE = 0.34;
-export const MUL_GATE_RESISTANCE_SLOPE = 0.30;
+export const MAX_ADD_GATE_VALUE = 32;
+export const MAX_SHOOTABLE_MUL_VALUE = 2.6;
+export const POSITIVE_GATE_RESISTANCE_SLOPE = 0.24;
+export const MUL_GATE_RESISTANCE_SLOPE = 0.28;
 export const GATE_DECAY_GRACE_SECONDS = 0.32;
 export const ADD_GATE_DECAY_STEPS_PER_SEC = 5.8;
 export const MUL_GATE_DECAY_STEPS_PER_SEC = 5.0;
@@ -56,7 +59,7 @@ export const MAX_SPLIT_GATE_RATIO = 0.685;
 /**
  * Computes positive-weighted territorial width weight for a single gate in a split pair:
  * - Positive ADD values carry ~3x the width slope of negative magnitude (+21 | -21 => ~71% blue / 29% red!).
- * - Pumping a positive gate (+2 -> +10 -> +21, or X1.0 -> X3.5) expands its width across the bridge.
+ * - Pumping a positive gate (+2 -> +10 -> +21, or X1.0 -> X2.5) expands its width across the bridge.
  * - Shooting down a negative gate (-41 -> -21 -> -2 -> 0, or X0.05 -> X0.95) shrinks its negative width!
  */
 export function computeGateVisualWeight(
@@ -104,8 +107,8 @@ export function computeSplitGateRatio(
  * Computes damage required for the next increment on a shootable ADD or MUL gate:
  * - Below 0 (ADD) or below 1.00 (penalty MUL like X0.05 -> X1.00), flat 1.0x threshold lets players
  *   rescue red penalty gates cleanly under sustained fire.
- * - Above 0 (ADD) or >= 1.00 (MUL), smooth convex progressive resistance prevents runaway infinity
- *   without imposing an artificial 2.2x or +8 wall.
+ * - Above 0 (ADD) or >= 1.00 (MUL), transparent linear progressive scaling keeps pumping gates crisp
+ *   and prevents early Run-2 snowball blowouts while still capping smoothly at per-gate ceilings.
  */
 export function computeGateStepThreshold(
   baseDamagePerIncrement: number,
@@ -117,29 +120,19 @@ export function computeGateStepThreshold(
       return baseDamagePerIncrement;
     }
     const tenthsAboveOne = Math.max(0, Math.round((currentValue - 1.0) * 10));
-    return (
-      baseDamagePerIncrement *
-      (1 +
-        tenthsAboveOne * MUL_GATE_RESISTANCE_SLOPE +
-        tenthsAboveOne * tenthsAboveOne * 0.014)
-    );
+    return baseDamagePerIncrement * (1 + tenthsAboveOne * MUL_GATE_RESISTANCE_SLOPE);
   }
   if (currentValue < 0) {
     return baseDamagePerIncrement;
   }
-  return (
-    baseDamagePerIncrement *
-    (1 +
-      currentValue * POSITIVE_GATE_RESISTANCE_SLOPE +
-      currentValue * currentValue * 0.045)
-  );
+  return baseDamagePerIncrement * (1 + Math.max(0, currentValue) * POSITIVE_GATE_RESISTANCE_SLOPE);
 }
 
 /**
  * Applies incoming projectile damage to a gate:
- * - Shootable ADD gates increment by +1 (-41 -> 0 -> +21+ up to safety bound 99).
- * - Shootable MUL gates below 1.00 (red penalty gates like X0.05) step in +0.05 increments up to X1.00
- *   (flipping cyan on crossing X1.00!), then step in +0.10 increments freely past X3.5+.
+ * - Shootable ADD gates increment by +1 up to their per-gate `maxValue` (or `MAX_ADD_GATE_VALUE`).
+ * - Shootable MUL gates below 1.00 step in +0.05 increments up to X1.00 (flipping cyan!), then
+ *   step in +0.10 increments up to their per-gate `maxValue` (or `MAX_SHOOTABLE_MUL_VALUE`).
  * - Locked MUL/DIV gates ignore projectile damage and signal a metallic ricochet.
  */
 export function applyGateBulletHit(state: GateHitState, bulletDamage: number): GateHitOutcome {
@@ -157,22 +150,30 @@ export function applyGateBulletHit(state: GateHitState, bulletDamage: number): G
       flippedToPositive: false,
       ricochet: state.isLocked,
       ringProgress: 0,
+      atCap: false,
+      justReachedCap: false,
     };
   }
 
   // Shootable Fractional Multiplier Gate (supports < X1.00 red penalty gates & >= X1.00 cyan gates!)
   if (state.operator === 'MUL') {
     const startVigintiles = Math.max(1, Math.round(state.value * 20)); // units of 0.05
-    const maxVigintiles = Math.round(MAX_SHOOTABLE_MUL_VALUE * 20);
+    const capVal =
+      state.maxValue !== undefined && Number.isFinite(state.maxValue)
+        ? Math.min(MAX_SHOOTABLE_MUL_VALUE, Math.max(state.value, state.maxValue))
+        : MAX_SHOOTABLE_MUL_VALUE;
+    const maxVigintiles = Math.max(startVigintiles, Math.round(capVal * 20));
     if (startVigintiles >= maxVigintiles) {
       return {
-        value: MAX_SHOOTABLE_MUL_VALUE,
+        value: maxVigintiles / 20,
         hitAccumulator: 0,
         deltaIncrements: 0,
         crossedZeroOrPositive: false,
         flippedToPositive: false,
         ricochet: false,
-        ringProgress: 0.999,
+        ringProgress: 1.0,
+        atCap: true,
+        justReachedCap: false,
       };
     }
 
@@ -191,12 +192,13 @@ export function applyGateBulletHit(state: GateHitState, bulletDamage: number): G
       if (curVig < 20 || curVig % 2 !== 0) {
         curVig += 1;
       } else {
-        curVig += 2;
+        curVig = Math.min(maxVigintiles, curVig + 2);
       }
       deltaSteps += 1;
     }
 
-    if (curVig >= maxVigintiles) {
+    const reachedCap = curVig >= maxVigintiles;
+    if (reachedCap) {
       curVig = maxVigintiles;
       acc = 0;
     }
@@ -214,23 +216,29 @@ export function applyGateBulletHit(state: GateHitState, bulletDamage: number): G
       crossedZeroOrPositive: flippedMilestone,
       flippedToPositive: flippedMilestone,
       ricochet: false,
-      ringProgress:
-        curVig >= maxVigintiles
-          ? 0.999
-          : Math.min(0.999, Math.max(0, acc / nextThreshold)),
+      ringProgress: reachedCap ? 1.0 : Math.min(0.999, Math.max(0, acc / nextThreshold)),
+      atCap: reachedCap,
+      justReachedCap: reachedCap && startVigintiles < maxVigintiles,
     };
   }
 
   // Shootable ADD Gate
-  if (state.value >= MAX_ADD_GATE_VALUE) {
+  const capAdd =
+    state.maxValue !== undefined && Number.isFinite(state.maxValue)
+      ? Math.min(MAX_ADD_GATE_VALUE, Math.max(Math.round(state.value), Math.round(state.maxValue)))
+      : MAX_ADD_GATE_VALUE;
+
+  if (state.value >= capAdd) {
     return {
-      value: state.value,
+      value: capAdd,
       hitAccumulator: 0,
       deltaIncrements: 0,
       crossedZeroOrPositive: false,
       flippedToPositive: false,
       ricochet: false,
-      ringProgress: 0.999,
+      ringProgress: 1.0,
+      atCap: true,
+      justReachedCap: false,
     };
   }
 
@@ -238,7 +246,7 @@ export function applyGateBulletHit(state: GateHitState, bulletDamage: number): G
   let acc = state.hitAccumulator + bulletDamage;
   let deltaIncrements = 0;
 
-  while (curValue < MAX_ADD_GATE_VALUE) {
+  while (curValue < capAdd) {
     const stepThreshold = computeGateStepThreshold(state.damagePerIncrement, curValue, 'ADD');
     if (acc + 1e-9 < stepThreshold) {
       break;
@@ -248,7 +256,9 @@ export function applyGateBulletHit(state: GateHitState, bulletDamage: number): G
     deltaIncrements += 1;
   }
 
-  if (curValue >= MAX_ADD_GATE_VALUE) {
+  const reachedCap = curValue >= capAdd;
+  if (reachedCap) {
+    curValue = capAdd;
     acc = 0;
   }
 
@@ -263,10 +273,9 @@ export function applyGateBulletHit(state: GateHitState, bulletDamage: number): G
     crossedZeroOrPositive,
     flippedToPositive,
     ricochet: false,
-    ringProgress:
-      curValue >= MAX_ADD_GATE_VALUE
-        ? 0.999
-        : Math.min(0.999, Math.max(0, acc / nextThreshold)),
+    ringProgress: reachedCap ? 1.0 : Math.min(0.999, Math.max(0, acc / nextThreshold)),
+    atCap: reachedCap,
+    justReachedCap: reachedCap && state.value < capAdd,
   };
 }
 

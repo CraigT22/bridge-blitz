@@ -220,7 +220,7 @@ describe('ObjectPool & Core State Integrity', () => {
         expect(stage.splitCauseway!.goliathSpawns.length).toBe(3);
         expect(stage.splitCauseway!.marchSpeed).toBeGreaterThanOrEqual(3.8);
         expect(stage.splitCauseway!.marchSpeed).toBeLessThanOrEqual(4.6);
-        expect(stage.splitCauseway!.leftQueue[0].barrelHp).toBeGreaterThanOrEqual(150);
+        expect(stage.splitCauseway!.leftQueue[0].barrelHp).toBeGreaterThanOrEqual(80);
         expect(stage.splitCauseway!.leftQueue[27].barrelHp).toBeGreaterThanOrEqual(12000);
         expect(stage.splitCauseway!.leftQueue[27].barrelHp).toBeLessThanOrEqual(55000);
         expect(stage.splitCauseway!.goliathSpawns[0].speed).toBeGreaterThanOrEqual(3.1);
@@ -510,12 +510,18 @@ describe('ObjectPool & Core State Integrity', () => {
     expect(boss.salvoDamage).toBe(0);
 
     const startZ = boss.z;
-    // Break first armor segment (>20% of 5-segment boss HP) -> triggers recoil pushback (-Z)
+    // Break first armor segment (>20% of 5-segment boss HP) -> triggers recoil pushback (-Z) and 0.48s armor-break dampener
     boss.tryBulletHit(0, boss.z, boss.z + 2, boss.maxHp * 0.25, 1.0, -1);
     expect(boss.lastStepSegmentBroken).toBe(true);
     expect(boss.z).toBeLessThan(startZ);
 
-    // Drop below 50% HP -> triggers Enrage on next update & periodic Escort Summon shortly after
+    // Immediate follow-up inside the 0.48s armor-break window takes dampened (50%) damage
+    const hpAfterBreak = boss.currentHp;
+    boss.tryBulletHit(0, boss.z, boss.z + 2, boss.maxHp * 0.10, 1.0, -1);
+    expect(hpAfterBreak - boss.currentHp).toBeLessThan(boss.maxHp * 0.08);
+
+    // Let the 0.48s armor-break dampener expire, then drop below 50% HP -> triggers Enrage cleanly
+    boss.update(0.55, true, 0, -100, 20, 1.0);
     boss.tryBulletHit(0, boss.z, boss.z + 2, boss.maxHp * 0.30, 1.0, -1);
     boss.update(0.05, true, 0, -100, 20, 1.0);
     expect(boss.isEnraged).toBe(true);
@@ -819,7 +825,7 @@ describe('ObjectPool & Core State Integrity', () => {
     finale.configure(finaleDef);
 
     expect(opener.aliveCount).toBe(openerDef.count);
-    expect(opener.aliveCount).toBeGreaterThanOrEqual(36);
+    expect(opener.aliveCount).toBeGreaterThanOrEqual(24);
     expect(finale.aliveCount).toBe(finaleDef.count);
     expect(finale.aliveCount).toBeGreaterThanOrEqual(260);
     expect(finale.aliveCount).toBeLessThanOrEqual(400);
@@ -849,7 +855,7 @@ describe('ObjectPool & Core State Integrity', () => {
 
     const openerSpan = openMaxZ - openMinZ;
     const finaleSpan = finMaxZ - finMinZ;
-    expect(openerSpan).toBeGreaterThanOrEqual(20.0);
+    expect(openerSpan).toBeGreaterThanOrEqual(12.0);
     expect(finaleSpan).toBeGreaterThanOrEqual(65.0);
     expect(finaleSpan).toBeGreaterThan(openerSpan * 2.0);
 
@@ -2276,7 +2282,7 @@ describe('ObjectPool & Core State Integrity', () => {
     expect(nanChargerHit).not.toBeNull();
     expect(nanChargerHit!.hitByCharger).toBe(true);
     expect(Number.isFinite(nanChargerHit!.playerLosses)).toBe(true);
-    expect(nanChargerHit!.playerLosses).toBe(6);
+    expect(nanChargerHit!.playerLosses).toBe(5);
 
     ctrl.unitAlive[1] = 1;
     ctrl.unitRank[1] = 2;
@@ -2289,7 +2295,7 @@ describe('ObjectPool & Core State Integrity', () => {
     const infChargerHit = ctrl.resolveSquadCollision(0, 0, 10, Number.POSITIVE_INFINITY);
     expect(infChargerHit).not.toBeNull();
     expect(infChargerHit!.hitByCharger).toBe(true);
-    expect(infChargerHit!.playerLosses).toBe(6);
+    expect(infChargerHit!.playerLosses).toBe(5);
   });
 
   it('hardens MidBridgeBrute (D9/D10) and SquadController (D11) against non-finite spatial, range, dt, delta, and multiplier inputs', async () => {
@@ -3187,5 +3193,120 @@ describe('ObjectPool & Core State Integrity', () => {
     );
     expect(ftueMatch).not.toBeNull();
     expect(Number(ftueMatch![1])).toBeGreaterThanOrEqual(140);
+  });
+
+  it('verifies Boss approach seismic slams & 1.35x Golden Crit Lane, Brute Exposed 1.5x Crit & revive pushback, bullet knockback/hit-slow, and nearest-Z probing', async () => {
+    const THREE = await import('three');
+    const { BossEntity } = await import('../src/entities/BossEntity');
+    const { MidBridgeBrute } = await import('../src/entities/MidBridgeBrute');
+    const { EnemyWaveSlot } = await import('../src/entities/EnemyWave');
+    const { SplitCausewayController } = await import('../src/entities/SplitCausewayController');
+    const { SupplyDrumSlot } = await import('../src/entities/SupplyDrum');
+    const { TireWeaponStackSlot } = await import('../src/entities/TireWeaponStack');
+
+    // 1. Boss approach seismic lane slam (<= 24m) & Moving Golden Weak-Point Crit Lane (1.35x) while keeping salvoDamage === 0
+    const scene = new THREE.Scene();
+    const boss = new BossEntity(scene);
+    boss.configure(CAMPAIGN_STAGES[0].boss, 200);
+    expect(boss.salvoDamage).toBe(0);
+
+    const wpX = boss.activeWeakPointLaneX;
+    const offWpX = wpX === 0 ? 2.0 : 0;
+    expect(boss.getWeakPointMultiplier(wpX)).toBeCloseTo(1.35, 4);
+    expect(boss.getWeakPointMultiplier(offWpX)).toBeCloseTo(1.0, 4);
+
+    // Crit shot deals 1.35x more damage than non-crit shot
+    const hp0 = boss.currentHp;
+    boss.tryBulletHit(offWpX, boss.z, boss.z + 2, 100, 1.0, -1);
+    const nonCritDmg = hp0 - boss.currentHp;
+    const hp1 = boss.currentHp;
+    boss.tryBulletHit(wpX, boss.z, boss.z + 2, 100, 1.0, -1);
+    const critDmg = hp1 - boss.currentHp;
+    expect(critDmg / nonCritDmg).toBeCloseTo(1.35, 2);
+
+    // Approach telegraph fires within 24m while preserving zero ranged salvos
+    let sawWarning = false;
+    let sawSlamOrDodge = false;
+    for (let s = 0; s < 120; s++) {
+      boss.update(0.05, true, 0, boss.z + 18, 25, 1.0);
+      if (boss.lastStepSalvoWarning) sawWarning = true;
+      if (boss.lastStepSlamDamage > 0 || boss.lastStepSalvoDodgedCount > 0) {
+        sawSlamOrDodge = true;
+      }
+      expect(boss.lastStepSalvoLaunched).toBe(false);
+    }
+    expect(sawWarning).toBe(true);
+    expect(sawSlamOrDodge).toBe(true);
+
+    // 2. MidBridgeBrute Exposed 1.5x Crit window & revive pushback
+    const brute = new MidBridgeBrute(0);
+    brute.configure({ z: -50, initialX: 0, maxHp: 1000, speed: 1.5, rewardCoins: 20 });
+    const bHp0 = brute.hp;
+    brute.tryBulletHit(0, -50, -49, 100, -1, -40);
+    const baseBruteDmg = bHp0 - brute.hp;
+    brute.triggerExposedWindow(1.65);
+    expect(brute.isExposed).toBe(true);
+    const bHp1 = brute.hp;
+    brute.tryBulletHit(0, -50, -49, 100, -1, -40);
+    const exposedBruteDmg = bHp1 - brute.hp;
+    expect(exposedBruteDmg / baseBruteDmg).toBeCloseTo(1.5, 2);
+
+    const zBeforePush = brute.z;
+    brute.pushBackForRevive(6.5);
+    expect(brute.z).toBeCloseTo(zBeforePush - 6.5, 3);
+
+    // 3. EnemyWave bullet knockback, hit-slow, and armorBonus against Heavies
+    const wave = new EnemyWaveSlot(0);
+    wave.configure({
+      z: -40,
+      count: 6,
+      hpPerEnemy: 100,
+      speed: 3.0,
+      spreadWidth: 2.0,
+      heavyCount: 2,
+      formation: 'LINE',
+    });
+    const probeZ = wave.probeBulletHitZ(0, -40.8, -38.5, -1);
+    expect(probeZ).toBeGreaterThan(-Infinity);
+    const hits = wave.tryBulletHit(0, -40.8, -38.5, 20, -1, 0.14, 1.25);
+    expect(hits).toBe(0); // survived hit with knockback & hit-slow applied
+
+    // 4. SplitCausewayController bullet knockback & armorBonus against right-corridor horde
+    const splitCtrl = new SplitCausewayController();
+    const splitStage = generateSplitCausewayStage(1);
+    splitCtrl.configure(splitStage.splitCauseway!, 0);
+    const frontTarget = splitCtrl.getClosestRightTarget(60);
+    expect(frontTarget).not.toBeNull();
+    const splitHit = splitCtrl.tryRightArmyBulletHit(
+      frontTarget!.x,
+      frontTarget!.z - 0.3,
+      frontTarget!.z + 0.6,
+      10,
+      -1,
+      0.12,
+      1.25
+    );
+    expect(splitHit.status).not.toBe('MISS');
+
+    // 5. Nearest-Z physical probe ordering: closer Drum (-25) beats farther Tire Stack (-26.2) along same ray
+    const drum = new SupplyDrumSlot(0);
+    drum.configure({
+      z: -25,
+      x: 0,
+      hp: 100,
+      rewardType: 'COINS',
+      rewardValue: 10,
+    });
+    const tire = new TireWeaponStackSlot(0);
+    tire.configure({
+      z: -26.2,
+      x: 0,
+      breakCount: 100,
+      weaponTier: null,
+      coinReward: 10,
+    });
+    const zDrum = drum.probeBulletHitZ(0, -27, -24, -1);
+    const zTire = tire.probeBulletHitZ(0, -27, -24, -1);
+    expect(zDrum).toBeGreaterThan(zTire);
   });
 });

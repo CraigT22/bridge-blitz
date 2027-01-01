@@ -947,16 +947,49 @@ export class HudController {
     this.liveCoinTickerEl.classList.remove('is-hidden');
 
     const now = performance.now();
-    if (now - this.lastCoinPopTs >= 85) {
+    if (now - this.lastCoinPopTs >= 95) {
       this.lastCoinPopTs = now;
-      this.coinPillEl.classList.remove('is-coin-pop');
-      this.liveCoinTickerEl.classList.remove('is-coin-pop');
-      void this.coinPillEl.offsetWidth;
-      this.coinPillEl.classList.add('is-coin-pop');
-      this.liveCoinTickerEl.classList.add('is-coin-pop');
-      this.coinPillEl.classList.remove('is-bouncing');
-      void this.coinPillEl.offsetWidth;
-      this.coinPillEl.classList.add('is-bouncing');
+      this.pulseCompositorScale(this.coinPillEl, 1.08, 170);
+      this.pulseCompositorScale(this.liveCoinTickerEl, 1.12, 160);
+    }
+  }
+
+  private pulseCompositorScale(el: HTMLElement, peakScale = 1.08, durationMs = 190): void {
+    if (typeof el.animate === 'function') {
+      el.animate(
+        [
+          { transform: 'scale(1)' },
+          { transform: `scale(${peakScale})`, offset: 0.35 },
+          { transform: 'scale(1)' },
+        ],
+        { duration: durationMs, easing: 'cubic-bezier(0.22, 1, 0.36, 1)' }
+      );
+    }
+  }
+
+  private pulseDeniedShake(el: HTMLElement): void {
+    if (typeof el.animate === 'function') {
+      el.animate(
+        [
+          { transform: 'translate3d(0, 0, 0)' },
+          { transform: 'translate3d(-5px, 0, 0)' },
+          { transform: 'translate3d(5px, 0, 0)' },
+          { transform: 'translate3d(-3px, 0, 0)' },
+          { transform: 'translate3d(0, 0, 0)' },
+        ],
+        { duration: 220, easing: 'ease-out' }
+      );
+    }
+  }
+
+  private restartClassWithoutReflow(el: HTMLElement, cls: string): void {
+    el.classList.remove(cls);
+    if (typeof requestAnimationFrame === 'function') {
+      requestAnimationFrame(() => {
+        el.classList.add(cls);
+      });
+    } else {
+      el.classList.add(cls);
     }
   }
 
@@ -983,9 +1016,7 @@ export class HudController {
     this.liveTickerAccum += addedAmount;
     this.liveCoinTickerEl.textContent = `+${formatCoinAmount(this.liveTickerAccum)}`;
     this.liveCoinTickerEl.classList.remove('is-hidden');
-    this.coinPillEl.classList.remove('is-bouncing');
-    void this.coinPillEl.offsetWidth;
-    this.coinPillEl.classList.add('is-bouncing');
+    this.pulseCompositorScale(this.coinPillEl, 1.09, 180);
   }
 
   public showCoinSpendPop(cost: number): void {
@@ -997,12 +1028,9 @@ export class HudController {
       this.coinSpendPopTimerId = 0;
     }
     this.coinSpendPopEl.textContent = `-${formatCoinAmount(cost)}`;
-    this.coinSpendPopEl.classList.remove('is-hidden', 'is-popping');
-    void this.coinSpendPopEl.offsetWidth;
-    this.coinSpendPopEl.classList.add('is-popping');
-    this.coinPillEl.classList.remove('is-bouncing');
-    void this.coinPillEl.offsetWidth;
-    this.coinPillEl.classList.add('is-bouncing');
+    this.coinSpendPopEl.classList.remove('is-hidden');
+    this.restartClassWithoutReflow(this.coinSpendPopEl, 'is-popping');
+    this.pulseCompositorScale(this.coinPillEl, 1.07, 170);
     this.coinSpendPopTimerId = window.setTimeout(() => {
       this.coinSpendPopEl.classList.remove('is-popping');
       this.coinSpendPopEl.classList.add('is-hidden');
@@ -1024,12 +1052,9 @@ export class HudController {
       this.gemSpendPopTimerId = 0;
     }
     this.gemSpendPopEl.textContent = `-${formatCoinAmount(cost)} 💎`;
-    this.gemSpendPopEl.classList.remove('is-hidden', 'is-popping');
-    void this.gemSpendPopEl.offsetWidth;
-    this.gemSpendPopEl.classList.add('is-popping');
-    this.gemPillEl.classList.remove('is-bouncing');
-    void this.gemPillEl.offsetWidth;
-    this.gemPillEl.classList.add('is-bouncing');
+    this.gemSpendPopEl.classList.remove('is-hidden');
+    this.restartClassWithoutReflow(this.gemSpendPopEl, 'is-popping');
+    this.pulseCompositorScale(this.gemPillEl, 1.07, 170);
     this.gemSpendPopTimerId = window.setTimeout(() => {
       this.gemSpendPopEl.classList.remove('is-popping');
       this.gemSpendPopEl.classList.add('is-hidden');
@@ -1038,27 +1063,15 @@ export class HudController {
   }
 
   public flashGemBoostPurchase(): void {
-    this.btnGemSoldier.classList.remove('is-just-bought');
-    void this.btnGemSoldier.offsetWidth;
-    this.btnGemSoldier.classList.add('is-just-bought');
+    this.restartClassWithoutReflow(this.btnGemSoldier, 'is-just-bought');
   }
 
   public triggerGemSoldierDeniedFeedback(): void {
-    this.btnGemSoldier.classList.remove('is-denied-shake');
-    void this.btnGemSoldier.offsetWidth;
-    this.btnGemSoldier.classList.add('is-denied-shake');
-    window.setTimeout(() => {
-      this.btnGemSoldier.classList.remove('is-denied-shake');
-    }, 260);
+    this.pulseDeniedShake(this.btnGemSoldier);
   }
 
   public triggerGemEvolveDeniedFeedback(): void {
-    this.btnGemEvolve.classList.remove('is-denied-shake');
-    void this.btnGemEvolve.offsetWidth;
-    this.btnGemEvolve.classList.add('is-denied-shake');
-    window.setTimeout(() => {
-      this.btnGemEvolve.classList.remove('is-denied-shake');
-    }, 260);
+    this.pulseDeniedShake(this.btnGemEvolve);
   }
 
   public setHubPreviewWeaponTier(tier: WeaponTierId): void {
@@ -1079,9 +1092,8 @@ export class HudController {
         ? '★ STARTER WAND EVOLVED! ★'
         : '★ STARTER WEAPON EVOLVED! ★';
     this.weaponEvolveTitleEl.textContent = `${spec.shortBadge} — ${spec.name.toUpperCase()}`;
-    this.weaponEvolveBannerEl.classList.remove('is-hidden', 'is-active');
-    void this.weaponEvolveBannerEl.offsetWidth;
-    this.weaponEvolveBannerEl.classList.add('is-active');
+    this.weaponEvolveBannerEl.classList.remove('is-hidden');
+    this.restartClassWithoutReflow(this.weaponEvolveBannerEl, 'is-active');
     this.weaponEvolveBannerTimerId = window.setTimeout(() => {
       this.weaponEvolveBannerEl.classList.remove('is-active');
       this.weaponEvolveBannerEl.classList.add('is-hidden');
@@ -1096,14 +1108,12 @@ export class HudController {
     }
     this.irisWipeInProgress = true;
     this.irisWipeEl.classList.remove('is-hidden', 'is-opening', 'is-closing');
-    void this.irisWipeEl.offsetWidth;
-    this.irisWipeEl.classList.add('is-closing');
+    this.restartClassWithoutReflow(this.irisWipeEl, 'is-closing');
 
     window.setTimeout(() => {
       onMidpoint();
       this.irisWipeEl.classList.remove('is-closing');
-      void this.irisWipeEl.offsetWidth;
-      this.irisWipeEl.classList.add('is-opening');
+      this.restartClassWithoutReflow(this.irisWipeEl, 'is-opening');
       window.setTimeout(() => {
         this.irisWipeEl.classList.remove('is-opening');
         this.irisWipeEl.classList.add('is-hidden');
@@ -1120,9 +1130,8 @@ export class HudController {
     if (!el) {
       return;
     }
-    el.classList.remove('is-just-bought');
-    void el.offsetWidth;
-    el.classList.add('is-just-bought');
+    this.restartClassWithoutReflow(el, 'is-just-bought');
+    this.pulseCompositorScale(el, 1.05, 180);
   }
 
   private resetLiveCoinTicker(): void {
@@ -1640,12 +1649,7 @@ export class HudController {
     if (!btn) {
       return;
     }
-    btn.classList.remove('is-denied-shake');
-    void btn.offsetWidth;
-    btn.classList.add('is-denied-shake');
-    window.setTimeout(() => {
-      btn.classList.remove('is-denied-shake');
-    }, 260);
+    this.pulseDeniedShake(btn);
   }
 
   public setArmoryFocusMode(active: boolean): void {
@@ -1663,7 +1667,6 @@ export class HudController {
       'is-boss-break',
       'is-hype-surge'
     );
-    void this.screenFeedbackVignetteEl.offsetWidth;
     const cls =
       kind === 'damage'
         ? 'is-damage'
@@ -1672,7 +1675,7 @@ export class HudController {
           : kind === 'hype_surge'
             ? 'is-hype-surge'
             : 'is-boss-break';
-    this.screenFeedbackVignetteEl.classList.add(cls);
+    this.restartClassWithoutReflow(this.screenFeedbackVignetteEl, cls);
     this.vignetteFlashTimer = window.setTimeout(() => {
       this.screenFeedbackVignetteEl.classList.remove(cls);
       this.vignetteFlashTimer = 0;
@@ -1703,13 +1706,11 @@ export class HudController {
 
     this.comboBadgeEl.classList.remove('is-hidden');
     this.comboCountEl.textContent = `${cleanStreak}×`;
-    this.comboLabelEl.textContent = effectiveFever ? 'OVERDRIVE! +PIERCE' : 'STREAK';
+    this.comboLabelEl.textContent = 'STREAK';
     this.comboBadgeEl.classList.toggle('is-fever', effectiveFever);
 
     if (cleanStreak > prevStreak) {
-      this.comboBadgeEl.classList.remove('is-pop');
-      void this.comboBadgeEl.offsetWidth;
-      this.comboBadgeEl.classList.add('is-pop');
+      this.pulseCompositorScale(this.comboBadgeEl, 1.12, 160);
     }
   }
 
@@ -1830,10 +1831,9 @@ export class HudController {
           this.squadPillEl.classList.toggle('is-maxed', isMaxed);
 
           if (prev > 0) {
-            this.squadPillEl.classList.remove('is-gain', 'is-loss');
-            void this.squadPillEl.offsetWidth;
             const animCls = logicalSquad > prev ? 'is-gain' : 'is-loss';
-            this.squadPillEl.classList.add(animCls);
+            this.squadPillEl.classList.remove('is-gain', 'is-loss');
+            this.restartClassWithoutReflow(this.squadPillEl, animCls);
             if (this.squadAnimTimer) {
               window.clearTimeout(this.squadAnimTimer);
             }
@@ -1970,14 +1970,16 @@ export class HudController {
     bossAegisActive: boolean
   ): void {
     const pct = Math.max(0, Math.min(100, Math.round(feverCharge)));
-    const showFever = this.isCombatState || pct > 0 || feverActive;
+    const showFever = (this.isCombatState && pct > 0) || feverActive;
     this.feverMeterPillEl.classList.toggle('is-hidden', !showFever);
     if (showFever && (pct !== this.lastFeverPct || feverActive !== this.lastFeverActive)) {
       this.lastFeverPct = pct;
       this.lastFeverActive = feverActive;
       this.feverMeterPillEl.classList.toggle('is-fever', feverActive);
-      this.feverMeterFillEl.style.width = `${feverActive ? 100 : pct}%`;
-      this.feverMeterLabelEl.textContent = feverActive ? 'FEVER ACTIVE!' : `FEVER ${pct}%`;
+      this.feverMeterFillEl.style.width = `${pct}%`;
+      this.feverMeterLabelEl.textContent = feverActive
+        ? 'OVERDRIVE! +PIERCE'
+        : `OVERDRIVE ${pct}%`;
     }
 
     if (shieldActive !== this.lastShieldActive) {
@@ -2018,21 +2020,15 @@ export class HudController {
       this.ftueTooltipEl.classList.add('is-hidden');
       return;
     }
-    if (step === 0 && state === 'PRE_RUN' && this.activeTab === 'BATTLE') {
-      this.ftueKickerEl.textContent = 'STEP 1/3 // DEPLOY';
-      this.ftueTextEl.textContent = 'Drag bridge or tap SWIPE TO DEPLOY to march!';
-      this.ftueTooltipEl.classList.remove('is-hidden');
-      return;
-    }
     if (step === 1 && state === 'RUNNING') {
-      this.ftueKickerEl.textContent = 'STEP 2/3 // STEER & AIM';
-      this.ftueTextEl.textContent = 'Swipe Left / Right through +Blue Gates & Orbs!';
+      this.ftueKickerEl.textContent = '⇄ SWIPE';
+      this.ftueTextEl.textContent = 'Drag left or right to steer';
       this.ftueTooltipEl.classList.remove('is-hidden');
       return;
     }
     if (step === 2 && state === 'PRE_RUN' && this.activeTab === 'BATTLE') {
-      this.ftueKickerEl.textContent = 'STEP 3/3 // UPGRADE';
-      this.ftueTextEl.textContent = 'Upgrade Fire Rate, Ordnance & Vanguard below!';
+      this.ftueKickerEl.textContent = '★ UPGRADE';
+      this.ftueTextEl.textContent = 'Tap cards below to boost firepower!';
       this.ftueTooltipEl.classList.remove('is-hidden');
       return;
     }

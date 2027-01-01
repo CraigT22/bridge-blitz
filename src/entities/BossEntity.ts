@@ -149,16 +149,25 @@ export class BossEntity {
   private slamTimer = 0;
   private slamWindup = 0;
   private activeSlamWindupDuration = 1.15;
+  private slamCycle = 0;
+  private slamPrevSafeLane = -1;
+  private slamLockedMask: readonly [boolean, boolean, boolean] = [false, true, false];
   private slamLockedLaneIdx: 0 | 1 | 2 = 1;
   private slamLockedLaneX = 0;
   private aegisShieldTimer = 0;
+  private segmentShieldTimer = 0;
+  private weakPointLaneIdx: 0 | 1 | 2 = 1;
+  private weakPointShiftTimer = 3.4;
   private barrelSpin = 0;
   private staggerTimer = 0;
   private escortSummonTimer = 0;
   private preEnrageEscortTriggered = false;
 
-  // Telegraphed Melee Slam Lane Visuals (Zero-GC pre-allocated pools)
+  // Telegraphed Melee Slam Lane Visuals & Moving Golden Weak-Point Crit Lane (Zero-GC pre-allocated pools)
   private readonly laneVisuals: TelegraphLaneVisual[] = [];
+  private readonly weakPointGroup: THREE.Group;
+  private readonly weakPointCarpetMat: THREE.MeshBasicMaterial;
+  private readonly weakPointRailMat: THREE.MeshBasicMaterial;
   private readonly chevronTex: THREE.Texture;
 
   public lastStepTriggeredShake = false;
@@ -246,6 +255,31 @@ export class BossEntity {
       });
     }
 
+    // 2. Pre-allocate Moving Golden Weak-Point Crit Lane Beacon (1.35x Boss crit damage when aligned!)
+    this.weakPointGroup = new THREE.Group();
+    this.weakPointGroup.visible = false;
+    this.weakPointCarpetMat = new THREE.MeshBasicMaterial({
+      color: 0xffd84a,
+      transparent: true,
+      opacity: 0.18,
+      side: THREE.DoubleSide,
+      depthWrite: false,
+    });
+    this.weakPointRailMat = new THREE.MeshBasicMaterial({
+      color: 0xffe878,
+      transparent: true,
+      opacity: 0.52,
+      side: THREE.DoubleSide,
+      depthWrite: false,
+    });
+    const wpCarpet = new THREE.Mesh(carpetGeo, this.weakPointCarpetMat);
+    const wpLeft = new THREE.Mesh(railGeo, this.weakPointRailMat);
+    wpLeft.position.x = -1.48;
+    const wpRight = new THREE.Mesh(railGeo, this.weakPointRailMat);
+    wpRight.position.x = 1.48;
+    this.weakPointGroup.add(wpCarpet, wpLeft, wpRight);
+    scene.add(this.weakPointGroup);
+
     this.syncSalvoPalette();
   }
 
@@ -259,6 +293,17 @@ export class BossEntity {
 
   public get isTelegraphingSalvo(): boolean {
     return this.slamWindup > 0;
+  }
+
+  public get activeWeakPointLaneX(): number {
+    return BOSS_SALVO_LANE_CENTERS[this.weakPointLaneIdx];
+  }
+
+  public getWeakPointMultiplier(bx: number): number {
+    if (!this.active || this.defeated) {
+      return 1.0;
+    }
+    return Math.abs(bx - BOSS_SALVO_LANE_CENTERS[this.weakPointLaneIdx]) <= 1.92 ? 1.35 : 1.0;
   }
 
   private syncSalvoPalette(): void {
@@ -345,12 +390,18 @@ export class BossEntity {
     this.lastFootstepCycle = 0;
     this.hitFlash = 0;
     this.hitFlashCooldown = 0;
-    this.slamTimer = 0;
+    this.slamTimer = 1.05;
     this.slamWindup = 0;
     this.activeSlamWindupDuration = 1.15;
+    this.slamCycle = 0;
+    this.slamPrevSafeLane = -1;
+    this.slamLockedMask = [false, true, false];
     this.slamLockedLaneIdx = 1;
     this.slamLockedLaneX = 0;
     this.aegisShieldTimer = 0;
+    this.segmentShieldTimer = 0;
+    this.weakPointLaneIdx = 0;
+    this.weakPointShiftTimer = 3.4;
     this.barrelSpin = 0;
     this.staggerTimer = 0;
     this.escortSummonTimer = 0;
@@ -363,6 +414,7 @@ export class BossEntity {
 
   private clearSalvoVisuals(): void {
     this.slamWindup = 0;
+    this.weakPointGroup.visible = false;
     for (let lane = 0; lane < 3; lane++) {
       this.laneVisuals[lane].root.visible = false;
     }
@@ -372,6 +424,7 @@ export class BossEntity {
     this.active = false;
     this.isEnraged = false;
     this.aegisShieldTimer = 0;
+    this.segmentShieldTimer = 0;
     this.clearSalvoVisuals();
     for (const key of Object.keys(this.tacticalRigs) as BossChassisId[]) {
       this.tacticalRigs[key].root.visible = false;
@@ -525,6 +578,16 @@ export class BossEntity {
     if (this.staggerTimer > 0) {
       this.staggerTimer = Math.max(0, this.staggerTimer - dt);
     }
+    if (this.segmentShieldTimer > 0) {
+      this.segmentShieldTimer = Math.max(0, this.segmentShieldTimer - dt);
+    }
+
+    // Shift Golden Weak-Point Crit Lane every 3.4s (keeping it off any currently slamming lane!)
+    this.weakPointShiftTimer -= dt;
+    if (this.weakPointShiftTimer <= 0) {
+      this.weakPointShiftTimer = 3.4;
+      this.pickNextWeakPointLane();
+    }
 
     const stopZ = squadZ - 2.35;
     if (this.z < stopZ) {
@@ -553,19 +616,36 @@ export class BossEntity {
       if (this.staggerTimer > 0) {
         rig.bodyGroup.rotation.x -= Math.sin((this.staggerTimer / 0.65) * Math.PI) * 0.22;
       }
-    } else if (currentSquad > 0) {
-      // Telegraphed melee slam on locked lane so lateral dodges cleanly evade impact
-      const slamWindupDur = Math.max(0.72, 1.15 / Math.sqrt(safeTempo));
-      const slamRecoverDur = Math.max(0.55, 0.85 / Math.sqrt(safeTempo));
+    }
+
+    // Interactive Telegraphed Seismic Ground-Slams (active during approach <= 24m AND close range, zero ranged salvos!)
+    const canSeismicSlam =
+      currentSquad > 0 && (squadZ - this.z <= 24.0 || this.slamWindup > 0);
+    if (canSeismicSlam) {
+      const slamWindupDur = Math.max(0.76, (this.isEnraged ? 1.02 : 1.18) / Math.sqrt(safeTempo));
+      const slamRecoverDur = Math.max(0.72, (this.isEnraged ? 1.05 : 1.38) / Math.sqrt(safeTempo));
       if (this.slamTimer > 0) {
         this.slamTimer = Math.max(0, this.slamTimer - dt);
-        rig.bodyGroup.position.y = baseBodyY;
-        rig.bodyGroup.rotation.x = 0.08 * (this.slamTimer / slamRecoverDur);
+        if (this.z >= stopZ) {
+          rig.bodyGroup.position.y = baseBodyY;
+          rig.bodyGroup.rotation.x = 0.08 * (this.slamTimer / slamRecoverDur);
+        }
       } else if (this.slamWindup <= 0) {
         this.activeSlamWindupDuration = slamWindupDur;
         this.slamWindup = slamWindupDur;
+        const laneCount: 1 | 2 = this.isEnraged ? 2 : 1;
+        this.slamLockedMask = selectBossSalvoLaneMask(
+          squadX,
+          laneCount,
+          this.slamCycle++,
+          this.slamPrevSafeLane
+        );
+        this.slamPrevSafeLane = getSafeLaneIndex(this.slamLockedMask);
         this.slamLockedLaneIdx = squadX < -1.45 ? 0 : squadX > 1.45 ? 2 : 1;
         this.slamLockedLaneX = BOSS_SALVO_LANE_CENTERS[this.slamLockedLaneIdx];
+        if (this.slamLockedMask[this.weakPointLaneIdx]) {
+          this.pickNextWeakPointLane();
+        }
         this.lastStepSalvoWarning = true;
       } else {
         this.slamWindup -= dt;
@@ -587,8 +667,19 @@ export class BossEntity {
           if (rig.meleeArm) {
             rig.meleeArm.rotation.x = isUnicorn ? 1.12 : 1.02;
           }
-          if (Math.abs(squadX - this.slamLockedLaneX) < 1.95) {
-            this.lastStepSlamDamage = Math.max(2, Math.ceil(currentSquad * 0.26));
+          let hitAnyLockedLane = false;
+          for (let lane = 0; lane < 3; lane++) {
+            if (
+              this.slamLockedMask[lane] &&
+              Math.abs(squadX - BOSS_SALVO_LANE_CENTERS[lane]) < 1.85
+            ) {
+              hitAnyLockedLane = true;
+              break;
+            }
+          }
+          if (hitAnyLockedLane) {
+            const pctLoss = this.z >= stopZ ? 0.24 : 0.18;
+            this.lastStepSlamDamage = Math.max(2, Math.ceil(currentSquad * pctLoss));
           } else {
             this.lastStepSalvoDodgedCount = 1;
             this.lastStepSalvoDodgeX = this.slamLockedLaneX;
@@ -599,11 +690,25 @@ export class BossEntity {
 
     rig.root.position.set(this.x, 0, this.z);
 
-    // Sync Roadway Telegraph Strip Visuals for telegraphed melee slams (zero ranged warhead firing)
-    this.syncSlamTelegraphVisuals(dt, squadZ);
+    // Sync Roadway Telegraph Strip Visuals & Golden Weak-Point Crit Lane (zero ranged warhead firing)
+    this.syncSlamTelegraphVisuals(dt, squadZ, inBossFight);
   }
 
-  private syncSlamTelegraphVisuals(dt: number, squadZ: number): void {
+  private pickNextWeakPointLane(): void {
+    const candidates: Array<0 | 1 | 2> = [];
+    for (const lane of [0, 1, 2] as const) {
+      if (lane !== this.weakPointLaneIdx && (!this.isTelegraphingSalvo || !this.slamLockedMask[lane])) {
+        candidates.push(lane);
+      }
+    }
+    if (candidates.length > 0) {
+      this.weakPointLaneIdx = candidates[this.slamCycle % candidates.length];
+    } else {
+      this.weakPointLaneIdx = getSafeLaneIndex(this.slamLockedMask) as 0 | 1 | 2;
+    }
+  }
+
+  private syncSlamTelegraphVisuals(dt: number, squadZ: number, inBossFight: boolean): void {
     const isSlamTelegraph = this.slamWindup > 0;
     const chargeRatio = isSlamTelegraph
       ? Math.min(1, (this.activeSlamWindupDuration - this.slamWindup) / Math.max(0.1, this.activeSlamWindupDuration))
@@ -624,7 +729,7 @@ export class BossEntity {
 
     for (let lane = 0; lane < 3; lane++) {
       const vis = this.laneVisuals[lane];
-      const showLane = isSlamTelegraph && this.slamLockedLaneIdx === lane;
+      const showLane = isSlamTelegraph && this.slamLockedMask[lane];
       vis.root.visible = showLane;
       if (!showLane) {
         continue;
@@ -641,6 +746,22 @@ export class BossEntity {
       vis.reticleRing.position.set(laneX, 0.055, squadZ);
       vis.reticleRing.scale.set(retScale, retScale, 1);
       vis.reticleMat.opacity = 0.58 + 0.40 * pulse;
+    }
+
+    // Golden Weak-Point Crit Lane beacon (1.35x damage when squad fires from this lane!)
+    const showWeakPoint =
+      inBossFight &&
+      this.active &&
+      !this.defeated &&
+      (!isSlamTelegraph || !this.slamLockedMask[this.weakPointLaneIdx]);
+    this.weakPointGroup.visible = showWeakPoint;
+    if (showWeakPoint) {
+      const wpX = BOSS_SALVO_LANE_CENTERS[this.weakPointLaneIdx];
+      const shimmer = 0.72 + 0.28 * Math.sin(this.barrelSpin * 0.5);
+      this.weakPointGroup.position.set(wpX, 0.038, stripMidZ);
+      this.weakPointGroup.scale.set(1, 1, stripLen);
+      this.weakPointCarpetMat.opacity = 0.14 * shimmer;
+      this.weakPointRailMat.opacity = 0.46 * shimmer;
     }
   }
 
@@ -738,6 +859,33 @@ export class BossEntity {
     }
   }
 
+  public probeBulletHitZ(
+    bx: number,
+    bz: number,
+    prevBz: number,
+    lastHitId: number
+  ): number {
+    if (!this.active || this.defeated || lastHitId === this.entityId) {
+      return -Infinity;
+    }
+    const hitHalfZ = this.activeChassis === 'SIEGE_TANK' ? 1.65 : 1.45;
+    const hitHalfX =
+      this.activeChassis === 'KRAKEN_WALKER' || this.activeChassis === 'SIEGE_TANK'
+        ? 2.45
+        : 2.25;
+    const minZ = Math.min(bz, prevBz) - hitHalfZ;
+    const maxZ = Math.max(bz, prevBz) + hitHalfZ;
+    if (this.z < minZ || this.z > maxZ) {
+      return -Infinity;
+    }
+    const inWeakPointLane =
+      Math.abs(bx - BOSS_SALVO_LANE_CENTERS[this.weakPointLaneIdx]) <= 1.85;
+    if (Math.abs(bx - this.x) > hitHalfX && !inWeakPointLane) {
+      return -Infinity;
+    }
+    return this.z;
+  }
+
   public tryBulletHit(
     bx: number,
     bz: number,
@@ -762,7 +910,9 @@ export class BossEntity {
     if (this.z < minZ || this.z > maxZ) {
       return 'NONE';
     }
-    if (Math.abs(bx - this.x) > hitHalfX) {
+    const inWeakPointLane =
+      Math.abs(bx - BOSS_SALVO_LANE_CENTERS[this.weakPointLaneIdx]) <= 1.85;
+    if (Math.abs(bx - this.x) > hitHalfX && !inWeakPointLane) {
       return 'NONE';
     }
 
@@ -770,7 +920,9 @@ export class BossEntity {
     const prevSeg = Math.ceil((this.currentHp / Math.max(1, this.maxHp)) * segCount);
     const aegisMul =
       this.activeChassis === 'SOVEREIGN_TITAN' && this.aegisShieldTimer > 0 ? 0.55 : 1.0;
-    this.currentHp -= damage * bossArmorFactor * aegisMul;
+    const segShieldMul = this.segmentShieldTimer > 0 ? 0.50 : 1.0;
+    const weakPointMul = this.getWeakPointMultiplier(bx);
+    this.currentHp -= damage * bossArmorFactor * aegisMul * segShieldMul * weakPointMul;
     const nextSeg = Math.ceil(
       (Math.max(0, this.currentHp) / Math.max(1, this.maxHp)) * segCount
     );
@@ -792,6 +944,9 @@ export class BossEntity {
     if (nextSeg < prevSeg) {
       this.lastStepSegmentBroken = true;
       this.staggerTimer = 0.55;
+      this.segmentShieldTimer = 0.48;
+      this.weakPointShiftTimer = 3.4;
+      this.pickNextWeakPointLane();
       this.z -= 1.65;
       this.activeRig.root.position.z = this.z;
     }
@@ -806,7 +961,7 @@ export class BossEntity {
     let bestX: number | null = null;
     let bestDist = 999;
     for (let idx = 0; idx < 3; idx++) {
-      if (idx !== this.slamLockedLaneIdx) {
+      if (!this.slamLockedMask[idx]) {
         const cx = BOSS_SALVO_LANE_CENTERS[idx];
         const d = Math.abs(squadX - cx);
         if (d < bestDist) {

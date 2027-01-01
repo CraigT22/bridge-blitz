@@ -36,6 +36,9 @@ export class EditableGateTexture {
   public readonly ctx: CanvasRenderingContext2D | null;
   public readonly texture: THREE.CanvasTexture;
   private lastSignature = '';
+  private lastCriticalSig = '';
+  private lastUploadTs = -1000;
+  private consecutiveRapidUploads = 0;
 
   constructor(wide = false) {
     if (typeof document === 'undefined') {
@@ -67,25 +70,39 @@ export class EditableGateTexture {
     panelWidthMeters = 4.76,
     decayFlashIntensity = 0,
     accentStyle: 'DEFAULT' | 'JACKPOT' = 'DEFAULT',
-    isMystery = false
+    isMystery = false,
+    isMaxed = false
   ): void {
     if (!this.ctx || !this.canvas) {
       return;
     }
     const isShootable = !isLocked && operator !== 'DIV';
     const clampedProgress = isShootable ? Math.max(0, Math.min(1, ringProgress)) : 0;
-    const progressBucket = Math.round(clampedProgress * 20);
+    const progressBucket = Math.round(clampedProgress * 10);
     const valKey = operator === 'MUL' ? Math.round(value * 100) : Math.round(value);
     const flashFlag = flashIntensity > 0.15 ? 1 : 0;
     const decayFlag = decayFlashIntensity > 0.15 ? 1 : 0;
     const widthBucket = Math.round(panelWidthMeters * 10);
-    const isJackpotFlag = accentStyle === 'JACKPOT' ? 1 : 0;
+    const isJackpotFlag = accentStyle === 'JACKPOT' || isMaxed ? 1 : 0;
     const mysteryFlag = isMystery ? 1 : 0;
-    const sig = `${operator}:${valKey}:${isLocked ? 1 : 0}:${progressBucket}:${flashFlag}:${decayFlag}:${widthBucket}:${isJackpotFlag}:${mysteryFlag}`;
+    const maxedFlag = isMaxed ? 1 : 0;
+    const criticalSig = `${operator}:${valKey}:${isLocked ? 1 : 0}:${isJackpotFlag}:${mysteryFlag}:${maxedFlag}`;
+    const sig = `${criticalSig}:${progressBucket}:${flashFlag}:${decayFlag}:${widthBucket}`;
     if (sig === this.lastSignature) {
       return;
     }
+    const now = typeof performance !== 'undefined' ? performance.now() : 0;
+    const isCriticalChange = criticalSig !== this.lastCriticalSig;
+    if (now - this.lastUploadTs >= 70) {
+      this.consecutiveRapidUploads = 0;
+    } else if (!isCriticalChange && this.consecutiveRapidUploads >= 1) {
+      return;
+    } else if (!isCriticalChange) {
+      this.consecutiveRapidUploads++;
+    }
     this.lastSignature = sig;
+    this.lastCriticalSig = criticalSig;
+    this.lastUploadTs = now;
 
     const ctx = this.ctx;
     const w = this.canvas.width;
@@ -95,9 +112,10 @@ export class EditableGateTexture {
     // Orthographic world-proportioned virtual width so dynamic 20%..80% split panels never stretch text!
     const virtW = Math.max(190, h * (panelWidthMeters / 2.48));
     const isNeg = isMystery ? false : isNegativeGateState(operator, value, isLocked);
-    const isJackpot = !isNeg && (accentStyle === 'JACKPOT' || isMystery);
+    const isJackpot = !isNeg && (accentStyle === 'JACKPOT' || isMystery || isMaxed);
     const nearFlip =
       !isMystery &&
+      !isMaxed &&
       isShootable &&
       isNeg &&
       ((operator === 'ADD' && Math.round(value) === -1) ||
@@ -237,7 +255,26 @@ export class EditableGateTexture {
       ctx.fillRect(3, 8, virtW - 6, h - 14);
     }
 
-    if (isShootable) {
+    if (isMaxed && isShootable) {
+      const barX = 6;
+      const barW = virtW - 12;
+      const barH = 26;
+      const barY = h - 32;
+      const goldGrad = ctx.createLinearGradient(barX, barY, barX + barW, barY);
+      goldGrad.addColorStop(0.0, '#d98a12');
+      goldGrad.addColorStop(0.5, '#ffe86b');
+      goldGrad.addColorStop(1.0, '#d98a12');
+      ctx.fillStyle = goldGrad;
+      ctx.fillRect(barX, barY, barW, barH);
+      ctx.strokeStyle = '#fff8c8';
+      ctx.lineWidth = 2;
+      ctx.strokeRect(barX, barY, barW, barH);
+      ctx.fillStyle = '#1b1000';
+      ctx.font = '900 18px "Segoe UI", Roboto, system-ui, sans-serif';
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.fillText('★ MAX ★', virtW * 0.5, barY + barH * 0.5 + 1);
+    } else if (isShootable) {
       const barX = 6;
       const barW = virtW - 12;
       const barH = 16;
@@ -335,6 +372,8 @@ export class EditableArcadeHpTexture {
   public readonly ctx: CanvasRenderingContext2D | null;
   public readonly texture: THREE.CanvasTexture;
   private lastSignature = '';
+  private lastUploadTs = -1000;
+  private consecutiveRapidUploads = 0;
 
   constructor() {
     if (typeof document === 'undefined') {
@@ -367,7 +406,17 @@ export class EditableArcadeHpTexture {
     if (sig === this.lastSignature) {
       return;
     }
+    const now = typeof performance !== 'undefined' ? performance.now() : 0;
+    const isCritical = this.lastSignature === '' || shown === 0;
+    if (now - this.lastUploadTs >= 70) {
+      this.consecutiveRapidUploads = 0;
+    } else if (!isCritical && this.consecutiveRapidUploads >= 1) {
+      return;
+    } else if (!isCritical) {
+      this.consecutiveRapidUploads++;
+    }
     this.lastSignature = sig;
+    this.lastUploadTs = now;
 
     const ctx = this.ctx;
     const w = this.canvas.width;

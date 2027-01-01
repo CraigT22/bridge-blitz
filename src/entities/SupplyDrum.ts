@@ -260,7 +260,7 @@ function createPlasmaHaloTexture(): THREE.Texture {
   return tex;
 }
 
-function createRecruitPlusOneTexture(skinTheme: SkinThemeId): THREE.Texture {
+function createRecruitValueTexture(skinTheme: SkinThemeId, value: number): THREE.Texture {
   if (typeof document === 'undefined') {
     return createFallbackTexture();
   }
@@ -271,13 +271,15 @@ function createRecruitPlusOneTexture(skinTheme: SkinThemeId): THREE.Texture {
   ctx.clearRect(0, 0, 160, 104);
 
   const isUnicorn = skinTheme === 'UNICORN';
+  const count = Math.max(1, Math.round(value));
+  const label = `+${count}`;
   const x = 10;
   const y = 12;
   const w = 140;
   const h = 80;
   const cut = 18;
 
-  // Chamfered pill plaque with crisp cel-ink outer outline
+  // Chamfered pill plaque with crisp dark bevel
   ctx.beginPath();
   ctx.moveTo(x + cut, y);
   ctx.lineTo(x + w - cut, y);
@@ -294,34 +296,35 @@ function createRecruitPlusOneTexture(skinTheme: SkinThemeId): THREE.Texture {
     fillGrad.addColorStop(0, '#c81d78');
     fillGrad.addColorStop(1, '#580a3e');
   } else {
-    fillGrad.addColorStop(0, '#0e4e62');
-    fillGrad.addColorStop(1, '#071b2c');
+    fillGrad.addColorStop(0, '#1058b8');
+    fillGrad.addColorStop(1, '#08224a');
   }
   ctx.fillStyle = fillGrad;
   ctx.fill();
 
-  ctx.lineWidth = 10;
+  ctx.lineWidth = 8;
   ctx.strokeStyle = '#080c16';
   ctx.stroke();
 
-  // Glowing saturated rim border (pink/gold for Unicorn, emerald-cyan for Tactical)
-  ctx.lineWidth = 5;
-  ctx.strokeStyle = isUnicorn ? '#ff5cd6' : '#28f8dc';
+  // Glowing saturated rim border (pink/gold for Unicorn, hero cobalt-cyan for Tactical)
+  ctx.lineWidth = 4.5;
+  ctx.strokeStyle = isUnicorn ? '#ff5cd6' : '#38e8ff';
   ctx.stroke();
 
   // Inner top highlight accent bar
-  ctx.fillStyle = isUnicorn ? '#ffe45e' : '#9effef';
+  ctx.fillStyle = isUnicorn ? '#ffe45e' : '#b8f4ff';
   ctx.fillRect(x + 24, y + 6, w - 48, 4);
 
   ctx.textAlign = 'center';
   ctx.textBaseline = 'middle';
-  ctx.font = '900 58px "Segoe UI", Roboto, system-ui, sans-serif';
+  const fontSize = label.length >= 3 ? 48 : 58;
+  ctx.font = `900 ${fontSize}px "Segoe UI", Roboto, system-ui, sans-serif`;
   ctx.lineJoin = 'round';
-  ctx.lineWidth = 11;
-  ctx.strokeStyle = isUnicorn ? '#28041c' : '#040c14';
-  ctx.strokeText('+1', 80, 56);
-  ctx.fillStyle = isUnicorn ? '#ffe96b' : '#78fff0';
-  ctx.fillText('+1', 80, 56);
+  ctx.lineWidth = 10;
+  ctx.strokeStyle = isUnicorn ? '#28041c' : '#040c18';
+  ctx.strokeText(label, 80, 56);
+  ctx.fillStyle = isUnicorn ? '#ffe96b' : '#ffffff';
+  ctx.fillText(label, 80, 56);
 
   const tex = new THREE.CanvasTexture(canvas);
   tex.colorSpace = THREE.SRGBColorSpace;
@@ -376,18 +379,26 @@ export const SHARED_BARREL_GEOS = createRollingBarrelGeometries();
 export const SHARED_GLOW_TEX = createPlasmaHaloTexture();
 export const SHARED_HAZARD_SIGN_TEX = createHazardWarningTexture();
 const SHARED_RECRUIT_BADGE_GEO = new THREE.PlaneGeometry(1.18, 0.76);
-const SHARED_RECRUIT_BADGE_MAT_TACTICAL = new THREE.MeshBasicMaterial({
-  map: createRecruitPlusOneTexture('TACTICAL'),
-  transparent: true,
-  depthWrite: false,
-  toneMapped: false,
-});
-const SHARED_RECRUIT_BADGE_MAT_UNICORN = new THREE.MeshBasicMaterial({
-  map: createRecruitPlusOneTexture('UNICORN'),
-  transparent: true,
-  depthWrite: false,
-  toneMapped: false,
-});
+const SHARED_RECRUIT_BADGE_CACHE = new Map<string, THREE.MeshBasicMaterial>();
+
+function getSharedRecruitBadgeMaterial(
+  skinTheme: SkinThemeId,
+  value: number
+): THREE.MeshBasicMaterial {
+  const safeVal = Math.max(1, Math.min(99, Math.round(value)));
+  const key = `${skinTheme}:${safeVal}`;
+  let mat = SHARED_RECRUIT_BADGE_CACHE.get(key);
+  if (!mat) {
+    mat = new THREE.MeshBasicMaterial({
+      map: createRecruitValueTexture(skinTheme, safeVal),
+      transparent: true,
+      depthWrite: false,
+      toneMapped: false,
+    });
+    SHARED_RECRUIT_BADGE_CACHE.set(key, mat);
+  }
+  return mat;
+}
 export const SHARED_SPIKE_GEO = new THREE.ConeGeometry(0.17, 0.44, 5);
 export const SHARED_HOOP_GEO = (() => {
   const g = new THREE.CylinderGeometry(1.03, 1.03, 0.22, 12, 1, true);
@@ -429,6 +440,7 @@ export class SupplyDrumSlot {
   private flashTimer = 0;
   private flashCooldown = 0;
   private spinAngle = 0;
+  private baseHaloOpacity = 0.42;
 
   constructor(slotIndex: number) {
     this.entityId = 300 + slotIndex;
@@ -503,6 +515,7 @@ export class SupplyDrumSlot {
       SHARED_BARREL_GEOS.outlineGeo,
       new THREE.MeshBasicMaterial({ color: 0x070c14, side: THREE.BackSide })
     );
+    outlineMesh.visible = false;
     this.drumBodyGroup.add(outlineMesh);
 
     this.root.add(this.drumBodyGroup);
@@ -525,16 +538,17 @@ export class SupplyDrumSlot {
     this.root.add(this.pickupPivot);
 
     this.glowHaloMesh = new THREE.Mesh(
-      new THREE.PlaneGeometry(2.22, 2.22),
+      new THREE.PlaneGeometry(2.02, 2.02),
       new THREE.MeshBasicMaterial({
         map: SHARED_GLOW_TEX,
         transparent: true,
-        blending: THREE.AdditiveBlending,
+        opacity: 0.42,
+        blending: THREE.NormalBlending,
         depthWrite: false,
         toneMapped: false,
       })
     );
-    this.glowHaloMesh.position.set(0, 0.04, -0.14);
+    this.glowHaloMesh.position.set(0, 0.04, -0.18);
     this.pickupPivot.add(this.glowHaloMesh);
 
     this.hazardSignMesh = new THREE.Mesh(
@@ -560,10 +574,10 @@ export class SupplyDrumSlot {
     this.recruitGroups.UNICORN.visible = false;
     this.pickupPivot.add(this.recruitGroups.TACTICAL, this.recruitGroups.UNICORN);
 
-    // Floating +1 Recruit badge nestled cleanly beside/above the perched recruit helmet
+    // Floating dynamic +N Recruit badge nestled cleanly beside/above the perched recruit helmet
     this.recruitBadgeMesh = new THREE.Mesh(
       SHARED_RECRUIT_BADGE_GEO,
-      SHARED_RECRUIT_BADGE_MAT_UNICORN
+      getSharedRecruitBadgeMaterial('UNICORN', 1)
     );
     this.recruitBadgeMesh.position.set(0.66, 0.44, 0.16);
     this.recruitBadgeMesh.visible = false;
@@ -619,8 +633,8 @@ export class SupplyDrumSlot {
       this.drumMat.color.setHex(isUnicorn ? 0xff70c2 : 0xe2567c);
       this.hoopMat.color.setHex(isUnicorn ? 0xffcf40 : 0xffbe3b);
     } else if (isRecruit) {
-      this.drumMat.color.setHex(isUnicorn ? 0xff92db : 0x6ceef0);
-      this.hoopMat.color.setHex(isUnicorn ? 0xffe4fa : 0x8ec8ff);
+      this.drumMat.color.setHex(isUnicorn ? 0xff92db : 0x4caeff);
+      this.hoopMat.color.setHex(isUnicorn ? 0xffe4fa : 0x98dcff);
     } else {
       this.drumMat.color.setHex(isUnicorn ? 0xdca8ff : 0xa8c6e4);
       this.hoopMat.color.setHex(0xffb830);
@@ -632,9 +646,10 @@ export class SupplyDrumSlot {
     this.recruitGroups.TACTICAL.visible = isRecruit && !isUnicorn;
     this.recruitGroups.UNICORN.visible = isRecruit && isUnicorn;
     this.recruitBadgeMesh.visible = isRecruit;
-    this.recruitBadgeMesh.material = isUnicorn
-      ? SHARED_RECRUIT_BADGE_MAT_UNICORN
-      : SHARED_RECRUIT_BADGE_MAT_TACTICAL;
+    this.recruitBadgeMesh.material = getSharedRecruitBadgeMaterial(
+      this.skinTheme,
+      this.rewardValue
+    );
     this.glowHaloMesh.visible = true;
 
     const wTier = Math.max(1, Math.min(5, Math.round(this.rewardValue))) as WeaponTierId;
@@ -648,21 +663,22 @@ export class SupplyDrumSlot {
     const haloMat = this.glowHaloMesh.material as THREE.MeshBasicMaterial;
     if (isHazard) {
       haloMat.color.setHex(0xff1e44);
-      haloMat.opacity = 0.96;
-      this.glowHaloMesh.scale.setScalar(1.06);
+      this.baseHaloOpacity = 0.44;
+      this.glowHaloMesh.scale.setScalar(0.98);
     } else if (isWeapon) {
       haloMat.color.setHex(getWeaponDisplaySpec(wTier, this.skinTheme).colorHex);
-      haloMat.opacity = 0.96;
-      this.glowHaloMesh.scale.setScalar(1.14);
+      this.baseHaloOpacity = 0.42;
+      this.glowHaloMesh.scale.setScalar(1.04);
     } else if (isRecruit) {
-      haloMat.color.setHex(isUnicorn ? 0xff4ad6 : 0x1effdc);
-      haloMat.opacity = 1.0;
-      this.glowHaloMesh.scale.setScalar(1.24);
+      haloMat.color.setHex(isUnicorn ? 0xff4ad6 : 0x26b4ff);
+      this.baseHaloOpacity = 0.44;
+      this.glowHaloMesh.scale.setScalar(1.08);
     } else {
       haloMat.color.setHex(0xffc928);
-      haloMat.opacity = 0.86;
-      this.glowHaloMesh.scale.setScalar(0.95);
+      this.baseHaloOpacity = 0.36;
+      this.glowHaloMesh.scale.setScalar(0.88);
     }
+    haloMat.opacity = this.baseHaloOpacity;
   }
 
   public configure(def: SupplyDrumDefinition): void {
@@ -749,20 +765,32 @@ export class SupplyDrumSlot {
       this.drumBodyGroup.rotation.x = this.rollAngleX;
     }
 
+    // Smooth horizon distance fade (68m -> 50m ahead) so distant prop numbers don't pile up on the horizon
+    const labelAlpha =
+      distAhead <= 50 ? 1 : distAhead >= 68 ? 0 : (68 - distAhead) / 18;
+    const hpMat = this.hpLabelMesh.material as THREE.MeshBasicMaterial;
+    hpMat.opacity = labelAlpha;
+    this.hpLabelMesh.visible = labelAlpha > 0.02;
+    const haloMat = this.glowHaloMesh.material as THREE.MeshBasicMaterial;
+    haloMat.opacity = this.baseHaloOpacity * labelAlpha;
+    this.glowHaloMesh.visible = labelAlpha > 0.02;
+
     this.spinAngle += dt * 2.4;
     const bobY = Math.sin(this.spinAngle * 1.5) * 0.08;
     this.pickupPivot.position.y = 2.92 + bobY;
     this.glowHaloMesh.rotation.z = this.spinAngle * 0.45;
 
     const activeRecruitGroup = this.recruitGroups[this.skinTheme];
-    if (this.hazardSignMesh.visible) {
+    if (this.isHazard) {
+      this.hazardSignMesh.visible = labelAlpha > 0.12;
       const warnPulse = 1 + Math.sin(this.spinAngle * 4.2) * 0.12;
       this.hazardSignMesh.scale.set(warnPulse, warnPulse, 1);
     } else if (this.coinGroup.visible) {
       this.coinGroup.rotation.y = Math.sin(this.spinAngle * 1.15) * 0.52;
     } else if (activeRecruitGroup.visible) {
       activeRecruitGroup.rotation.y = Math.sin(this.spinAngle * 0.95) * 0.44;
-      const badgePulse = 1 + Math.sin(this.spinAngle * 2.8) * 0.065;
+      this.recruitBadgeMesh.visible = labelAlpha > 0.12;
+      const badgePulse = (1 + Math.sin(this.spinAngle * 2.8) * 0.065) * Math.max(0.2, labelAlpha);
       this.recruitBadgeMesh.scale.set(badgePulse, badgePulse, 1);
     } else {
       const wTier = Math.max(1, Math.min(5, Math.round(this.rewardValue))) as WeaponTierId;
@@ -794,6 +822,26 @@ export class SupplyDrumSlot {
     }
 
     this.hpLabelTex.redrawIfDirty(this.remainingHp, this.flashTimer);
+  }
+
+  public probeBulletHitZ(
+    bx: number,
+    bz: number,
+    prevBz: number,
+    lastHitId: number
+  ): number {
+    if (!this.active || this.broken || lastHitId === this.entityId) {
+      return -Infinity;
+    }
+    const minZ = Math.min(bz, prevBz) - 1.15;
+    const maxZ = Math.max(bz, prevBz) + 1.15;
+    if (this.z < minZ || this.z > maxZ) {
+      return -Infinity;
+    }
+    if (Math.abs(bx - this.x) > DRUM_HIT_RADIUS_X) {
+      return -Infinity;
+    }
+    return this.z;
   }
 
   public tryBulletHit(

@@ -178,9 +178,12 @@ function buildCommandoStrideSnippet(
       transformed.z += uRecoilKick * 0.055;
       transformed.y += uRecoilKick * 0.015;
     `;
+  const phaseExpr = enablePerInstanceStride
+    ? 'aStridePhase'
+    : 'uStrideTime + float(gl_InstanceID) * 0.92';
   return /* glsl */ `
   {
-    float phase = uStrideTime + float(gl_InstanceID) * 0.92;
+    float phase = ${phaseExpr};
     float sRaw = sin(phase);
     float effStrideAmp = ${ampExpr};
     float strideVal = sRaw * effStrideAmp;
@@ -212,7 +215,8 @@ function buildCommandoStrideSnippet(
 
 /**
  * Injects single-pass GPU vertex animation (`aPartId`) with decoupled upper/lower body strafe yaw
- * (`uLegStrafeYaw`), crisp 1-2 frame solid-white hit-flash (`aHitFlash`), per-instance stride gating,
+ * (`uLegStrafeYaw`), crisp 1-2 frame solid-white hit-flash (`aHitFlash`), per-instance stride gating
+ * and persistent `aStridePhase` (eliminating limb snaps when front enemies die),
  * and curated palette + Golden Runner shader tinting!
  */
 function applyCommandoShader(
@@ -226,6 +230,9 @@ function applyCommandoShader(
   enableEnemyArmSwing = false
 ): void {
   const ampExpr = enablePerInstanceStride ? '(uStrideAmp * aStrideScale)' : 'uStrideAmp';
+  const phaseExpr = enablePerInstanceStride
+    ? 'aStridePhase'
+    : 'uStrideTime + float(gl_InstanceID) * 0.92';
   const strideSnippet = buildCommandoStrideSnippet(
     enablePerInstanceStride,
     enableSplitBodyStrafe,
@@ -279,7 +286,7 @@ function applyCommandoShader(
         #include <common>
         attribute float aPartId;
         ${enableHitFlash ? 'attribute float aHitFlash;\nvarying float vHitFlash;' : ''}
-        ${enablePerInstanceStride ? 'attribute float aStrideScale;' : ''}
+        ${enablePerInstanceStride ? 'attribute float aStrideScale;\nattribute float aStridePhase;' : ''}
         ${enablePaletteTint ? 'attribute float aPaletteId;\nvarying float vPaletteId;\nvarying float vLocalY;' : ''}
         varying vec3 vToonWorldNormal;
         uniform float uStrideTime;
@@ -293,7 +300,7 @@ function applyCommandoShader(
         /* glsl */ `
         #include <beginnormal_vertex>
         {
-          float phase = uStrideTime + float(gl_InstanceID) * 0.92;
+          float phase = ${phaseExpr};
           float strideVal = sin(phase) * ${ampExpr};
           float nAngle = 0.0;
           if (aPartId > 0.5 && aPartId < 1.5) {
@@ -376,15 +383,19 @@ function applyCommandoShader(
             }
           }
         } else {
-          bool isCrimsonAccent = gl_FragColor.r > max(gl_FragColor.g, gl_FragColor.b) * 1.42 && gl_FragColor.r > 0.34;
+          // Keep Tactical enemies strictly within the unmistakable warm Crimson/Scarlet/Vermilion hostile spectrum
+          bool isCrimsonAccent = gl_FragColor.r > max(gl_FragColor.g, gl_FragColor.b) * 1.32 && gl_FragColor.r > 0.28;
           if (isCrimsonAccent) {
             float lumT = gl_FragColor.r;
             if (vPaletteId > 0.5 && vPaletteId < 1.5) {
-              gl_FragColor.rgb = vec3(lumT * 0.72, lumT * 0.20, lumT * 1.04);
+              // Fiery Scarlet-Orange striker
+              gl_FragColor.rgb = vec3(lumT * 1.06, lumT * 0.30, lumT * 0.14);
             } else if (vPaletteId > 1.5 && vPaletteId < 2.5) {
-              gl_FragColor.rgb = vec3(lumT * 1.05, lumT * 0.58, lumT * 0.14);
+              // Deep Imperial Ruby raider
+              gl_FragColor.rgb = vec3(lumT * 0.92, lumT * 0.12, lumT * 0.22);
             } else if (vPaletteId > 2.5) {
-              gl_FragColor.rgb = vec3(lumT * 0.14, lumT * 0.88, lumT * 0.64);
+              // Vivid Coral-Crimson vanguard
+              gl_FragColor.rgb = vec3(lumT * 1.04, lumT * 0.22, lumT * 0.28);
             }
           }
         }
@@ -393,18 +404,19 @@ function applyCommandoShader(
         }
         {
           vec3 wn = vToonWorldNormal / max(0.0001, length(vToonWorldNormal));
-          float topBand = smoothstep(-0.22, 0.35, wn.y * 0.72 - wn.z * 0.38 - wn.x * 0.25);
-          gl_FragColor.rgb *= mix(0.92, 1.18, topBand);
-          float skyRim = smoothstep(0.42, 0.90, wn.y);
+          float topBand = smoothstep(-0.24, 0.38, wn.y * 0.74 - wn.z * 0.36 - wn.x * 0.24);
+          gl_FragColor.rgb *= mix(0.90, 1.18, topBand);
+          float skyRim = smoothstep(0.36, 0.92, wn.y);
+          float edgeRim = pow(max(0.0001, 1.0 - abs(wn.z)), 2.2) * 0.45;
           ${
             hasSkinUniform
               ? `
-          float rimPow = uUnicornSkin > 0.5 ? 0.14 : 0.38;
-          vec3 rimHue = uUnicornSkin > 0.5 ? vec3(0.45, 0.65, 0.95) : vec3(0.28, 0.62, 0.92);
-          gl_FragColor.rgb += rimHue * skyRim * rimPow;
+          float rimPow = uUnicornSkin > 0.5 ? 0.16 : 0.24;
+          vec3 rimHue = uUnicornSkin > 0.5 ? vec3(0.45, 0.65, 0.95) : vec3(1.0, 0.46, 0.36);
+          gl_FragColor.rgb += rimHue * (skyRim + edgeRim) * rimPow;
           `
               : `
-          gl_FragColor.rgb += vec3(0.04, 0.09, 0.12) * skyRim;
+          gl_FragColor.rgb += vec3(0.28, 0.58, 0.95) * (skyRim * 0.24 + edgeRim * 0.22);
           `
           }
         }
@@ -412,8 +424,8 @@ function applyCommandoShader(
           hasGoldGlowUniform
             ? `
         if (uGoldGlow > 0.01) {
-          vec3 goldBurst = vec3(1.55, 1.32, 0.28);
-          gl_FragColor.rgb = mix(gl_FragColor.rgb, goldBurst, clamp(uGoldGlow * 0.84, 0.0, 0.88));
+          vec3 goldTint = gl_FragColor.rgb * vec3(1.18, 1.08, 0.78) + vec3(0.28, 0.22, 0.04);
+          gl_FragColor.rgb = mix(gl_FragColor.rgb, goldTint, clamp(uGoldGlow * 0.42, 0.0, 0.44));
         }
         `
             : ''
@@ -470,7 +482,7 @@ function createCommandoCelOutlineMaterial(
         #include <common>
         attribute float aPartId;
         attribute vec3 aOutlineNormal;
-        ${enablePerInstanceStride ? 'attribute float aStrideScale;' : ''}
+        ${enablePerInstanceStride ? 'attribute float aStrideScale;\nattribute float aStridePhase;' : ''}
         uniform float uStrideTime;
         uniform float uStrideAmp;
         uniform float uRecoilKick;
@@ -654,8 +666,8 @@ function createTaperedProjectileMaterial(
     color: 0xffffff,
     vertexColors: true,
     transparent: true,
-    opacity: 0.95,
-    blending: THREE.AdditiveBlending,
+    opacity: 0.90,
+    blending: THREE.NormalBlending,
     toneMapped: false,
     depthWrite: false,
   });
@@ -733,6 +745,7 @@ export class InstancedBatchRenderer {
   private readonly enemyArchetypeOutlines: readonly THREE.InstancedMesh[];
   private readonly enemyArchetypeHitFlash: readonly THREE.InstancedBufferAttribute[];
   private readonly enemyArchetypeStrideScale: readonly THREE.InstancedBufferAttribute[];
+  private readonly enemyArchetypeStridePhase: readonly THREE.InstancedBufferAttribute[];
   private readonly enemyArchetypePalette: readonly THREE.InstancedBufferAttribute[];
   private readonly heavyGeos: Record<SkinThemeId, THREE.BufferGeometry>;
   private readonly ragdollPlayerGeos: Record<SkinThemeId, THREE.BufferGeometry>;
@@ -749,6 +762,7 @@ export class InstancedBatchRenderer {
 
   private readonly heavyHitFlashAttr: THREE.InstancedBufferAttribute;
   private readonly heavyStrideScaleAttr: THREE.InstancedBufferAttribute;
+  private readonly heavyStridePhaseAttr: THREE.InstancedBufferAttribute;
 
   private readonly playerUniforms: CommandoUniforms = {
     uStrideTime: { value: 0 },
@@ -923,6 +937,7 @@ export class InstancedBatchRenderer {
     const eOutlines: THREE.InstancedMesh[] = [];
     const eHitFlashes: THREE.InstancedBufferAttribute[] = [];
     const eStrides: THREE.InstancedBufferAttribute[] = [];
+    const eStridePhases: THREE.InstancedBufferAttribute[] = [];
     const ePalettes: THREE.InstancedBufferAttribute[] = [];
 
     for (let arch = 0; arch < 3; arch++) {
@@ -937,6 +952,12 @@ export class InstancedBatchRenderer {
       const strideAttr = new THREE.InstancedBufferAttribute(strideArr, 1);
       strideAttr.setUsage(THREE.DynamicDrawUsage);
 
+      const stridePhaseAttr = new THREE.InstancedBufferAttribute(
+        new Float32Array(MAX_ENEMY_PER_ARCHETYPE),
+        1
+      );
+      stridePhaseAttr.setUsage(THREE.DynamicDrawUsage);
+
       const paletteAttr = new THREE.InstancedBufferAttribute(
         new Float32Array(MAX_ENEMY_PER_ARCHETYPE),
         1
@@ -947,6 +968,7 @@ export class InstancedBatchRenderer {
       for (const g of [geos.TACTICAL, geos.UNICORN]) {
         g.setAttribute('aHitFlash', hitAttr);
         g.setAttribute('aStrideScale', strideAttr);
+        g.setAttribute('aStridePhase', stridePhaseAttr);
         g.setAttribute('aPaletteId', paletteAttr);
       }
 
@@ -970,6 +992,7 @@ export class InstancedBatchRenderer {
       eOutlines.push(outlineMesh);
       eHitFlashes.push(hitAttr);
       eStrides.push(strideAttr);
+      eStridePhases.push(stridePhaseAttr);
       ePalettes.push(paletteAttr);
     }
 
@@ -977,6 +1000,7 @@ export class InstancedBatchRenderer {
     this.enemyArchetypeOutlines = eOutlines;
     this.enemyArchetypeHitFlash = eHitFlashes;
     this.enemyArchetypeStrideScale = eStrides;
+    this.enemyArchetypeStridePhase = eStridePhases;
     this.enemyArchetypePalette = ePalettes;
     this.enemyScoutMesh = eMeshes[0];
     this.enemyScoutOutlineMesh = eOutlines[0];
@@ -1045,9 +1069,16 @@ export class InstancedBatchRenderer {
     this.heavyStrideScaleAttr = new THREE.InstancedBufferAttribute(heavyStrideInitial, 1);
     this.heavyStrideScaleAttr.setUsage(THREE.DynamicDrawUsage);
 
+    this.heavyStridePhaseAttr = new THREE.InstancedBufferAttribute(
+      new Float32Array(MAX_HEAVY_ENEMY_INSTANCES),
+      1
+    );
+    this.heavyStridePhaseAttr.setUsage(THREE.DynamicDrawUsage);
+
     for (const hg of [this.heavyGeos.TACTICAL, this.heavyGeos.UNICORN]) {
       hg.setAttribute('aHitFlash', this.heavyHitFlashAttr);
       hg.setAttribute('aStrideScale', this.heavyStrideScaleAttr);
+      hg.setAttribute('aStridePhase', this.heavyStridePhaseAttr);
     }
 
     const heavyMat = new THREE.MeshStandardMaterial({
@@ -1227,6 +1258,20 @@ export class InstancedBatchRenderer {
       this.particleMesh.setColorAt(i, _color.setRGB(1, 1, 1));
     }
     scene.add(this.particleMesh);
+
+    // Disable heavy black BackSide inverted-hull passes on dense units in favor of clean
+    // single-pass stylized PBR + Fresnel rim shading (halves character draw calls & removes dark clumping)
+    this.playerOutlineMesh.visible = false;
+    for (const tier of [1, 2, 3, 4, 5] as const) {
+      this.squadWeaponOutlineMeshes[tier].visible = false;
+    }
+    for (let arch = 0; arch < 3; arch++) {
+      this.enemyArchetypeOutlines[arch].visible = false;
+    }
+    this.heavyEnemyOutlineMesh.visible = false;
+    this.waveBarrelOutlineMesh.visible = false;
+    this.playerRagdollOutlineMesh.visible = false;
+    this.enemyRagdollOutlineMesh.visible = false;
   }
 
   public setSkinTheme(theme: SkinThemeId): void {
@@ -1304,7 +1349,7 @@ export class InstancedBatchRenderer {
       if (tier === equippedTier) {
         m.visible = safeCount > 0;
         m.count = safeCount;
-        mOut.visible = safeCount > 0;
+        mOut.visible = false;
         mOut.count = safeCount;
       } else {
         m.visible = false;
@@ -1414,6 +1459,7 @@ export class InstancedBatchRenderer {
     mesh.setMatrixAt(idx, _mat4);
     this.enemyArchetypeHitFlash[slot].setX(idx, hitFlash);
     this.enemyArchetypeStrideScale[slot].setX(idx, isMarching ? 1.0 : 0.04);
+    this.enemyArchetypeStridePhase[slot].setX(idx, phase);
     this.enemyArchetypePalette[slot].setX(idx, paletteId);
 
     if (this.shadowDiscCursor < MAX_SHADOW_DISCS) {
@@ -1493,6 +1539,7 @@ export class InstancedBatchRenderer {
     this.heavyEnemyMesh.setMatrixAt(idx, _mat4);
     this.heavyHitFlashAttr.setX(idx, hitFlash);
     this.heavyStrideScaleAttr.setX(idx, isMarching ? 1.0 : 0.04);
+    this.heavyStridePhaseAttr.setX(idx, phase * 0.85);
 
     if (this.shadowDiscCursor < MAX_SHADOW_DISCS) {
       const shadowScale = 1.82 - bob * 0.9;
@@ -1511,6 +1558,7 @@ export class InstancedBatchRenderer {
         archMesh.instanceMatrix.needsUpdate = true;
         this.enemyArchetypeHitFlash[arch].needsUpdate = true;
         this.enemyArchetypeStrideScale[arch].needsUpdate = true;
+        this.enemyArchetypeStridePhase[arch].needsUpdate = true;
         this.enemyArchetypePalette[arch].needsUpdate = true;
       }
     }
@@ -1518,6 +1566,7 @@ export class InstancedBatchRenderer {
       this.heavyEnemyMesh.instanceMatrix.needsUpdate = true;
       this.heavyHitFlashAttr.needsUpdate = true;
       this.heavyStrideScaleAttr.needsUpdate = true;
+      this.heavyStridePhaseAttr.needsUpdate = true;
     }
     if (this.waveBarrelMesh.count > 0) {
       this.waveBarrelMesh.instanceMatrix.needsUpdate = true;
@@ -1529,7 +1578,8 @@ export class InstancedBatchRenderer {
     }
   }
 
-  public syncRagdolls(pool: RagdollPool): void {
+  public syncRagdolls(pool: RagdollPool, alpha = 1): void {
+    const a = Number.isFinite(alpha) ? Math.max(0, Math.min(1, alpha)) : 1;
     let pCount = 0;
     let eCount = 0;
     const n = pool.activeCount;
@@ -1541,8 +1591,15 @@ export class InstancedBatchRenderer {
       const baseScale = pool.isEnemy[i] === 1 ? ENEMY_MODEL_SCALE : COMMANDO_MODEL_SCALE;
       const s = baseScale * (lifeLeft < 0.3 ? Math.max(0.05, lifeLeft / 0.3) : 1.0);
 
-      _pos.set(pool.x[i], pool.y[i], pool.z[i]);
-      _euler.set(pool.rx[i], pool.ry[i], pool.rz[i]);
+      const ix = pool.prevX[i] + (pool.x[i] - pool.prevX[i]) * a;
+      const iy = pool.prevY[i] + (pool.y[i] - pool.prevY[i]) * a;
+      const iz = pool.prevZ[i] + (pool.z[i] - pool.prevZ[i]) * a;
+      const irx = pool.prevRx[i] + (pool.rx[i] - pool.prevRx[i]) * a;
+      const iry = pool.prevRy[i] + (pool.ry[i] - pool.prevRy[i]) * a;
+      const irz = pool.prevRz[i] + (pool.rz[i] - pool.prevRz[i]) * a;
+
+      _pos.set(ix, iy, iz);
+      _euler.set(irx, iry, irz);
       _quat.setFromEuler(_euler);
       _scale.set(s, s, s);
       _mat4.compose(_pos, _quat, _scale);
@@ -1568,7 +1625,8 @@ export class InstancedBatchRenderer {
     }
   }
 
-  public syncBullets(pool: BulletPool, activeEmitterCount = 1): void {
+  public syncBullets(pool: BulletPool, activeEmitterCount = 1, alpha = 1): void {
+    const a = Number.isFinite(alpha) ? Math.max(0, Math.min(1, alpha)) : 1;
     // Smoothly attenuate dense late-game volleys (> 18 emitters) so frontliners & HP labels stay crisp
     const fadeT = computeVolleyFadeT(activeEmitterCount);
     const volleyIntensity = (1.0 - fadeT) + VOLLEY_MIN_INTENSITY * fadeT;
@@ -1577,18 +1635,21 @@ export class InstancedBatchRenderer {
     this.lastVolleyWidthScale = widthScale;
 
     const n = pool.activeCount;
+    const visualCount = Math.min(n, 140);
     const isUnicorn = this.activeSkinTheme === 'UNICORN';
     let streakCount = 0;
     let arrowCount = 0;
 
-    for (let i = 0; i < n; i++) {
+    for (let k = 0; k < visualCount; k++) {
+      const i = visualCount < n ? Math.floor((k * n) / visualCount) : k;
       const tier = pool.weaponTier[i];
       const rawOvercharge = pool.overchargeRank[i];
       const overcharge =
         rawOvercharge > 0 ? Math.min(MAX_WEAPON_OVERCHARGE, rawOvercharge) : 0;
-      const px = pool.x[i];
-      const pz = pool.z[i];
-      _pos.set(px, pool.y[i], pz);
+      const px = pool.prevX[i] + (pool.x[i] - pool.prevX[i]) * a;
+      const py = pool.prevY[i] + (pool.y[i] - pool.prevY[i]) * a;
+      const pz = pool.prevZ[i] + (pool.z[i] - pool.prevZ[i]) * a;
+      _pos.set(px, py, pz);
       // Parallel straight-ahead along -Z (yaw = 0 when vx = 0, vz < 0)
       const yaw = Math.atan2(pool.vx[i], pool.vz[i]);
       _euler.set(0, yaw + Math.PI, 0);
@@ -1710,13 +1771,17 @@ export class InstancedBatchRenderer {
     }
   }
 
-  public syncParticles(pool: ParticlePool): void {
+  public syncParticles(pool: ParticlePool, alpha = 1): void {
+    const a = Number.isFinite(alpha) ? Math.max(0, Math.min(1, alpha)) : 1;
     const n = pool.activeCount;
     this.particleMesh.count = n;
     for (let i = 0; i < n; i++) {
       const lifeRatio = 1 - pool.age[i] / pool.maxAge[i];
       const s = Math.max(0.01, pool.baseScale[i] * lifeRatio);
-      _pos.set(pool.x[i], pool.y[i], pool.z[i]);
+      const ix = pool.prevX[i] + (pool.x[i] - pool.prevX[i]) * a;
+      const iy = pool.prevY[i] + (pool.y[i] - pool.prevY[i]) * a;
+      const iz = pool.prevZ[i] + (pool.z[i] - pool.prevZ[i]) * a;
+      _pos.set(ix, iy, iz);
       const rot = pool.age[i] * pool.spin[i];
       _euler.set(rot, rot * 0.7, rot * 0.35);
       _quat.setFromEuler(_euler);

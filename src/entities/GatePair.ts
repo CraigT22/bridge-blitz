@@ -31,6 +31,8 @@ interface SingleGateSlot {
   operator: GateOperator;
   initialValue: number;
   value: number;
+  maxValue?: number;
+  atCap: boolean;
   hitAccumulator: number;
   damagePerIncrement: number;
   isLocked: boolean;
@@ -55,6 +57,8 @@ export interface GateBulletImpactEvent {
   readonly crossedZeroOrPositive: boolean;
   readonly flippedToPositive: boolean;
   readonly ricochet: boolean;
+  readonly atCap: boolean;
+  readonly justReachedCap: boolean;
   readonly formattedLabel: string;
 }
 
@@ -151,10 +155,12 @@ export class GatePairSlot {
       post.position.set(localX, 1.56, 0);
       const postOutline = new THREE.Mesh(postOutlineGeo, outlineMat);
       postOutline.position.set(localX, 1.56, 0);
+      postOutline.visible = false;
       const cap = new THREE.Mesh(capGeo, pMat);
       cap.position.set(localX, 3.18, 0);
       const capOutline = new THREE.Mesh(capOutlineGeo, outlineMat);
       capOutline.position.set(localX, 3.18, 0);
+      capOutline.visible = false;
       holder.add(post, postOutline, cap, capOutline);
     };
 
@@ -243,6 +249,8 @@ export class GatePairSlot {
       operator: 'ADD',
       initialValue: 0,
       value: 0,
+      maxValue: undefined,
+      atCap: false,
       hitAccumulator: 0,
       damagePerIncrement: 1,
       isLocked: false,
@@ -297,11 +305,15 @@ export class GatePairSlot {
   private applyPylonPolarity(
     mat: THREE.MeshStandardMaterial,
     isNeg: boolean,
-    isMystery = false
+    isMystery = false,
+    isMaxed = false
   ): void {
     if (isMystery) {
       mat.color.setHex(0xb464ff);
       mat.emissive.setHex(0x3a1072);
+    } else if (isMaxed && !isNeg) {
+      mat.color.setHex(0xffd238);
+      mat.emissive.setHex(0x6b4500);
     } else if (isNeg) {
       mat.color.setHex(0xff245c);
       mat.emissive.setHex(0x5c0822);
@@ -319,8 +331,8 @@ export class GatePairSlot {
         this.fullSlot.value,
         this.fullSlot.isLocked
       );
-      this.applyPylonPolarity(this.leftPylonMat, neg, fullMystery);
-      this.applyPylonPolarity(this.rightPylonMat, neg, fullMystery);
+      this.applyPylonPolarity(this.leftPylonMat, neg, fullMystery, this.fullSlot.atCap);
+      this.applyPylonPolarity(this.rightPylonMat, neg, fullMystery, this.fullSlot.atCap);
       return;
     }
     const leftMystery = this.leftSlot.active && this.leftSlot.isMystery && !this.leftSlot.mysteryRevealed;
@@ -341,26 +353,29 @@ export class GatePairSlot {
             this.centerSlot.isLocked
           )
         : false;
-      this.applyPylonPolarity(this.leftPylonMat, leftNeg, leftMystery);
+      this.applyPylonPolarity(this.leftPylonMat, leftNeg, leftMystery, this.leftSlot.atCap);
       this.applyPylonPolarity(
         this.innerLeftPylonMat,
         leftNeg && centerNeg ? true : !leftNeg ? false : centerNeg,
-        leftMystery || centerMystery
+        leftMystery || centerMystery,
+        this.leftSlot.atCap || this.centerSlot.atCap
       );
       this.applyPylonPolarity(
         this.innerRightPylonMat,
         centerNeg && rightNeg ? true : !rightNeg ? false : centerNeg,
-        centerMystery || rightMystery
+        centerMystery || rightMystery,
+        this.centerSlot.atCap || this.rightSlot.atCap
       );
-      this.applyPylonPolarity(this.rightPylonMat, rightNeg, rightMystery);
+      this.applyPylonPolarity(this.rightPylonMat, rightNeg, rightMystery, this.rightSlot.atCap);
       return;
     }
-    this.applyPylonPolarity(this.leftPylonMat, leftNeg, leftMystery);
-    this.applyPylonPolarity(this.rightPylonMat, rightNeg, rightMystery);
+    this.applyPylonPolarity(this.leftPylonMat, leftNeg, leftMystery, this.leftSlot.atCap);
+    this.applyPylonPolarity(this.rightPylonMat, rightNeg, rightMystery, this.rightSlot.atCap);
     this.applyPylonPolarity(
       this.centerPylonMat,
       leftNeg && rightNeg ? true : rightNeg,
-      leftMystery || rightMystery
+      leftMystery || rightMystery,
+      this.leftSlot.atCap || this.rightSlot.atCap
     );
   }
 
@@ -438,7 +453,8 @@ export class GatePairSlot {
           this.leftSlot.panelWidth,
           0,
           'DEFAULT',
-          this.leftSlot.isMystery && !this.leftSlot.mysteryRevealed
+          this.leftSlot.isMystery && !this.leftSlot.mysteryRevealed,
+          this.leftSlot.atCap
         );
       }
       if (this.rightSlot.active) {
@@ -451,7 +467,8 @@ export class GatePairSlot {
           this.rightSlot.panelWidth,
           0,
           'DEFAULT',
-          this.rightSlot.isMystery && !this.rightSlot.mysteryRevealed
+          this.rightSlot.isMystery && !this.rightSlot.mysteryRevealed,
+          this.rightSlot.atCap
         );
       }
     }
@@ -468,6 +485,8 @@ export class GatePairSlot {
     slot.operator = def.operator;
     slot.initialValue = def.initialValue;
     slot.value = def.initialValue;
+    slot.maxValue = def.maxValue;
+    slot.atCap = false;
     slot.hitAccumulator = 0;
     slot.damagePerIncrement = def.damagePerIncrement;
     slot.isLocked = def.isLocked;
@@ -493,7 +512,8 @@ export class GatePairSlot {
       slot.panelWidth,
       0,
       'DEFAULT',
-      slot.isMystery && !slot.mysteryRevealed
+      slot.isMystery && !slot.mysteryRevealed,
+      false
     );
   }
 
@@ -555,11 +575,20 @@ export class GatePairSlot {
     if (!this.active) {
       return;
     }
-    if (!this.triggered && squadZ - this.z > 128) {
+    const distAhead = squadZ - this.z;
+    if (!this.triggered && distAhead > 128) {
       this.root.visible = false;
       return;
     }
     this.root.visible = true;
+    const panelAlpha =
+      distAhead <= 56 ? 1 : distAhead >= 78 ? 0 : (78 - distAhead) / 22;
+    for (const slot of [this.leftSlot, this.centerSlot, this.rightSlot, this.fullSlot]) {
+      if (slot.active) {
+        (slot.panelMesh.material as THREE.MeshBasicMaterial).opacity = panelAlpha;
+        slot.panelMesh.visible = panelAlpha > 0.02;
+      }
+    }
     this.revealMysteryOnApproach(squadZ);
     if (this.triggered || squadZ < this.z - 2.0) {
       this.triggered = true;
@@ -633,6 +662,7 @@ export class GatePairSlot {
       slot.ringProgress = decay.ringProgress;
 
       if (decay.deltaDecrements > 0) {
+        slot.atCap = false;
         slot.decayPulseTimer = 1.0;
         this.lastStepDecayTicks += decay.deltaDecrements;
         this.lastStepDecayValue = decay.value;
@@ -671,8 +701,59 @@ export class GatePairSlot {
       slot.panelWidth,
       slot.decayPulseTimer,
       'DEFAULT',
-      slot.isMystery && !slot.mysteryRevealed
+      slot.isMystery && !slot.mysteryRevealed,
+      slot.atCap
     );
+  }
+
+  private findSlotAtX(bx: number): SingleGateSlot | null {
+    if (this.isFullSpan && this.fullSlot.active) {
+      return bx >= this.fullSlot.minX && bx <= this.fullSlot.maxX ? this.fullSlot : null;
+    }
+    if (this.isTripleSpan) {
+      if (bx >= this.leftSlot.minX && bx <= this.leftSlot.maxX && this.leftSlot.active) {
+        return this.leftSlot;
+      }
+      if (bx >= this.centerSlot.minX && bx <= this.centerSlot.maxX && this.centerSlot.active) {
+        return this.centerSlot;
+      }
+      if (bx >= this.rightSlot.minX && bx <= this.rightSlot.maxX && this.rightSlot.active) {
+        return this.rightSlot;
+      }
+      return null;
+    }
+    if (bx >= this.leftSlot.minX && bx <= this.leftSlot.maxX && this.leftSlot.active) {
+      return this.leftSlot;
+    }
+    if (bx >= this.rightSlot.minX && bx <= this.rightSlot.maxX && this.rightSlot.active) {
+      return this.rightSlot;
+    }
+    return null;
+  }
+
+  /**
+   * Read-only nearest-Z probe for bullet targeting.
+   * Returns -Infinity for already-MAXED shootable gates so bullets pass cleanly through to enemies behind!
+   */
+  public probeBulletHitZ(
+    bx: number,
+    bz: number,
+    prevBz: number,
+    lastHitId: number
+  ): number {
+    if (!this.active || this.triggered) {
+      return -Infinity;
+    }
+    const minZ = Math.min(bz, prevBz) - 0.35;
+    const maxZ = Math.max(bz, prevBz) + 0.35;
+    if (this.z < minZ || this.z > maxZ) {
+      return -Infinity;
+    }
+    const targetSlot = this.findSlotAtX(bx);
+    if (!targetSlot || targetSlot.entityId === lastHitId || targetSlot.atCap) {
+      return -Infinity;
+    }
+    return this.z;
   }
 
   public tryBulletHit(
@@ -691,30 +772,8 @@ export class GatePairSlot {
       return null;
     }
 
-    let targetSlot: SingleGateSlot | null = null;
-    if (this.isFullSpan && this.fullSlot.active) {
-      if (bx >= this.fullSlot.minX && bx <= this.fullSlot.maxX) {
-        targetSlot = this.fullSlot;
-      }
-    } else if (this.isTripleSpan) {
-      if (bx >= this.leftSlot.minX && bx <= this.leftSlot.maxX && this.leftSlot.active) {
-        targetSlot = this.leftSlot;
-      } else if (
-        bx >= this.centerSlot.minX &&
-        bx <= this.centerSlot.maxX &&
-        this.centerSlot.active
-      ) {
-        targetSlot = this.centerSlot;
-      } else if (bx >= this.rightSlot.minX && bx <= this.rightSlot.maxX && this.rightSlot.active) {
-        targetSlot = this.rightSlot;
-      }
-    } else if (bx >= this.leftSlot.minX && bx <= this.leftSlot.maxX && this.leftSlot.active) {
-      targetSlot = this.leftSlot;
-    } else if (bx >= this.rightSlot.minX && bx <= this.rightSlot.maxX && this.rightSlot.active) {
-      targetSlot = this.rightSlot;
-    }
-
-    if (!targetSlot || targetSlot.entityId === lastHitId) {
+    const targetSlot = this.findSlotAtX(bx);
+    if (!targetSlot || targetSlot.entityId === lastHitId || targetSlot.atCap) {
       return null;
     }
 
@@ -734,6 +793,7 @@ export class GatePairSlot {
         hitAccumulator: targetSlot.hitAccumulator,
         damagePerIncrement: targetSlot.damagePerIncrement,
         isLocked: targetSlot.isLocked,
+        maxValue: targetSlot.maxValue,
       },
       damage
     );
@@ -741,7 +801,8 @@ export class GatePairSlot {
     targetSlot.value = res.value;
     targetSlot.hitAccumulator = res.hitAccumulator;
     targetSlot.ringProgress = res.ringProgress;
-    if (res.deltaIncrements > 0) {
+    targetSlot.atCap = res.atCap;
+    if (res.deltaIncrements > 0 || res.justReachedCap) {
       targetSlot.popTimer = 1.0;
       targetSlot.flashTimer = 1.0;
       targetSlot.flashCooldown = 0.12;
@@ -764,6 +825,8 @@ export class GatePairSlot {
       crossedZeroOrPositive: res.crossedZeroOrPositive,
       flippedToPositive: res.flippedToPositive,
       ricochet: res.ricochet,
+      atCap: res.atCap,
+      justReachedCap: res.justReachedCap,
       formattedLabel: formatGateLabel(targetSlot.operator, res.value, targetSlot.isLocked),
     };
   }
@@ -781,7 +844,8 @@ export class GatePairSlot {
       slot.panelWidth,
       slot.decayPulseTimer,
       'DEFAULT',
-      slot.isMystery && !slot.mysteryRevealed
+      slot.isMystery && !slot.mysteryRevealed,
+      slot.atCap
     );
   }
 

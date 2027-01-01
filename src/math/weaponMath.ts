@@ -23,10 +23,15 @@ export function getWeaponOverchargeLabel(overchargeRank: number): string {
   return OVERCHARGE_MK_LABELS[clampOverchargeRank(overchargeRank)] ?? '';
 }
 
-export const MAX_SQUAD_COUNT = 60;
+export const MAX_SQUAD_COUNT = 150;
 export const MAX_VISUAL_SOLDIERS = 40;
 export const MAX_ACTIVE_VOLLEY_EMITTERS = 26;
-export const OVERFLOW_SQUAD_COIN_BONUS = 10;
+export const OVERFLOW_SQUAD_COIN_BONUS = 4;
+export const MAX_OVERFLOW_EVENT_BASE_COINS = 55;
+export const MINIGUN_SPINUP_MAX_MULT = 1.22;
+export const MINIGUN_SPINUP_SECONDS = 2.2;
+export const PLASMA_KILL_SPLASH_RADIUS = 1.25;
+export const PLASMA_KILL_SPLASH_RATIO = 0.35;
 export const COMMANDO_MODEL_SCALE = 1.66;
 export const BASE_SOLDIER_BULLET_DAMAGE = 2.30;
 export const PARALLEL_SHOT_RANGE = 48.0;
@@ -61,11 +66,13 @@ export const WEAPON_SPECS: Readonly<Record<WeaponTierId, WeaponSpec>> = {
     pattern: 'SINGLE',
     fireRate: 2.85,
     damageMultiplier: 1.05,
-    projectileSpeed: 25,
+    projectileSpeed: 46,
     pierceCount: 1,
     spreadRadians: 0.03,
     colorHex: 0x28f8dc,
     bossArmorFactor: 1.0,
+    armorBonus: 1.0,
+    knockbackStrength: 0.055,
   },
   2: {
     tier: 2,
@@ -73,12 +80,14 @@ export const WEAPON_SPECS: Readonly<Record<WeaponTierId, WeaponSpec>> = {
     shortBadge: 'Lv2 SMG',
     pattern: 'SINGLE',
     fireRate: 3.65,
-    damageMultiplier: 1.10,
-    projectileSpeed: 27,
+    damageMultiplier: 1.15,
+    projectileSpeed: 50,
     pierceCount: 1,
     spreadRadians: 0.042,
     colorHex: 0x18dcff,
     bossArmorFactor: 1.0,
+    armorBonus: 1.0,
+    knockbackStrength: 0.095,
   },
   3: {
     tier: 3,
@@ -86,12 +95,14 @@ export const WEAPON_SPECS: Readonly<Record<WeaponTierId, WeaponSpec>> = {
     shortBadge: 'Lv3 RIFLE',
     pattern: 'BURST_2',
     fireRate: 3.50,
-    damageMultiplier: 1.52,
-    projectileSpeed: 29,
+    damageMultiplier: 1.56,
+    projectileSpeed: 54,
     pierceCount: 1,
     spreadRadians: 0.038,
     colorHex: 0xff922b,
-    bossArmorFactor: 1.0,
+    bossArmorFactor: 1.12,
+    armorBonus: 1.25,
+    knockbackStrength: 0.125,
   },
   4: {
     tier: 4,
@@ -99,12 +110,14 @@ export const WEAPON_SPECS: Readonly<Record<WeaponTierId, WeaponSpec>> = {
     shortBadge: 'Lv4 MINIGUN',
     pattern: 'TWIN_CONVERGE',
     fireRate: 4.50,
-    damageMultiplier: 1.60,
-    projectileSpeed: 31,
+    damageMultiplier: 1.64,
+    projectileSpeed: 58,
     pierceCount: 1,
     spreadRadians: 0.038,
     colorHex: 0xff4d6d,
-    bossArmorFactor: 1.0,
+    bossArmorFactor: 1.05,
+    armorBonus: 1.05,
+    knockbackStrength: 0.085,
   },
   5: {
     tier: 5,
@@ -112,12 +125,14 @@ export const WEAPON_SPECS: Readonly<Record<WeaponTierId, WeaponSpec>> = {
     shortBadge: 'Lv5 PLASMA',
     pattern: 'PIERCING',
     fireRate: 3.80,
-    damageMultiplier: 2.24,
-    projectileSpeed: 34,
+    damageMultiplier: 2.28,
+    projectileSpeed: 64,
     pierceCount: 2,
     spreadRadians: 0.028,
     colorHex: 0x38f6ff,
     bossArmorFactor: 1.25,
+    armorBonus: 1.20,
+    knockbackStrength: 0.145,
   },
 };
 
@@ -278,26 +293,22 @@ export interface VolleyDamagePlan {
 }
 
 /**
- * Disciplined crowd-scale firing curve for 1..60 commandos:
- * - 1..6 front-cluster commandos fire at 1.0x efficiency
- * - 7..18 mid-cluster commandos fire at 0.70x efficiency
- * - 19..40 rear-cluster commandos fire at 0.48x efficiency
- * - 41..60 overflow super-squad ranks fire at 0.36x efficiency
+ * Rewarding crowd-scale firing curve for 1..150 commandos:
+ * - 1..20 front-cluster commandos fire at 1.00x full efficiency
+ * - 21..60 mid-army ranks fire at 0.78x efficiency
+ * - 61..150 massive legion overflow ranks fire at 0.58x efficiency
  */
 export function computeEffectiveFiringSquad(logicalSquad: number): number {
   if (typeof logicalSquad !== 'number' || !Number.isFinite(logicalSquad) || logicalSquad <= 0) {
     return 0;
   }
-  if (logicalSquad <= 6) {
+  if (logicalSquad <= 20) {
     return logicalSquad;
   }
-  if (logicalSquad <= 18) {
-    return 6 + (logicalSquad - 6) * 0.70;
+  if (logicalSquad <= 60) {
+    return 20 + (logicalSquad - 20) * 0.78;
   }
-  if (logicalSquad <= 40) {
-    return 6 + 12 * 0.70 + (logicalSquad - 18) * 0.48;
-  }
-  return 6 + 12 * 0.70 + 22 * 0.48 + (logicalSquad - 40) * 0.36;
+  return 20 + 40 * 0.78 + (logicalSquad - 60) * 0.58;
 }
 
 /**

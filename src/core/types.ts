@@ -72,6 +72,10 @@ export interface WeaponSpec {
   readonly spreadRadians: number;
   readonly colorHex: number;
   readonly bossArmorFactor: number;
+  /** Multiplier against Heavy Juggernauts, Tire Barricades, Brutes, and Bosses (Lv3 Rifle armor-piercing specialty). */
+  readonly armorBonus: number;
+  /** Per-hit micro-knockback distance in meters against regular enemies (scaled down on heavies). */
+  readonly knockbackStrength: number;
 }
 
 export type GateOperator = 'ADD' | 'MUL' | 'DIV';
@@ -87,6 +91,8 @@ export interface GateDefinition {
   readonly initialValue: number;
   readonly damagePerIncrement: number;
   readonly isLocked: boolean;
+  /** Optional per-gate upper ceiling for shootable ADD/MUL gates (clamped by global safety ceiling). */
+  readonly maxValue?: number;
   /** Hides operator/value behind a mystery '?' curtain until shot or within close range */
   readonly isMystery?: boolean;
   /** Optional lateral oscillation amplitude (meters) & angular frequency (rad/s) */

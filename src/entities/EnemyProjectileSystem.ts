@@ -542,12 +542,19 @@ export class EnemyProjectileSystem {
     this.boltInnerCoreMesh.count = this.activeBoltCount;
     this.boltOutlineMesh.count = this.activeBoltCount;
     this.boltHaloMesh.count = this.activeBoltCount;
-    if (this.activeBoltCount > 0) {
+    const hasBolts = this.activeBoltCount > 0;
+    this.boltCoreMesh.visible = hasBolts;
+    this.boltInnerCoreMesh.visible = hasBolts;
+    this.boltOutlineMesh.visible = hasBolts;
+    this.boltHaloMesh.visible = hasBolts;
+    if (hasBolts) {
       this.boltCoreMesh.instanceMatrix.needsUpdate = true;
       this.boltHaloMesh.instanceMatrix.needsUpdate = true;
     }
 
     // Scroll crimson-gold warning chevrons rapidly toward player (+Z) & pulse visibility (0.55..0.78)
+    this.chargerLaneMesh.visible = this.chargerLaneCursor > 0;
+    this.telegraphOrbMesh.visible = this.telegraphOrbCursor > 0;
     if (this.chargerLaneCursor > 0) {
       this.chargerChevronTex.offset.y = (this.chargerChevronTex.offset.y + dt * 4.0) % 1;
       const flick = 0.665 + 0.115 * Math.sin(this.animClock * 18);

@@ -307,7 +307,7 @@ export class CombatVfxRenderer {
     }
     scene.add(this.flashMesh);
 
-    // 3. Camera-facing Cel-Outlined Comic Impact Smoke Puff InstancedMesh
+    // 3. Camera-facing Soft Translucent Smoke & Impact Puff InstancedMesh (zero heavy black cartoon outline)
     let splashTex: THREE.Texture;
     if (typeof document === 'undefined') {
       const data = new Uint8Array([255, 255, 255, 255]);
@@ -318,59 +318,39 @@ export class CombatVfxRenderer {
       splashCanvas.width = 128;
       splashCanvas.height = 128;
       const sCtx = splashCanvas.getContext('2d')!;
+      sCtx.clearRect(0, 0, 128, 128);
       const lobes: ReadonlyArray<readonly [number, number, number]> = [
-        [64, 64, 30],
-        [42, 58, 22],
-        [86, 56, 23],
-        [50, 82, 20],
-        [78, 80, 21],
-        [64, 42, 21],
+        [64, 64, 34],
+        [44, 58, 25],
+        [84, 56, 25],
+        [52, 80, 22],
+        [76, 78, 23],
+        [64, 44, 24],
       ];
-      sCtx.fillStyle = 'rgba(16, 24, 36, 0.78)';
       for (const [lx, ly, lr] of lobes) {
-        sCtx.beginPath();
-        sCtx.arc(lx, ly, lr + 5, 0, Math.PI * 2);
-        sCtx.fill();
-      }
-      sCtx.fillStyle = 'rgba(246, 250, 255, 0.97)';
-      for (const [lx, ly, lr] of lobes) {
+        const g = sCtx.createRadialGradient(lx - 3, ly - 4, lr * 0.12, lx, ly, lr);
+        g.addColorStop(0.0, 'rgba(255, 255, 255, 0.88)');
+        g.addColorStop(0.55, 'rgba(235, 242, 250, 0.48)');
+        g.addColorStop(1.0, 'rgba(220, 232, 245, 0.0)');
+        sCtx.fillStyle = g;
         sCtx.beginPath();
         sCtx.arc(lx, ly, lr, 0, Math.PI * 2);
         sCtx.fill();
       }
-      sCtx.fillStyle = 'rgba(255, 255, 255, 0.96)';
-      for (const [lx, ly, lr] of lobes) {
-        sCtx.beginPath();
-        sCtx.arc(lx - 2, ly - 3, lr * 0.40, 0, Math.PI * 2);
-        sCtx.fill();
-      }
-      sCtx.save();
-      sCtx.translate(64, 64);
-      sCtx.fillStyle = 'rgba(255, 255, 255, 0.92)';
-      for (let k = 0; k < 5; k++) {
-        sCtx.rotate((Math.PI * 2) / 5);
-        sCtx.beginPath();
-        sCtx.moveTo(-3.5, -24);
-        sCtx.lineTo(0, -56);
-        sCtx.lineTo(3.5, -24);
-        sCtx.closePath();
-        sCtx.fill();
-      }
-      sCtx.restore();
 
       splashTex = new THREE.CanvasTexture(splashCanvas);
       splashTex.colorSpace = THREE.SRGBColorSpace;
     }
-    const splashGeo = new THREE.PlaneGeometry(1.08, 1.08);
+    const splashGeo = new THREE.PlaneGeometry(0.96, 0.96);
     splashGeo.rotateX(-0.42);
     const splashMat = new THREE.MeshBasicMaterial({
       color: 0xffffff,
       map: splashTex,
       transparent: true,
-      opacity: 0.94,
+      opacity: 0.54,
       blending: THREE.NormalBlending,
       toneMapped: false,
-      alphaTest: 0.03,
+      alphaTest: 0.02,
       side: THREE.DoubleSide,
       depthWrite: false,
     });
@@ -384,18 +364,24 @@ export class CombatVfxRenderer {
     }
     scene.add(this.splashMesh);
 
-    // 4. Stylized Billowing Cartoon Fireball InstancedMesh + Cel-Outline
+    // 4. Shaded Volumetric Blast Burst InstancedMesh (replaces flat unshaded orange BackSide cartoon blob)
     const fireballGeo = createCartoonFireballGeometry();
-    const fireballMat = new THREE.MeshBasicMaterial({
+    const fireballMat = new THREE.MeshStandardMaterial({
       color: 0xffffff,
-      toneMapped: false,
+      emissive: 0xff6b1c,
+      emissiveIntensity: 0.62,
+      roughness: 0.55,
+      metalness: 0.0,
+      transparent: true,
+      opacity: 0.80,
+      depthWrite: false,
     });
     this.fireballMesh = new THREE.InstancedMesh(fireballGeo, fireballMat, MAX_FIREBALLS);
     this.fireballMesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
     this.fireballMesh.frustumCulled = false;
     this.fireballMesh.count = 0;
     for (let i = 0; i < MAX_FIREBALLS; i++) {
-      this.fireballMesh.setColorAt(i, _color.setRGB(1, 0.7, 0.2));
+      this.fireballMesh.setColorAt(i, _color.setRGB(1, 0.72, 0.24));
     }
     scene.add(this.fireballMesh);
 
@@ -404,6 +390,7 @@ export class CombatVfxRenderer {
     this.fireballOutlineMesh.instanceMatrix = this.fireballMesh.instanceMatrix;
     this.fireballOutlineMesh.frustumCulled = false;
     this.fireballOutlineMesh.count = 0;
+    this.fireballOutlineMesh.visible = false;
     scene.add(this.fireballOutlineMesh);
 
     // 5. Popping 3D Tire Debris InstancedMesh + Cel-Outline
@@ -718,8 +705,11 @@ export class CombatVfxRenderer {
     this.fbY[idx] = y;
     this.fbZ[idx] = z;
     this.fbAge[idx] = 0;
-    this.fbMaxAge[idx] = 0.58;
-    this.fbScale[idx] = scale;
+    this.fbMaxAge[idx] = 0.42;
+    this.fbScale[idx] = scale * 0.78;
+    // Crisp radial shockfront + directional embers so blasts read cleanly instead of flat blobs
+    this.spawnShockwave(x, z, Math.max(1.8, scale * 1.45), 0.30, 0xffaa38);
+    this.spawnImpactSparks(x, y + 0.35, z, 8, 0xffc448, 10.5);
   }
 
   public spawnArmorDebris(x: number, z: number, count = 5, metallic = true): void {

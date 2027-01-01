@@ -11,6 +11,9 @@ export class BulletPool {
   public readonly x: Float32Array;
   public readonly y: Float32Array;
   public readonly z: Float32Array;
+  public readonly prevX: Float32Array;
+  public readonly prevY: Float32Array;
+  public readonly prevZ: Float32Array;
   public readonly vx: Float32Array;
   public readonly vz: Float32Array;
   public readonly damage: Float32Array;
@@ -31,6 +34,9 @@ export class BulletPool {
     this.x = new Float32Array(capacity);
     this.y = new Float32Array(capacity);
     this.z = new Float32Array(capacity);
+    this.prevX = new Float32Array(capacity);
+    this.prevY = new Float32Array(capacity);
+    this.prevZ = new Float32Array(capacity);
     this.vx = new Float32Array(capacity);
     this.vz = new Float32Array(capacity);
     this.damage = new Float32Array(capacity);
@@ -69,6 +75,9 @@ export class BulletPool {
     this.x[idx] = x;
     this.y[idx] = y;
     this.z[idx] = z;
+    this.prevX[idx] = x;
+    this.prevY[idx] = y;
+    this.prevZ[idx] = z;
     this.vx[idx] = vx;
     this.vz[idx] = vz;
     this.damage[idx] = damage;
@@ -98,6 +107,9 @@ export class BulletPool {
       this.x[idx] = this.x[last];
       this.y[idx] = this.y[last];
       this.z[idx] = this.z[last];
+      this.prevX[idx] = this.prevX[last];
+      this.prevY[idx] = this.prevY[last];
+      this.prevZ[idx] = this.prevZ[last];
       this.vx[idx] = this.vx[last];
       this.vz[idx] = this.vz[last];
       this.damage[idx] = this.damage[last];
@@ -127,6 +139,9 @@ export class ParticlePool {
   public readonly x: Float32Array;
   public readonly y: Float32Array;
   public readonly z: Float32Array;
+  public readonly prevX: Float32Array;
+  public readonly prevY: Float32Array;
+  public readonly prevZ: Float32Array;
   public readonly vx: Float32Array;
   public readonly vy: Float32Array;
   public readonly vz: Float32Array;
@@ -144,6 +159,9 @@ export class ParticlePool {
     this.x = new Float32Array(capacity);
     this.y = new Float32Array(capacity);
     this.z = new Float32Array(capacity);
+    this.prevX = new Float32Array(capacity);
+    this.prevY = new Float32Array(capacity);
+    this.prevZ = new Float32Array(capacity);
     this.vx = new Float32Array(capacity);
     this.vy = new Float32Array(capacity);
     this.vz = new Float32Array(capacity);
@@ -176,6 +194,9 @@ export class ParticlePool {
     this.x[idx] = x;
     this.y[idx] = y;
     this.z[idx] = z;
+    this.prevX[idx] = x;
+    this.prevY[idx] = y;
+    this.prevZ[idx] = z;
     this.vx[idx] = vx;
     this.vy[idx] = vy;
     this.vz[idx] = vz;
@@ -227,6 +248,9 @@ export class ParticlePool {
         this.deactivate(i);
         continue;
       }
+      this.prevX[i] = this.x[i];
+      this.prevY[i] = this.y[i];
+      this.prevZ[i] = this.z[i];
       this.age[i] = nextAge;
       this.vy[i] += this.gravity[i] * dt;
       this.x[i] += this.vx[i] * dt;
@@ -249,6 +273,9 @@ export class ParticlePool {
       this.x[idx] = this.x[last];
       this.y[idx] = this.y[last];
       this.z[idx] = this.z[last];
+      this.prevX[idx] = this.prevX[last];
+      this.prevY[idx] = this.prevY[last];
+      this.prevZ[idx] = this.prevZ[last];
       this.vx[idx] = this.vx[last];
       this.vy[idx] = this.vy[last];
       this.vz[idx] = this.vz[last];
@@ -279,12 +306,18 @@ export class RagdollPool {
   public readonly x: Float32Array;
   public readonly y: Float32Array;
   public readonly z: Float32Array;
+  public readonly prevX: Float32Array;
+  public readonly prevY: Float32Array;
+  public readonly prevZ: Float32Array;
   public readonly vx: Float32Array;
   public readonly vy: Float32Array;
   public readonly vz: Float32Array;
   public readonly rx: Float32Array;
   public readonly ry: Float32Array;
   public readonly rz: Float32Array;
+  public readonly prevRx: Float32Array;
+  public readonly prevRy: Float32Array;
+  public readonly prevRz: Float32Array;
   public readonly spinX: Float32Array;
   public readonly spinY: Float32Array;
   public readonly spinZ: Float32Array;
@@ -299,12 +332,18 @@ export class RagdollPool {
     this.x = new Float32Array(capacity);
     this.y = new Float32Array(capacity);
     this.z = new Float32Array(capacity);
+    this.prevX = new Float32Array(capacity);
+    this.prevY = new Float32Array(capacity);
+    this.prevZ = new Float32Array(capacity);
     this.vx = new Float32Array(capacity);
     this.vy = new Float32Array(capacity);
     this.vz = new Float32Array(capacity);
     this.rx = new Float32Array(capacity);
     this.ry = new Float32Array(capacity);
     this.rz = new Float32Array(capacity);
+    this.prevRx = new Float32Array(capacity);
+    this.prevRy = new Float32Array(capacity);
+    this.prevRz = new Float32Array(capacity);
     this.spinX = new Float32Array(capacity);
     this.spinY = new Float32Array(capacity);
     this.spinZ = new Float32Array(capacity);
@@ -328,17 +367,25 @@ export class RagdollPool {
     const spreadSign = s % 2 === 0 ? 1 : -1;
     const lateral = spreadSign * (1.25 + ((s * 7) % 11) * 0.26) * impulseScale;
 
-    this.x[idx] = x + (((s * 5) % 7) - 3) * 0.08;
+    const sx = x + (((s * 5) % 7) - 3) * 0.08;
+    this.x[idx] = sx;
     this.y[idx] = 0.26;
     this.z[idx] = z;
+    this.prevX[idx] = sx;
+    this.prevY[idx] = 0.26;
+    this.prevZ[idx] = z;
     this.vx[idx] = lateral;
     this.vy[idx] = (5.6 + ((s * 13) % 9) * 0.34) * impulseScale;
     // Enemies fly backward down-bridge (-Z); wiped player commandos fly backward (+Z)
     this.vz[idx] = (isEnemyUnit ? -1 : 1) * (6.8 + ((s * 11) % 9) * 0.44) * impulseScale;
 
+    const sy = isEnemyUnit ? 0 : Math.PI;
     this.rx[idx] = 0;
-    this.ry[idx] = isEnemyUnit ? 0 : Math.PI;
+    this.ry[idx] = sy;
     this.rz[idx] = 0;
+    this.prevRx[idx] = 0;
+    this.prevRy[idx] = sy;
+    this.prevRz[idx] = 0;
     this.spinX[idx] = (isEnemyUnit ? -1 : 1) * (9.2 + (s % 5) * 1.4);
     this.spinY[idx] = spreadSign * (3.4 + (s % 4) * 1.1);
     this.spinZ[idx] = -spreadSign * (5.8 + (s % 6) * 0.9);
@@ -356,6 +403,12 @@ export class RagdollPool {
         this.deactivate(i);
         continue;
       }
+      this.prevX[i] = this.x[i];
+      this.prevY[i] = this.y[i];
+      this.prevZ[i] = this.z[i];
+      this.prevRx[i] = this.rx[i];
+      this.prevRy[i] = this.ry[i];
+      this.prevRz[i] = this.rz[i];
       this.age[i] = nextAge;
       this.vy[i] -= 21.0 * dt;
       this.x[i] += this.vx[i] * dt;
@@ -386,12 +439,18 @@ export class RagdollPool {
       this.x[idx] = this.x[last];
       this.y[idx] = this.y[last];
       this.z[idx] = this.z[last];
+      this.prevX[idx] = this.prevX[last];
+      this.prevY[idx] = this.prevY[last];
+      this.prevZ[idx] = this.prevZ[last];
       this.vx[idx] = this.vx[last];
       this.vy[idx] = this.vy[last];
       this.vz[idx] = this.vz[last];
       this.rx[idx] = this.rx[last];
       this.ry[idx] = this.ry[last];
       this.rz[idx] = this.rz[last];
+      this.prevRx[idx] = this.prevRx[last];
+      this.prevRy[idx] = this.prevRy[last];
+      this.prevRz[idx] = this.prevRz[last];
       this.spinX[idx] = this.spinX[last];
       this.spinY[idx] = this.spinY[last];
       this.spinZ[idx] = this.spinZ[last];

@@ -261,28 +261,28 @@ describe('weaponMath', () => {
     expect([ragdolls.isEnemy[0], ragdolls.isEnemy[1]]).toEqual([1, 0]);
   });
 
-  it('scales crowd DPS smoothly across 1..60 commandos while capping emitters at MAX_ACTIVE_VOLLEY_EMITTERS', () => {
-    expect(MAX_SQUAD_COUNT).toBe(60);
+  it('scales crowd DPS smoothly across 1..150 commandos while capping emitters at MAX_ACTIVE_VOLLEY_EMITTERS', () => {
+    expect(MAX_SQUAD_COUNT).toBe(150);
     expect(computeEffectiveFiringSquad(1)).toBe(1);
-    expect(computeEffectiveFiringSquad(6)).toBe(6);
-    expect(computeEffectiveFiringSquad(16)).toBeCloseTo(6 + 10 * 0.70, 4);
-    expect(computeEffectiveFiringSquad(40)).toBeCloseTo(6 + 12 * 0.70 + 22 * 0.48, 4);
-    expect(computeEffectiveFiringSquad(60)).toBeGreaterThan(computeEffectiveFiringSquad(40));
+    expect(computeEffectiveFiringSquad(20)).toBe(20);
+    expect(computeEffectiveFiringSquad(40)).toBeCloseTo(20 + 20 * 0.78, 4);
+    expect(computeEffectiveFiringSquad(100)).toBeCloseTo(20 + 40 * 0.78 + 40 * 0.58, 4);
+    expect(computeEffectiveFiringSquad(150)).toBeGreaterThan(computeEffectiveFiringSquad(100));
 
     const plan1 = computeSquadVolleyPlan(1, 2, 1.0, 1.0);
-    const plan60 = computeSquadVolleyPlan(60, 2, 1.0, 1.0);
+    const plan150 = computeSquadVolleyPlan(150, 2, 1.0, 1.0);
 
-    expect(plan60.visualSoldiers).toBe(40);
-    expect(plan60.activeEmitters).toBe(MAX_ACTIVE_VOLLEY_EMITTERS);
+    expect(plan150.visualSoldiers).toBe(40);
+    expect(plan150.activeEmitters).toBe(MAX_ACTIVE_VOLLEY_EMITTERS);
 
     const dps1 =
       (plan1.activeEmitters * plan1.projectilesPerEmitter * plan1.damagePerProjectile) /
       plan1.intervalSeconds;
-    const dps60 =
-      (plan60.activeEmitters * plan60.projectilesPerEmitter * plan60.damagePerProjectile) /
-      plan60.intervalSeconds;
+    const dps150 =
+      (plan150.activeEmitters * plan150.projectilesPerEmitter * plan150.damagePerProjectile) /
+      plan150.intervalSeconds;
 
-    expect(dps60 / dps1).toBeCloseTo(computeEffectiveFiringSquad(60), 4);
+    expect(dps150 / dps1).toBeCloseTo(computeEffectiveFiringSquad(150), 4);
   });
 
   it('fires strictly parallel vx = 0 staggered bullets and clamps off-curb flanking shots onto the outer-lane playable rail', async () => {
@@ -331,7 +331,7 @@ describe('weaponMath', () => {
       expect(pool.vz[i]).toBeLessThan(0);
     }
 
-    // Push full 60-soldier squad to far-right outer lane: flanking soldiers overhang curb, yet 100% of bullets clamp inside ±BULLET_PLAYABLE_RAIL_X
+    // Push full squad to far-right outer lane: all soldiers stay strictly inside bridge curbs and fire directly from muzzles
     pool.clear();
     squad.x = SQUAD_CENTER_BOUNDARY_X;
     squad.updateMovement(0, 0, false, true);
@@ -339,7 +339,7 @@ describe('weaponMath', () => {
     for (let i = 0; i < 40; i++) {
       maxSoldierX = Math.max(maxSoldierX, squad.soldierWorldX[i]);
     }
-    expect(maxSoldierX).toBeGreaterThan(BRIDGE_PLAYABLE_HALF_WIDTH);
+    expect(maxSoldierX).toBeLessThanOrEqual(BRIDGE_PLAYABLE_HALF_WIDTH);
 
     for (let t = 0; t < 20; t++) {
       squad.updateAutoFire(1 / 60, 1.0, 1.0, pool, 42);
@@ -349,6 +349,12 @@ describe('weaponMath', () => {
       expect(pool.vx[i]).toBe(0);
       expect(Math.abs(pool.x[i])).toBeLessThanOrEqual(BULLET_PLAYABLE_RAIL_X + 1e-4);
     }
+
+    // Verify smooth sub-frame alpha interpolation between fixed simulation steps
+    const zBefore = squad.z;
+    squad.updateMovement(1 / 60, 0, true, true);
+    squad.computeInterpolatedRenderState(0.5);
+    expect(squad.renderZ).toBeCloseTo((zBefore + squad.z) * 0.5, 5);
   });
 
   it('exposes Unicorn Magic Horns & Wands specs in UNICORN skin while preserving exact combat DPS parity', async () => {
@@ -388,5 +394,79 @@ describe('weaponMath', () => {
     const upUnicorn = resolveWeaponPickup(1, 5, 'UNICORN');
     expect(upUnicorn.upgraded).toBe(true);
     expect(upUnicorn.bannerText).toBe('Lv5 ALICORN EQUIPPED!');
+  });
+
+  it('differentiates Weapon Tiers 1-5 (armorBonus, knockback, Lv3 finisher pierce+1, Lv4 wide parallel vx=0 & spin-up) and caps overflow coins', async () => {
+    const {
+      MAX_OVERFLOW_EVENT_BASE_COINS,
+      MINIGUN_SPINUP_MAX_MULT,
+      OVERFLOW_SQUAD_COIN_BONUS,
+      PLASMA_KILL_SPLASH_RADIUS,
+      PLASMA_KILL_SPLASH_RATIO,
+      WEAPON_SPECS,
+    } = await import('../src/math/weaponMath');
+    const { BulletPool } = await import('../src/core/ObjectPool');
+    const { SquadController } = await import('../src/entities/SquadController');
+
+    // P0.3 overflow economy trim
+    expect(OVERFLOW_SQUAD_COIN_BONUS).toBe(4);
+    expect(MAX_OVERFLOW_EVENT_BASE_COINS).toBe(55);
+
+    // P1.8 Tier 1-5 mechanical traits
+    expect(WEAPON_SPECS[2].knockbackStrength).toBeGreaterThan(WEAPON_SPECS[1].knockbackStrength);
+    expect(WEAPON_SPECS[3].armorBonus).toBeCloseTo(1.25, 4);
+    expect(WEAPON_SPECS[3].bossArmorFactor).toBeGreaterThan(WEAPON_SPECS[4].bossArmorFactor);
+    expect(WEAPON_SPECS[5].pierceCount).toBe(2);
+    expect(PLASMA_KILL_SPLASH_RADIUS).toBeCloseTo(1.25, 4);
+    expect(PLASMA_KILL_SPLASH_RATIO).toBeCloseTo(0.35, 4);
+    expect(MINIGUN_SPINUP_MAX_MULT).toBeGreaterThan(1.15);
+
+    // Lv3 Rifle BURST_2 finisher emits delayed second round with pierce + 1
+    const squad3 = new SquadController();
+    squad3.resetForRun(4);
+    squad3.weaponTier = 3;
+    const pool3 = new BulletPool(256);
+    for (let t = 0; t < 45; t++) {
+      squad3.updateAutoFire(1 / 60, 1.0, 1.0, pool3, 42);
+    }
+    let sawBasePierce = false;
+    let sawFinisherPierce = false;
+    for (let i = 0; i < pool3.activeCount; i++) {
+      expect(pool3.vx[i]).toBe(0);
+      if (pool3.pierceLeft[i] === 1) sawBasePierce = true;
+      if (pool3.pierceLeft[i] === 2) sawFinisherPierce = true;
+    }
+    expect(sawBasePierce).toBe(true);
+    expect(sawFinisherPierce).toBe(true);
+
+    // Lv4 Minigun TWIN_CONVERGE preserves strictly vx = 0, widens twin parallel spacing to ±0.24m, and spins up fire rate
+    const squad4 = new SquadController();
+    squad4.resetForRun(1);
+    squad4.weaponTier = 4;
+    const pool4 = new BulletPool(256);
+    // Measure first 1.5s of firing vs steady-state 1.5s after 2.2s spin-up
+    let earlyShots = 0;
+    for (let t = 0; t < 90; t++) {
+      const before = pool4.activeCount;
+      squad4.updateAutoFire(1 / 60, 1.0, 1.0, pool4, 42);
+      earlyShots += pool4.activeCount - before;
+    }
+    // Check twin spacing on the very first twin volley
+    expect(pool4.activeCount).toBeGreaterThanOrEqual(2);
+    expect(Math.abs(pool4.x[1] - pool4.x[0])).toBeCloseTo(0.48, 2);
+    for (let i = 0; i < pool4.activeCount; i++) {
+      expect(pool4.vx[i]).toBe(0);
+    }
+    for (let t = 0; t < 120; t++) {
+      pool4.clear();
+      squad4.updateAutoFire(1 / 60, 1.0, 1.0, pool4, 42);
+    }
+    let spunUpShots = 0;
+    for (let t = 0; t < 90; t++) {
+      pool4.clear();
+      squad4.updateAutoFire(1 / 60, 1.0, 1.0, pool4, 42);
+      spunUpShots += pool4.activeCount;
+    }
+    expect(spunUpShots).toBeGreaterThan(earlyShots);
   });
 });

@@ -63,7 +63,7 @@ describe('gateMath', () => {
     expect(res.value).toBeLessThanOrEqual(MAX_ADD_GATE_VALUE);
   });
 
-  it('steps shootable < X1.00 red fractional penalty gates by +0.05, flips positive at X1.00, and climbs uncapped past X3.5', () => {
+  it('steps shootable < X1.00 red fractional penalty gates by +0.05, flips positive at X1.00, and caps cleanly at MAX_SHOOTABLE_MUL_VALUE (X2.6)', () => {
     const startRed = {
       operator: 'MUL' as const,
       value: 0.85,
@@ -77,6 +77,7 @@ describe('gateMath', () => {
     const step090 = applyGateBulletHit(startRed, 10);
     expect(step090.value).toBeCloseTo(0.9, 2);
     expect(step090.flippedToPositive).toBe(false);
+    expect(step090.atCap).toBe(false);
 
     // Next 20 dmg -> 0.90 -> 0.95 -> 1.00 (flips to cyan positive!)
     const stepFlip = applyGateBulletHit(
@@ -87,13 +88,15 @@ describe('gateMath', () => {
     expect(stepFlip.flippedToPositive).toBe(true);
     expect(isNegativeGateState('MUL', stepFlip.value)).toBe(false);
 
-    // Sustained DPS pushes freely past X3.5+
-    const stepUncapped = applyGateBulletHit(
+    // Sustained DPS tops out cleanly at MAX_SHOOTABLE_MUL_VALUE (2.6) with atCap + justReachedCap
+    const stepCapped = applyGateBulletHit(
       { ...startRed, value: 1.9, hitAccumulator: 0 },
       1850
     );
-    expect(stepUncapped.value).toBeGreaterThan(3.5);
-    expect(stepUncapped.value).toBeLessThanOrEqual(MAX_SHOOTABLE_MUL_VALUE);
+    expect(stepCapped.value).toBeCloseTo(MAX_SHOOTABLE_MUL_VALUE, 2);
+    expect(stepCapped.value).toBeCloseTo(2.6, 2);
+    expect(stepCapped.atCap).toBe(true);
+    expect(stepCapped.justReachedCap).toBe(true);
   });
 
   it('weights positive split-gate sides ~3x wider (+21 | -21 gives +21 ~70% width) and expands/shrinks dynamically', () => {
@@ -141,15 +144,15 @@ describe('gateMath', () => {
     expect(step3.flippedToPositive).toBe(true);
   });
 
-  it('applies exact squad count arithmetic for ADD, DIV, and fractional MUL gates up to 60-commando crowd cap', () => {
+  it('applies exact squad count arithmetic for ADD, DIV, and fractional MUL gates up to 150-commando crowd cap', () => {
     expect(resolveGateSquadCount(14, 'ADD', 12)).toBe(26);
     expect(resolveGateSquadCount(32, 'ADD', 15)).toBe(47);
-    expect(resolveGateSquadCount(50, 'ADD', 25)).toBe(60);
+    expect(resolveGateSquadCount(130, 'ADD', 35)).toBe(150);
     expect(resolveGateSquadCount(4, 'ADD', -25)).toBe(0);
     expect(resolveGateSquadCount(20, 'DIV', 2)).toBe(10);
     expect(resolveGateSquadCount(20, 'MUL', 0.35)).toBe(7);
     expect(resolveGateSquadCount(12, 'MUL', 2.5)).toBe(30);
-    expect(resolveGateSquadCount(45, 'MUL', 2.0)).toBe(60);
+    expect(resolveGateSquadCount(90, 'MUL', 2.0)).toBe(150);
   });
 
   it('formats gate labels with clear 2-decimal < X1.00 penalty labels and crisp >= X1 labels', () => {
@@ -301,5 +304,71 @@ describe('gateMath', () => {
     expect(zeroDecayHold.deltaDecrements).toBe(0);
     expect(zeroDecayHold.flippedBackToNegative).toBe(false);
     expect(zeroDecayHold.hitAccumulator).toBeCloseTo(0.7, 5);
+  });
+
+  it('enforces per-gate maxValue soft caps with atCap/justReachedCap flags and lets bullets pass through maxed gates', async () => {
+    const cappedAdd = applyGateBulletHit(
+      {
+        operator: 'ADD',
+        value: 14,
+        hitAccumulator: 0,
+        damagePerIncrement: 5,
+        isLocked: false,
+        maxValue: 16,
+      },
+      250
+    );
+    expect(cappedAdd.value).toBe(16);
+    expect(cappedAdd.atCap).toBe(true);
+    expect(cappedAdd.justReachedCap).toBe(true);
+
+    // Subsequent hit while already at cap does not re-trigger justReachedCap
+    const repeatHit = applyGateBulletHit(
+      {
+        operator: 'ADD',
+        value: cappedAdd.value,
+        hitAccumulator: cappedAdd.hitAccumulator,
+        damagePerIncrement: 5,
+        isLocked: false,
+        maxValue: 16,
+      },
+      250
+    );
+    expect(repeatHit.value).toBe(16);
+    expect(repeatHit.atCap).toBe(true);
+    expect(repeatHit.justReachedCap).toBe(false);
+
+    // GatePairSlot probeBulletHitZ & tryBulletHit pass bullets straight through once atCap is reached!
+    const { GatePairSlot } = await import('../src/entities/GatePair');
+    const pair = new GatePairSlot(0);
+    pair.configure({
+      z: -30,
+      left: {
+        operator: 'ADD',
+        initialValue: 15,
+        damagePerIncrement: 4,
+        isLocked: false,
+        maxValue: 16,
+      },
+      right: {
+        operator: 'MUL',
+        initialValue: 1.9,
+        damagePerIncrement: 4,
+        isLocked: false,
+        maxValue: 2.0,
+      },
+    });
+    expect(pair.probeBulletHitZ(-3.5, -30.2, -29.5, -1)).toBe(-30);
+    const capHit = pair.tryBulletHit(-3.5, -30.2, -29.5, 250, -1);
+    expect(capHit).not.toBeNull();
+    expect(capHit!.atCap).toBe(true);
+    expect(capHit!.justReachedCap).toBe(true);
+    expect(capHit!.newValue).toBe(16);
+
+    // Once maxed, bullets aimed at the left gate pass cleanly through (probe === -Infinity, hit === null)
+    expect(pair.probeBulletHitZ(-3.5, -30.2, -29.5, -1)).toBe(-Infinity);
+    expect(pair.tryBulletHit(-3.5, -30.2, -29.5, 250, -1)).toBeNull();
+    // Meanwhile the unmaxed right lane still accepts shots normally
+    expect(pair.probeBulletHitZ(3.5, -30.2, -29.5, -1)).toBe(-30);
   });
 });

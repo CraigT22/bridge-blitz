@@ -15,21 +15,19 @@ export const BRIDGE_PLAYABLE_HALF_WIDTH = 6.12;
 export const GUARDRAIL_MARGIN = 0.22;
 export const SOLDIER_SAFE_LIMIT_X = 5.62;
 /**
- * Arcade v8.0 Center-Clamped Outer-Lane Boundary:
- * Clamps ONLY the squad center to ±4.85m so outer flanking soldiers push slightly past the bridge
- * curb (±6.24m) visually while keeping the heart of the squad dead-center in the far-left/far-right lane!
+ * Maximum squad center X for a 1-soldier squad (`BRIDGE_PLAYABLE_HALF_WIDTH - SOLDIER_BODY_RADIUS = 5.84m`,
+ * tightened smoothly with squad outer radius in `clampSquadCenterX` so outer soldiers never float over water).
  */
-export const SQUAD_CENTER_BOUNDARY_X = 4.85;
+export const SQUAD_CENTER_BOUNDARY_X = 5.56;
 /**
- * Playable outer-lane bullet rail X (±5.10m):
- * Off-curb flanking soldiers clamp their bullet spawn X onto this rail so 100% of flanking soldiers
- * land full parallel DPS straight down the far-left or far-right lane instead of firing into empty air.
+ * Playable outer-lane bullet rail X (±5.88m):
+ * Strictly inside the bridge guardrails (±6.12m) matching the outer muzzle envelope of curb-contained squads.
  */
-export const BULLET_PLAYABLE_RAIL_X = 5.10;
+export const BULLET_PLAYABLE_RAIL_X = 5.88;
 /**
- * Visual outer soft limit for individual flanking soldiers overhanging the bridge curb.
+ * Hard curb containment limit for individual soldiers (strictly inside ±6.24m inner curb face).
  */
-export const SOLDIER_VISUAL_OVERHANG_LIMIT_X = 7.45;
+export const SOLDIER_VISUAL_OVERHANG_LIMIT_X = 5.84;
 /**
  * v8.8.0 3-Lane Center-Horde Split Causeway Dividers divide [-6.12, +6.12] (12.24m) into three crisp 4.08m lanes:
  * - Left Quick-Build Armory Lane:  [-6.12, -2.04] (center -4.08)
@@ -242,17 +240,19 @@ export function computeSquadOuterRadius(logicalSquad: number): number {
 }
 
 /**
- * v8.0 Arcade Center-Clamped Outer-Lane Movement:
- * Clamps ONLY the squad center to the outer-lane boundary (±4.85m) regardless of squad size,
- * allowing outer flanking soldiers to push slightly past the bridge curb visually while keeping
- * full outer-lane target reach at 1..40 crowd sizes!
+ * Dynamic curb-contained squad center clamp:
+ * Tightens horizontal travel cleanly as squad formation radius grows so every soldier stays strictly
+ * inside the ±6.12m bridge curbs (never floating over water) while still reaching the full Split
+ * Causeway left lane center (-3.80m) and outer 3-lane corridors at max formation size.
  */
 export function clampSquadCenterX(
   desiredX: number,
-  _logicalSquad = 1,
+  logicalSquad = 1,
   centerBoundaryX = SQUAD_CENTER_BOUNDARY_X
 ): number {
-  const limit = Math.max(0, centerBoundaryX);
+  const outerRadius = computeSquadOuterRadius(logicalSquad);
+  const deckLimit = Math.max(0, BRIDGE_PLAYABLE_HALF_WIDTH - outerRadius);
+  const limit = Math.max(0, Math.min(centerBoundaryX, deckLimit));
   if (desiredX < -limit) {
     return -limit;
   }

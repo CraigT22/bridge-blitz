@@ -8,11 +8,14 @@ export interface InputCallbacks {
   onUpgradeShortcut: (index: 0 | 1 | 2 | 3) => void;
   onFirstGesture: () => void;
   onContinueModal: () => void;
+  /** Returns projected on-screen pixel width of the playable bridge deck at the squad plane. */
+  getProjectedBridgeSpanPx?: () => number;
 }
 
 /**
  * Unified One-Axis Input Controller:
  * - Touch/Mouse on open bridge in Live-Bridge Start Screen launches march immediately & tracks 1:1
+ * - High-refresh coalesced pointer sampling (`getCoalescedEvents`) calibrated to projected bridge width
  * - 360° turntable spin when inspecting Weapons / Bosses in Armory overlay
  * - Keyboard A/D or ArrowLeft/ArrowRight (also launches from Live-Bridge Start Screen) + Escape/P pause
  * - Standard Web Gamepad horizontal left stick / D-pad
@@ -113,18 +116,41 @@ export class InputController {
       if (this.activePointerId !== -1 && e.pointerId !== this.activePointerId) {
         return;
       }
-      const dxPixels = e.clientX - this.lastPointerClientX;
-      this.lastPointerClientX = e.clientX;
 
-      this.callbacks.onMenuCanvasDrag(dxPixels);
-      if (Math.abs(dxPixels) >= 2) {
+      // Consume high-frequency coalesced touch samples (120Hz-240Hz Pixel digitizer)
+      const samples =
+        typeof e.getCoalescedEvents === 'function' ? e.getCoalescedEvents() : null;
+      let totalDxPixels = 0;
+      if (samples && samples.length > 0) {
+        for (let i = 0; i < samples.length; i++) {
+          const cx = samples[i].clientX;
+          totalDxPixels += cx - this.lastPointerClientX;
+          this.lastPointerClientX = cx;
+        }
+      } else {
+        totalDxPixels = e.clientX - this.lastPointerClientX;
+        this.lastPointerClientX = e.clientX;
+      }
+
+      if (totalDxPixels === 0) {
+        return;
+      }
+
+      this.callbacks.onMenuCanvasDrag(totalDxPixels);
+      if (Math.abs(totalDxPixels) >= 2) {
         this.callbacks.onBridgePointerLaunch();
       }
 
       const viewportW = Math.max(320, window.innerWidth);
+      const rawProjectedSpan = this.callbacks.getProjectedBridgeSpanPx?.() ?? 0;
+      const effectiveBridgePx =
+        Number.isFinite(rawProjectedSpan) && rawProjectedSpan > 120
+          ? rawProjectedSpan
+          : viewportW;
       const playableSpan = BRIDGE_PLAYABLE_HALF_WIDTH * 2;
-      const gain = viewportW > 768 ? 1.55 : 1.34;
-      this.accumulatedDragDeltaWorldX += (dxPixels / viewportW) * playableSpan * gain;
+      // 1:1 projected bridge tracking with mild ergonomic thumb boost so full curb-to-curb swipes feel effortless
+      const gain = viewportW > 768 ? 1.18 : 1.14;
+      this.accumulatedDragDeltaWorldX += (totalDxPixels / effectiveBridgePx) * playableSpan * gain;
     });
 
     const releasePointer = (e: PointerEvent): void => {
@@ -155,6 +181,11 @@ export class InputController {
     this.pointerActive = false;
     this.activePointerId = -1;
     this.accumulatedDragDeltaWorldX = 0;
+  }
+
+  /** True while player is actively dragging touch/mouse or holding lateral steer keys. */
+  public get isActivelySteering(): boolean {
+    return this.pointerActive || this.leftPressed || this.rightPressed;
   }
 
   /**

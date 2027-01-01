@@ -28,6 +28,7 @@ export class EnemyWaveSlot {
   public x = 0;
   public z = 0;
   public marchPhase = 0;
+  public prevMarchPhase = 0;
   public isMarching = false;
   public lastStepFiredBolt = false;
   public lastStepStartedCharge = false;
@@ -48,9 +49,12 @@ export class EnemyWaveSlot {
   public readonly unitChargeTimer = new Float32Array(MAX_UNITS_PER_WAVE);
   public readonly unitX = new Float32Array(MAX_UNITS_PER_WAVE);
   public readonly unitZ = new Float32Array(MAX_UNITS_PER_WAVE);
+  public readonly unitPrevX = new Float32Array(MAX_UNITS_PER_WAVE);
+  public readonly unitPrevZ = new Float32Array(MAX_UNITS_PER_WAVE);
   public readonly unitHp = new Float32Array(MAX_UNITS_PER_WAVE);
   public readonly unitMaxHp = new Float32Array(MAX_UNITS_PER_WAVE);
   public readonly unitHitFlash = new Float32Array(MAX_UNITS_PER_WAVE);
+  public readonly unitHitSlowTimer = new Float32Array(MAX_UNITS_PER_WAVE);
   public readonly unitCoins = new Float32Array(MAX_UNITS_PER_WAVE);
 
   // In-wave explosive fuel barrels (up to 3 spaced down long rivers)
@@ -58,6 +62,7 @@ export class EnemyWaveSlot {
   public readonly barrelAlive = new Uint8Array(MAX_WAVE_BARRELS);
   public readonly barrelX = new Float32Array(MAX_WAVE_BARRELS);
   public readonly barrelZ = new Float32Array(MAX_WAVE_BARRELS);
+  public readonly barrelPrevZ = new Float32Array(MAX_WAVE_BARRELS);
   public readonly barrelHp = new Float32Array(MAX_WAVE_BARRELS);
   public readonly barrelMaxHp = new Float32Array(MAX_WAVE_BARRELS);
   public readonly barrelHitFlash = new Float32Array(MAX_WAVE_BARRELS);
@@ -74,6 +79,12 @@ export class EnemyWaveSlot {
   private minUnitZ = 0;
   private maxUnitZ = 0;
   private chargerWaveCooldown = 0.65;
+
+  // Zero-GC flat Z-bucket spatial grid (2.0m buckets) for fast O(local) bullet hit checks
+  private readonly zBucketHead = new Int16Array(64);
+  private readonly zBucketNext = new Int16Array(MAX_UNITS_PER_WAVE);
+  private zBucketMinZ = 0;
+  private zBucketReady = false;
 
   constructor(waveIndex: number) {
     this.entityId = 800 + waveIndex;
@@ -106,6 +117,7 @@ export class EnemyWaveSlot {
     this.lastStepFiredBolt = false;
     this.lastStepStartedCharge = false;
     this.chargerWaveCooldown = 0.65;
+    this.unitHitSlowTimer.fill(0);
 
     const total = this.totalConfigured;
     const heavyTarget = Math.min(
@@ -348,6 +360,8 @@ export class EnemyWaveSlot {
 
       this.unitX[i] = wx;
       this.unitZ[i] = wz;
+      this.unitPrevX[i] = wx;
+      this.unitPrevZ[i] = wz;
       if (i === 0 || wz < minConfiguredZ) {
         minConfiguredZ = wz;
       }
@@ -417,7 +431,9 @@ export class EnemyWaveSlot {
                   ? 0.50
                   : 0.78;
         this.barrelX[b] = Math.max(-4.35, Math.min(4.35, rawBx));
-        this.barrelZ[b] = def.z - waveDepthSpan * depthFrac;
+        const bz = def.z - waveDepthSpan * depthFrac;
+        this.barrelZ[b] = bz;
+        this.barrelPrevZ[b] = bz;
         const bHp = Math.max(16, Math.round(this.hpPerEnemy * (total >= 120 ? 1.85 : 1.45)));
         this.barrelMaxHp[b] = bHp;
         this.barrelHp[b] = bHp;
@@ -427,9 +443,11 @@ export class EnemyWaveSlot {
       }
     }
 
+    this.prevMarchPhase = this.marchPhase;
     this.minUnitZ = Math.fround(minConfiguredZ);
     this.maxUnitZ = Math.fround(maxConfiguredZ);
     this.z = this.maxUnitZ;
+    this.zBucketReady = false;
   }
 
   public hide(): void {
@@ -468,8 +486,8 @@ export class EnemyWaveSlot {
     // so enemies never march straight through solid barricades/gates!
     const blockedByGate = blockingGateZ !== null && this.z <= blockingGateZ + 1.5;
     const blockedByWall = blockingWallZ !== null && this.z <= blockingWallZ + 1.5;
-    const gateMaxZ = blockingGateZ !== null ? blockingGateZ - 32.0 : Infinity;
-    const wallMaxZ = blockingWallZ !== null ? blockingWallZ - 12.0 : Infinity;
+    const gateMaxZ = blockingGateZ !== null ? blockingGateZ - 9.0 : Infinity;
+    const wallMaxZ = blockingWallZ !== null ? blockingWallZ - 8.5 : Infinity;
     const maxAllowedUnitZ = Math.min(gateMaxZ, wallMaxZ);
     const withinEngage = !blockedByGate && !blockedByWall && squadZ - this.z < 56;
     this.isMarching = withinEngage;
@@ -478,6 +496,7 @@ export class EnemyWaveSlot {
     const rearSurgeMul =
       this.initialCount >= 16 && this.aliveCount < this.initialCount * 0.65 ? 1.06 : 1.0;
 
+    this.prevMarchPhase = this.marchPhase;
     if (withinEngage) {
       this.z = Math.min(maxAllowedUnitZ, this.z + this.speed * formationSpeedMul * dt);
       this.marchPhase += dt * (this.formation === 'WEDGE_BLITZ' ? 8.6 : 7.6);
@@ -487,6 +506,7 @@ export class EnemyWaveSlot {
       if (this.barrelAlive[b] === 0) {
         continue;
       }
+      this.barrelPrevZ[b] = this.barrelZ[b];
       if (this.barrelHitFlash[b] > 0) {
         this.barrelHitFlash[b] = Math.max(0, this.barrelHitFlash[b] - dt * 24.0);
       }
@@ -530,10 +550,17 @@ export class EnemyWaveSlot {
       if (this.unitAlive[i] === 0) {
         continue;
       }
+      this.unitPrevX[i] = this.unitX[i];
+      this.unitPrevZ[i] = this.unitZ[i];
       if (this.unitHitFlash[i] > 0) {
         // Crisp 1-2 frame solid-white hit-flash (~0.038s)
         this.unitHitFlash[i] = Math.max(0, this.unitHitFlash[i] - dt * 26.0);
       }
+      if (this.unitHitSlowTimer[i] > 0) {
+        this.unitHitSlowTimer[i] = Math.max(0, this.unitHitSlowTimer[i] - dt);
+      }
+      const hitSlowMul =
+        this.unitHitSlowTimer[i] > 0 ? (this.unitIsHeavy[i] === 1 ? 0.74 : 0.48) : 1.0;
 
       const uz = this.unitZ[i];
       const distZ = squadZ - uz;
@@ -585,7 +612,8 @@ export class EnemyWaveSlot {
                 ? 1.16
                 : 1.0) *
             formationSpeedMul *
-            rearSurgeMul;
+            rearSurgeMul *
+            hitSlowMul;
 
           if (this.unitIsCharger[i] === 1 && distZ >= 8.0 && distZ <= 36) {
             if (uz > bestChargerZ0) {
@@ -675,38 +703,64 @@ export class EnemyWaveSlot {
       this.barrelAlive.fill(0);
       this.barrelHitFlash.fill(0);
       this.active = false;
+      this.zBucketReady = false;
     } else {
       this.x = sumX / alive;
       this.minUnitZ = minZ;
       this.maxUnitZ = maxZ;
       this.z = maxZ;
+      this.rebuildZBuckets();
     }
   }
 
-  public pushInstances(renderer: InstancedBatchRenderer, isCombatMoving = true): void {
+  private rebuildZBuckets(): void {
+    this.zBucketHead.fill(-1);
+    const origin = this.minUnitZ;
+    this.zBucketMinZ = origin;
+    for (let i = 0; i < this.totalConfigured; i++) {
+      if (this.unitAlive[i] === 0) {
+        continue;
+      }
+      let b = Math.floor((this.unitZ[i] - origin) * 0.5);
+      if (b < 0) {
+        b = 0;
+      } else if (b > 63) {
+        b = 63;
+      }
+      this.zBucketNext[i] = this.zBucketHead[b];
+      this.zBucketHead[b] = i;
+    }
+    this.zBucketReady = true;
+  }
+
+  public pushInstances(renderer: InstancedBatchRenderer, isCombatMoving = true, alpha = 1): void {
     if (!this.active || !this.withinRenderRange) {
       return;
     }
+    const a = Number.isFinite(alpha) ? Math.max(0, Math.min(1, alpha)) : 1;
+    const renderPhase = this.prevMarchPhase + (this.marchPhase - this.prevMarchPhase) * a;
     const marching = isCombatMoving && this.isMarching;
     if (this.aliveCount > 0) {
       for (let i = 0; i < this.totalConfigured; i++) {
         if (this.unitAlive[i] === 0) {
           continue;
         }
+        const rx = this.unitPrevX[i] + (this.unitX[i] - this.unitPrevX[i]) * a;
+        const rz = this.unitPrevZ[i] + (this.unitZ[i] - this.unitPrevZ[i]) * a;
         if (this.unitIsHeavy[i] === 1) {
           const rushPhaseBoost = this.unitChargeState[i] === 2 ? 2.1 : 1.0;
           renderer.pushHeavyEnemySoldier(
-            this.unitX[i],
-            this.unitZ[i],
-            this.marchPhase * rushPhaseBoost + i * 0.65,
+            rx,
+            rz,
+            renderPhase * rushPhaseBoost + i * 0.65,
             this.unitHitFlash[i],
             marching || this.unitChargeState[i] === 2
           );
         } else {
           renderer.pushEnemySoldier(
-            this.unitX[i],
-            this.unitZ[i],
-            this.marchPhase + i * 0.85,
+            rx,
+            rz,
+            renderPhase + i * 0.85,
             this.unitHitFlash[i],
             marching,
             this.unitIsVanguard[i] === 1,
@@ -720,15 +774,50 @@ export class EnemyWaveSlot {
 
     for (let b = 0; b < this.barrelCount; b++) {
       if (this.barrelAlive[b] === 1) {
+        const rbz = this.barrelPrevZ[b] + (this.barrelZ[b] - this.barrelPrevZ[b]) * a;
         renderer.pushWaveBarrel(
           this.barrelX[b],
-          this.barrelZ[b],
-          this.marchPhase + b * 2.1,
+          rbz,
+          renderPhase + b * 2.1,
           this.barrelHitFlash[b],
           Math.max(0, this.barrelHp[b] / Math.max(1, this.barrelMaxHp[b]))
         );
       }
     }
+  }
+
+  public probeBarrelHitZ(
+    bx: number,
+    bz: number,
+    prevBz: number,
+    lastHitId: number
+  ): number {
+    if (!this.active || this.barrelCount <= 0) {
+      return -Infinity;
+    }
+    const segMinZ = Math.min(bz, prevBz) - 0.85;
+    const segMaxZ = Math.max(bz, prevBz) + 0.85;
+    let bestZ = -Infinity;
+    for (let b = 0; b < this.barrelCount; b++) {
+      if (this.barrelAlive[b] === 0) {
+        continue;
+      }
+      const bEntityId = this.entityId * WAVE_UNIT_ENTITY_STRIDE + 480 + b;
+      if (bEntityId === lastHitId) {
+        continue;
+      }
+      const bZ = this.barrelZ[b];
+      if (bZ < segMinZ || bZ > segMaxZ) {
+        continue;
+      }
+      if (Math.abs(bx - this.barrelX[b]) > 0.78) {
+        continue;
+      }
+      if (bZ > bestZ) {
+        bestZ = bZ;
+      }
+    }
+    return bestZ;
   }
 
   public tryBarrelBulletHit(
@@ -805,6 +894,7 @@ export class EnemyWaveSlot {
           const wasCharging = this.unitIsCharger[i] === 1 && this.unitChargeState[i] === 2;
           this.unitAlive[i] = 0;
           this.unitChargeState[i] = 0;
+          this.unitHitSlowTimer[i] = 0;
           this.aliveCount = Math.max(0, this.aliveCount - 1);
           if (this.lastKillCount < this.lastKills.length) {
             const slot = this.lastKills[this.lastKillCount++];
@@ -831,6 +921,58 @@ export class EnemyWaveSlot {
   }
 
   /**
+   * Read-only nearest-Z probe for unit intersection (zero allocation, reuses O(local) Z-buckets).
+   */
+  public probeBulletHitZ(
+    bx: number,
+    bz: number,
+    prevBz: number,
+    lastHitId: number
+  ): number {
+    if (!this.active || this.aliveCount <= 0) {
+      return -Infinity;
+    }
+    const segMinZ = Math.min(bz, prevBz);
+    const segMaxZ = Math.max(bz, prevBz);
+    if (segMaxZ < this.minUnitZ - 1.0 || segMinZ > this.maxUnitZ + 1.0) {
+      return -Infinity;
+    }
+    if (!this.zBucketReady) {
+      this.rebuildZBuckets();
+    }
+    let bStart = Math.floor((segMinZ - 0.88 - this.zBucketMinZ) * 0.5);
+    let bEnd = Math.floor((segMaxZ + 0.88 - this.zBucketMinZ) * 0.5);
+    if (bStart < 0) bStart = 0;
+    else if (bStart > 63) bStart = 63;
+    if (bEnd < 0) bEnd = 0;
+    else if (bEnd > 63) bEnd = 63;
+
+    let bestZ = -Infinity;
+    for (let b = bEnd; b >= bStart; b--) {
+      let i = this.zBucketHead[b];
+      while (i !== -1) {
+        if (this.unitAlive[i] !== 0) {
+          const uEntityId = this.entityId * WAVE_UNIT_ENTITY_STRIDE + i;
+          if (uEntityId !== lastHitId) {
+            const hitRad = this.unitIsHeavy[i] === 1 ? 0.82 : 0.56;
+            const uz = this.unitZ[i];
+            if (
+              uz >= segMinZ - hitRad &&
+              uz <= segMaxZ + hitRad &&
+              Math.abs(bx - this.unitX[i]) <= hitRad &&
+              uz > bestZ
+            ) {
+              bestZ = uz;
+            }
+          }
+        }
+        i = this.zBucketNext[i];
+      }
+    }
+    return bestZ;
+  }
+
+  /**
    * Checks per-trooper bullet hit (picking front-most hit trooper along bullet ray).
    * Returns >= 0 kill count on hit, or -1 if bullet missed all troopers in this wave.
    */
@@ -839,7 +981,9 @@ export class EnemyWaveSlot {
     bz: number,
     prevBz: number,
     damage: number,
-    lastHitId: number
+    lastHitId: number,
+    knockbackMeters = 0,
+    armorBonus = 1.0
   ): number {
     if (!this.active || this.aliveCount <= 0) {
       return -1;
@@ -851,28 +995,46 @@ export class EnemyWaveSlot {
       return -1;
     }
 
+    if (!this.zBucketReady) {
+      this.rebuildZBuckets();
+    }
+
+    let bStart = Math.floor((segMinZ - 0.88 - this.zBucketMinZ) * 0.5);
+    let bEnd = Math.floor((segMaxZ + 0.88 - this.zBucketMinZ) * 0.5);
+    if (bStart < 0) {
+      bStart = 0;
+    } else if (bStart > 63) {
+      bStart = 63;
+    }
+    if (bEnd < 0) {
+      bEnd = 0;
+    } else if (bEnd > 63) {
+      bEnd = 63;
+    }
+
     let bestIdx = -1;
     let bestZ = -999999;
 
-    for (let i = 0; i < this.totalConfigured; i++) {
-      if (this.unitAlive[i] === 0) {
-        continue;
-      }
-      const uEntityId = this.entityId * WAVE_UNIT_ENTITY_STRIDE + i;
-      if (uEntityId === lastHitId) {
-        continue;
-      }
-      const hitRad = this.unitIsHeavy[i] === 1 ? 0.82 : 0.56;
-      const uz = this.unitZ[i];
-      if (uz < segMinZ - hitRad || uz > segMaxZ + hitRad) {
-        continue;
-      }
-      if (Math.abs(bx - this.unitX[i]) > hitRad) {
-        continue;
-      }
-      if (uz > bestZ) {
-        bestZ = uz;
-        bestIdx = i;
+    for (let b = bEnd; b >= bStart; b--) {
+      let i = this.zBucketHead[b];
+      while (i !== -1) {
+        if (this.unitAlive[i] !== 0) {
+          const uEntityId = this.entityId * WAVE_UNIT_ENTITY_STRIDE + i;
+          if (uEntityId !== lastHitId) {
+            const hitRad = this.unitIsHeavy[i] === 1 ? 0.82 : 0.56;
+            const uz = this.unitZ[i];
+            if (
+              uz >= segMinZ - hitRad &&
+              uz <= segMaxZ + hitRad &&
+              Math.abs(bx - this.unitX[i]) <= hitRad &&
+              uz > bestZ
+            ) {
+              bestZ = uz;
+              bestIdx = i;
+            }
+          }
+        }
+        i = this.zBucketNext[i];
       }
     }
 
@@ -880,20 +1042,23 @@ export class EnemyWaveSlot {
       return -1;
     }
 
+    const isHeavy = this.unitIsHeavy[bestIdx] === 1;
+    const effDamage = isHeavy && armorBonus > 1.0 ? damage * armorBonus : damage;
     this.lastHitUnitEntityId = this.entityId * WAVE_UNIT_ENTITY_STRIDE + bestIdx;
     this.lastKillCount = 0;
     this.unitHitFlash[bestIdx] = 1.0;
-    this.unitHp[bestIdx] -= damage;
+    this.unitHp[bestIdx] -= effDamage;
 
     if (this.unitHp[bestIdx] <= 0) {
       const wasCharging = this.unitIsCharger[bestIdx] === 1 && this.unitChargeState[bestIdx] === 2;
       this.unitAlive[bestIdx] = 0;
       this.unitChargeState[bestIdx] = 0;
+      this.unitHitSlowTimer[bestIdx] = 0;
       this.aliveCount = Math.max(0, this.aliveCount - 1);
       const slot = this.lastKills[0];
       slot.x = this.unitX[bestIdx];
       slot.z = this.unitZ[bestIdx];
-      slot.isHeavy = this.unitIsHeavy[bestIdx] === 1;
+      slot.isHeavy = isHeavy;
       slot.stoppedCharger = wasCharging;
       slot.isGolden = this.unitIsGolden[bestIdx] === 1;
       slot.coinReward = wasCharging
@@ -907,6 +1072,18 @@ export class EnemyWaveSlot {
         this.active = false;
       }
       return 1;
+    }
+
+    // Tactile micro-knockback & hit-slow on surviving troopers (heavies/chargers resist pushback!)
+    const isCharging = this.unitIsCharger[bestIdx] === 1 && this.unitChargeState[bestIdx] === 2;
+    this.unitHitSlowTimer[bestIdx] = isHeavy ? 0.10 : 0.14;
+    if (knockbackMeters > 0) {
+      const kbScale = isCharging ? 0.15 : isHeavy ? 0.35 : 1.0;
+      const nextZ = this.unitZ[bestIdx] - knockbackMeters * kbScale;
+      this.unitZ[bestIdx] = nextZ;
+      if (nextZ < this.minUnitZ) {
+        this.minUnitZ = nextZ;
+      }
     }
 
     return 0;
@@ -944,10 +1121,10 @@ export class EnemyWaveSlot {
         Math.abs(this.unitX[i] - squadX) <= squadHalfW + unitRad
       ) {
         const dmg = isRushingCharger
-          ? 5 + Math.max(1, chargerDamageBonus)
+          ? 4 + Math.max(0, chargerDamageBonus)
           : isHeavy
-            ? 4
-            : 2;
+            ? 2
+            : 1;
         if (isRushingCharger) {
           hitByCharger = true;
         }

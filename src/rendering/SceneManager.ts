@@ -7,6 +7,7 @@ import type {
   SkinThemeId,
   WeaponTierId,
 } from '../core/types';
+import { BRIDGE_PLAYABLE_HALF_WIDTH } from '../math/formationMath';
 import { getWeaponDisplaySpec } from '../math/weaponMath';
 import { applyAnalyticSkyIbl, updateSharedSkyIbl } from './AnalyticSkyIbl';
 import {
@@ -236,16 +237,20 @@ export class SceneManager {
 
   private shakeTrauma = 0;
   private shakeTime = 0;
-  private smoothCamX = 0;
   private smoothArmyFactor = 0;
+  private smoothCamBack = 19.4;
+  private smoothCamHeight = 14.6;
+  private smoothLookAhead = 10.4;
+  private smoothLookY = 0.04;
+  private cameraOffsetsInitialized = false;
   private elapsedSkyTime = 0;
   private portraitFactor = 0;
   private baseFov = 46;
   private fovKick = 0;
   private lastAppliedFov = 46;
 
-  private readonly currentCamPos = new THREE.Vector3(0, 7.3, 12.6);
-  private readonly currentLookAt = new THREE.Vector3(0, 0.04, -5.0);
+  private readonly currentCamPos = new THREE.Vector3(0, 14.6, 19.4);
+  private readonly currentLookAt = new THREE.Vector3(0, 0.04, -10.4);
   private lastFramingMode: CameraFramingMode = 'LIVE_BRIDGE';
 
   constructor(canvasContainer: HTMLElement) {
@@ -586,10 +591,10 @@ export class SceneManager {
 
     this.camera.aspect = aspect;
 
-    // v8.1 Option A Full Comp Framing: 62.0° portrait vertical FOV (46.0° landscape)
-    // paired with ~22.5° 3/4 over-the-shoulder pitch on portrait & tailored open-horizon framing on desktop!
+    // Aspect-adaptive framing: 68.0° portrait vertical FOV (46.0° landscape)
+    // paired with ~25.5°–27° elevated pitch on portrait so 100% of the bridge deck & both guardrails fit cleanly!
     this.portraitFactor = Math.max(0, Math.min(1, (0.95 - aspect) / 0.5));
-    this.baseFov = 46.0 + this.portraitFactor * 16.0;
+    this.baseFov = 46.0 + this.portraitFactor * 22.0;
     const appliedFov = this.baseFov + (this.wasInArmory ? 0 : this.fovKick);
     this.camera.fov = appliedFov;
     this.lastAppliedFov = appliedFov;
@@ -706,11 +711,12 @@ export class SceneManager {
     framingMode: CameraFramingMode,
     squadCount = 1
   ): void {
-    this.elapsedSkyTime += dt;
+    const safeDt = Number.isFinite(dt) && dt > 0 ? Math.min(0.1, dt) : 0;
+    this.elapsedSkyTime += safeDt;
     this.skyUniforms.uTime.value = this.elapsedSkyTime;
 
-    this.shakeTime += dt * 38;
-    this.shakeTrauma = Math.max(0, this.shakeTrauma - dt * 2.6);
+    this.shakeTime += safeDt * 38;
+    this.shakeTrauma = Math.max(0, this.shakeTrauma - safeDt * 2.6);
     const shakeMag = this.shakeTrauma * this.shakeTrauma * 0.45;
 
     const shakeX = Math.sin(this.shakeTime * 1.13) * shakeMag;
@@ -719,7 +725,7 @@ export class SceneManager {
     // Smooth additive FOV kick decay (only updates projection matrix when changed)
     const isArmory = framingMode === 'ARMORY_INSPECT';
     if (this.fovKick !== 0) {
-      this.fovKick *= Math.exp(-dt * 6.5);
+      this.fovKick *= Math.exp(-safeDt * 6.5);
       if (Math.abs(this.fovKick) < 0.015) {
         this.fovKick = 0;
       }
@@ -731,10 +737,11 @@ export class SceneManager {
       this.lastAppliedFov = targetFov;
     }
 
-    // Smooth army-size zoom scaling (1 -> 40 units) so big armies feel epic & stay inside portrait bounds
+    // Smooth army-size zoom scaling so big armies feel epic & stay comfortably framed
     const safeSquadCount = Number.isFinite(squadCount) ? Math.max(1, squadCount) : 1;
-    const targetArmyFactor = Math.min(1, Math.max(0, (safeSquadCount - 8) / 32));
-    this.smoothArmyFactor += (targetArmyFactor - this.smoothArmyFactor) * Math.min(1, dt * 4.5);
+    const targetArmyFactor = Math.min(1, Math.max(0, (safeSquadCount - 10) / 45));
+    const armyBlend = 1 - Math.exp(-safeDt * 4.5);
+    this.smoothArmyFactor += (targetArmyFactor - this.smoothArmyFactor) * armyBlend;
     const army = this.smoothArmyFactor;
 
     const p = this.portraitFactor;
@@ -758,12 +765,17 @@ export class SceneManager {
       }
     }
 
+    const prevMode = this.lastFramingMode;
+    const snapInstant =
+      !this.cameraOffsetsInitialized || isArmory !== (prevMode === 'ARMORY_INSPECT');
+    this.lastFramingMode = framingMode;
+
     if (isArmory) {
       this.armoryCycloramaUniforms.uTime.value = this.elapsedSkyTime;
       if (this.armoryDragSpinFreeze > 0) {
-        this.armoryDragSpinFreeze = Math.max(0, this.armoryDragSpinFreeze - dt);
+        this.armoryDragSpinFreeze = Math.max(0, this.armoryDragSpinFreeze - safeDt);
       } else {
-        this.armoryYaw += dt * 0.52;
+        this.armoryYaw += safeDt * 0.52;
       }
       this.armoryTurntable.rotation.y = this.armoryYaw;
       this.armoryOuterRing.rotation.z = -this.elapsedSkyTime * 0.5;
@@ -772,16 +784,16 @@ export class SceneManager {
         const wRig = this.armoryWeaponsByTheme[this.skinTheme][this.armoryWeaponTier];
         wRig.root.position.y = 0.18 + Math.sin(this.elapsedSkyTime * 2.2) * 0.05;
         if (wRig.spinCluster) {
-          wRig.spinCluster.rotation.x += dt * 12.0;
+          wRig.spinCluster.rotation.x += safeDt * 12.0;
         }
       } else {
         const bRig = this.armoryBossesByTheme[this.skinTheme][this.armoryBossChassis];
         const isUnicorn = this.skinTheme === 'UNICORN';
         for (let s = 0; s < bRig.spinClusters.length; s++) {
           if (!isUnicorn && this.armoryBossChassis === 'KRAKEN_WALKER') {
-            bRig.spinClusters[s].rotation.y += dt * 3.5;
+            bRig.spinClusters[s].rotation.y += safeDt * 3.5;
           } else {
-            bRig.spinClusters[s].rotation.z += dt * 9.0;
+            bRig.spinClusters[s].rotation.z += safeDt * 9.0;
           }
         }
         if (bRig.wingPylons) {
@@ -793,69 +805,102 @@ export class SceneManager {
 
       _desiredPos.set(0, ARMORY_STAGE_Y + 0.62, ARMORY_STAGE_Z + 5.75 + p * 1.65);
       _desiredLook.set(0, ARMORY_STAGE_Y - 0.14 - p * 0.30, ARMORY_STAGE_Z);
-    } else if (framingMode === 'LIVE_BRIDGE') {
-      // Heroic 3/4 over-the-shoulder staging hub camera:
-      // Portrait preserves exact ~22.4° pitch (~16% open sky horizon);
-      // Desktop widescreen (portraitFactor < 0.25) lowers pitch to ~14.8° so open sky horizon (~19%)
-      // shines above front barrels while barrels sit cleanly below the top HUD and squad clears bottom cards!
-      const targetCamX = squadX * 0.44;
-      this.smoothCamX += (targetCamX - this.smoothCamX) * Math.min(1, dt * 6.5);
-
-      const camHeight = 6.2 + p * 1.1 - desktopBlend * 0.85 + army * 0.35;
-      const camBack = 10.6 + p * 2.0 + desktopBlend * 1.4 + army * 0.65;
-      const lookAhead = 4.6 + p * 0.4 + desktopBlend * 2.6;
-      const lookY = 0.04 + desktopBlend * 0.22;
-      _desiredPos.set(this.smoothCamX, camHeight, squadZ + camBack);
-      _desiredLook.set(this.smoothCamX * 0.80, lookY, squadZ - lookAhead);
+      if (snapInstant) {
+        this.currentCamPos.copy(_desiredPos);
+        this.currentLookAt.copy(_desiredLook);
+      } else {
+        const blend = 1 - Math.exp(-safeDt * 10.0);
+        this.currentCamPos.lerp(_desiredPos, blend);
+        this.currentLookAt.lerp(_desiredLook, blend);
+      }
+      this.cameraOffsetsInitialized = true;
     } else {
-      // Full-Comp Arcade Run & Boss Camera with dynamic army-size pull-back & desktop open-horizon framing:
-      // - Responsive horizontal follow centering active lane while curbs angle dramatically into frame
-      // - Rigid forward Z tracking (zero march lag) with silky smooth army-scale zoom-out
+      const inHub = framingMode === 'LIVE_BRIDGE';
       const inBossFight = framingMode === 'BOSS_TACTICAL';
-      const followGain = inBossFight
-        ? 0.40 + army * (0.08 + p * 0.06)
-        : 0.44 + army * (0.10 + p * 0.08);
+
+      // On portrait, keep the bridge almost centered so both guardrails & outer pickups stay 100% on-screen
+      const followGain = inHub
+        ? 0.32 - p * 0.22
+        : (inBossFight ? 0.32 : 0.36) - p * 0.26;
       const targetCamX = squadX * followGain;
-      this.smoothCamX += (targetCamX - this.smoothCamX) * Math.min(1, dt * (7.2 + army * 2.0));
+      const lookXRatio = inBossFight ? 0.72 : 0.76;
 
-      const camHeight = inBossFight
-        ? 7.6 + p * 1.65 - desktopBlend * 0.55 + army * 1.05
-        : 6.4 + p * 1.50 - desktopBlend * 0.65 + army * 1.65;
-      const camBack = inBossFight
-        ? 13.0 + p * 2.95 + desktopBlend * 0.60 + army * 1.95
-        : 11.2 + p * 2.75 + desktopBlend * 0.70 + army * 2.95;
-      const lookAhead = inBossFight
-        ? 6.0 + p * 0.8 + desktopBlend * 2.0 + army * 0.35
-        : 4.6 + p * 0.4 + desktopBlend * 2.4 + army * 0.55;
-      const lookY = inBossFight
-        ? 0.45 + desktopBlend * 0.25
-        : 0.05 + desktopBlend * 0.18;
-      const lookXRatio = inBossFight ? 0.78 + army * 0.05 : 0.80 + army * 0.06;
+      let desiredHeight: number;
+      let desiredBack: number;
+      let desiredLookAhead: number;
+      let desiredLookY: number;
 
-      _desiredPos.set(this.smoothCamX, camHeight, squadZ + camBack);
-      _desiredLook.set(this.smoothCamX * lookXRatio, lookY, squadZ - lookAhead);
-    }
+      if (inHub) {
+        desiredHeight = 6.4 + p * 8.2 - desktopBlend * 0.75 + army * 0.35;
+        desiredBack = 10.8 + p * 8.6 + desktopBlend * 1.3 + army * 0.55;
+        desiredLookAhead = 4.8 + p * 5.8 + desktopBlend * 2.5;
+        desiredLookY = 0.04 + desktopBlend * 0.20;
+      } else {
+        desiredHeight = inBossFight
+          ? 8.0 + p * 8.4 - desktopBlend * 0.55 + army * 0.85
+          : 6.8 + p * 8.4 - desktopBlend * 0.65 + army * 1.05;
+        desiredBack = inBossFight
+          ? 13.4 + p * 7.8 + desktopBlend * 0.60 + army * 1.15
+          : 11.4 + p * 8.0 + desktopBlend * 0.70 + army * 1.45;
+        desiredLookAhead = inBossFight
+          ? 6.4 + p * 6.8 + desktopBlend * 2.0 + army * 0.35
+          : 5.0 + p * 8.2 + desktopBlend * 2.4 + army * 0.45;
+        desiredLookY = inBossFight
+          ? 0.45 + desktopBlend * 0.25
+          : 0.05 + desktopBlend * 0.16;
+      }
 
-    const prevMode = this.lastFramingMode;
-    const snapInstant = isArmory !== (prevMode === 'ARMORY_INSPECT');
-    this.lastFramingMode = framingMode;
+      // Geometric full-bridge fit guarantee on narrow portrait screens:
+      // Ensures both guardrails (±6.86m) + subtle water margin (±7.35m) fit strictly inside [4px, viewW-4px]
+      const aspect = Math.max(0.35, this.camera.aspect);
+      const tanHalfFovV = Math.tan((this.camera.fov * Math.PI) / 360);
+      const tanHalfFovH = Math.max(0.16, tanHalfFovV * aspect);
+      const pitchRad = Math.atan2(
+        Math.max(0.5, desiredHeight - desiredLookY),
+        Math.max(1.0, desiredBack + desiredLookAhead)
+      );
+      const zCamToSquad =
+        desiredBack * Math.cos(pitchRad) + desiredHeight * Math.sin(pitchRad);
+      const requiredHalfW = 7.42 + Math.abs(targetCamX) * 0.92;
+      const minZCam = requiredHalfW / tanHalfFovH;
+      if (zCamToSquad < minZCam && zCamToSquad > 0.5) {
+        const pullScale = Math.min(1.65, minZCam / zCamToSquad);
+        desiredBack *= pullScale;
+        desiredHeight *= pullScale;
+      }
 
-    if (snapInstant) {
-      this.currentCamPos.copy(_desiredPos);
-      this.currentLookAt.copy(_desiredLook);
-    } else if (framingMode === 'RUN_TACTICAL' || framingMode === 'BOSS_TACTICAL') {
-      // Rigid forward Z tracking (zero Z lag), smooth X/Y transitions
-      const blendXY = Math.min(1, dt * 10.0);
-      this.currentCamPos.x += (_desiredPos.x - this.currentCamPos.x) * blendXY;
-      this.currentCamPos.y += (_desiredPos.y - this.currentCamPos.y) * blendXY;
-      this.currentCamPos.z = _desiredPos.z;
-      this.currentLookAt.x += (_desiredLook.x - this.currentLookAt.x) * blendXY;
-      this.currentLookAt.y += (_desiredLook.y - this.currentLookAt.y) * blendXY;
-      this.currentLookAt.z = _desiredLook.z;
-    } else {
-      const blend = Math.min(1, dt * 8.5);
-      this.currentCamPos.lerp(_desiredPos, blend);
-      this.currentLookAt.lerp(_desiredLook, blend);
+      // Single-stage framerate-independent exponential smoothing on offsets & X:
+      // Eliminates double-damping lag AND completely removes single-frame Z teleports on state changes!
+      if (snapInstant) {
+        this.smoothCamBack = desiredBack;
+        this.smoothCamHeight = desiredHeight;
+        this.smoothLookAhead = desiredLookAhead;
+        this.smoothLookY = desiredLookY;
+        this.currentCamPos.set(targetCamX, desiredHeight, squadZ + desiredBack);
+        this.currentLookAt.set(
+          targetCamX * lookXRatio,
+          desiredLookY,
+          squadZ - desiredLookAhead
+        );
+        this.cameraOffsetsInitialized = true;
+      } else {
+        const offsetBlend = 1 - Math.exp(-safeDt * 5.8);
+        const lateralBlend = 1 - Math.exp(-safeDt * 12.5);
+        this.smoothCamBack += (desiredBack - this.smoothCamBack) * offsetBlend;
+        this.smoothCamHeight += (desiredHeight - this.smoothCamHeight) * offsetBlend;
+        this.smoothLookAhead += (desiredLookAhead - this.smoothLookAhead) * offsetBlend;
+        this.smoothLookY += (desiredLookY - this.smoothLookY) * offsetBlend;
+
+        this.currentCamPos.x += (targetCamX - this.currentCamPos.x) * lateralBlend;
+        this.currentCamPos.y = this.smoothCamHeight;
+        // Rigidly anchored to interpolated squadZ while smoothly transitioning camBack offset!
+        this.currentCamPos.z = squadZ + this.smoothCamBack;
+
+        this.currentLookAt.x +=
+          (targetCamX * lookXRatio - this.currentLookAt.x) * lateralBlend;
+        this.currentLookAt.y = this.smoothLookY;
+        this.currentLookAt.z = squadZ - this.smoothLookAhead;
+      }
     }
 
     this.camera.position.set(
@@ -941,6 +986,25 @@ export class SceneManager {
     out.x = screenX;
     out.y = screenY;
     out.visible = true;
+  }
+
+  private readonly spanLeftProj: ScreenProjection = { x: 0, y: 0, visible: false };
+  private readonly spanRightProj: ScreenProjection = { x: 0, y: 0, visible: false };
+
+  /**
+   * Returns the on-screen pixel width of the playable bridge deck (`[-BRIDGE_PLAYABLE_HALF_WIDTH, +BRIDGE_PLAYABLE_HALF_WIDTH]`)
+   * at `squadZ`, enabling calibrated 1:1 touch-to-bridge steering across portrait phones and widescreen desktops.
+   */
+  public getProjectedBridgeSpanPx(squadZ: number): number {
+    this.projectToScreen(-BRIDGE_PLAYABLE_HALF_WIDTH, 0, squadZ, this.spanLeftProj);
+    this.projectToScreen(BRIDGE_PLAYABLE_HALF_WIDTH, 0, squadZ, this.spanRightProj);
+    if (!this.spanLeftProj.visible || !this.spanRightProj.visible) {
+      return typeof window !== 'undefined' && Number.isFinite(window.innerWidth)
+        ? Math.max(320, window.innerWidth)
+        : 412;
+    }
+    const span = Math.abs(this.spanRightProj.x - this.spanLeftProj.x);
+    return Number.isFinite(span) && span > 80 ? span : 360;
   }
 
   public render(): void {

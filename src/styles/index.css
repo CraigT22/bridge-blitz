@@ -108,6 +108,7 @@ button {
   justify-content: center;
   transform: translate3d(-999px, -999px, 0);
   will-change: transform;
+  contain: layout style paint;
   pointer-events: none;
 }
 
@@ -537,6 +538,7 @@ button {
     0 0 12px rgba(40, 248, 220, 0.34),
     0 4px 10px rgba(0, 0, 0, 0.62);
   white-space: nowrap;
+  contain: layout style paint;
 }
 
 .combo-badge__count {
@@ -1111,12 +1113,13 @@ button {
   border: 1.5px solid rgba(40, 248, 220, 0.48);
   background: rgba(8, 16, 28, 0.92);
   box-shadow: 0 6px 16px rgba(0, 0, 0, 0.58);
+  contain: layout style paint;
 }
 
 .run-progress-pill__track {
   position: relative;
   flex: 1;
-  height: 20px;
+  height: 22px;
   border-radius: 3px;
   border: 1.5px solid #060b14;
   background: #0d1828;
@@ -1145,29 +1148,31 @@ button {
 
 .run-progress-pill__milestone-tick {
   position: absolute;
-  top: 50%;
-  width: 7px;
-  height: 7px;
-  border-radius: 1.5px;
-  transform: translate(-50%, -50%) rotate(45deg);
+  top: auto;
+  bottom: 1px;
+  width: 5px;
+  height: 5px;
+  border-radius: 1px;
+  transform: translate(-50%, 0) rotate(45deg);
   background: linear-gradient(135deg, #ffe46b 0%, #ff4a38 100%);
-  border: 1.5px solid #060b14;
-  box-shadow: 0 0 6px rgba(255, 174, 42, 0.95);
+  border: 1px solid #060b14;
+  box-shadow: 0 0 5px rgba(255, 174, 42, 0.92);
   transition: background 180ms ease, opacity 180ms ease, transform 180ms ease;
 }
 
 .run-progress-pill__milestone-tick.is-passed {
   background: #ffffff;
-  box-shadow: 0 0 8px rgba(40, 248, 220, 0.95);
-  opacity: 0.72;
-  transform: translate(-50%, -50%) rotate(45deg) scale(0.84);
+  box-shadow: 0 0 6px rgba(40, 248, 220, 0.95);
+  opacity: 0.78;
+  transform: translate(-50%, 0) rotate(45deg) scale(0.84);
 }
 
 .run-progress-pill__pct {
   position: relative;
   z-index: 2;
+  transform: translateY(-2px);
   font-family: var(--font-display);
-  font-size: 12px;
+  font-size: 11.5px;
   font-weight: 900;
   letter-spacing: 0.06em;
   color: #ffffff;
@@ -1236,6 +1241,7 @@ button {
     inset 0 1px 0 rgba(255, 255, 255, 0.14),
     0 3px 0 #060b14,
     0 6px 16px rgba(0, 0, 0, 0.55);
+  contain: layout style paint;
 }
 
 .coin-pill__value {
@@ -1272,6 +1278,7 @@ button {
     inset 0 1px 0 rgba(186, 252, 255, 0.24),
     0 0 10px rgba(40, 232, 255, 0.28),
     0 3px 0 #060b14;
+  contain: layout style paint;
 }
 
 .gem-pill__value {
@@ -4277,6 +4284,7 @@ button {
   background: rgba(8, 18, 32, 0.92);
   border: 1px solid rgba(56, 246, 255, 0.55);
   box-shadow: 0 2px 8px rgba(0, 0, 0, 0.45);
+  contain: layout style paint;
 }
 
 .fever-meter-pill__label {
@@ -4422,27 +4430,27 @@ button {
   order: 0;
 }
 
-/* Lightweight Non-Blocking 3-Step FTUE Coach Tooltip & Locked Toast */
+/* Lightweight Non-Blocking Floating Swipe Cue Pill */
 .ftue-tooltip {
   position: absolute;
-  top: calc(var(--safe-top-pad) + 142px);
+  top: calc(var(--safe-top-pad) + 144px);
   left: 0;
   right: 0;
   margin-inline: auto;
   z-index: 28;
-  width: min(332px, calc(100vw - 28px));
-  padding: 9px 12px;
-  border-radius: 10px;
-  background: rgba(8, 18, 32, 0.94);
-  border: 1.5px solid rgba(56, 246, 255, 0.72);
-  box-shadow:
-    0 6px 22px rgba(0, 0, 0, 0.62),
-    0 0 18px rgba(40, 248, 220, 0.25);
+  width: fit-content;
+  max-width: min(296px, calc(100vw - 36px));
+  padding: 6px 12px;
+  border-radius: 999px;
+  background: rgba(10, 24, 44, 0.64);
+  backdrop-filter: blur(6px);
+  border: 1.5px solid rgba(56, 232, 255, 0.58);
+  box-shadow: 0 4px 16px rgba(0, 0, 0, 0.32);
   display: flex;
   align-items: center;
-  justify-content: space-between;
-  gap: 10px;
-  pointer-events: auto;
+  justify-content: center;
+  gap: 8px;
+  pointer-events: none;
   animation: panelFadeSlideIn 180ms ease;
 }
 
@@ -4454,35 +4462,37 @@ button {
 
 .ftue-tooltip__copy {
   display: flex;
-  flex-direction: column;
-  gap: 2px;
+  align-items: center;
+  gap: 6px;
   min-width: 0;
 }
 
 .ftue-tooltip__kicker {
   font-family: var(--font-display);
-  font-size: 9px;
+  font-size: 10px;
   font-weight: 900;
-  letter-spacing: 0.1em;
-  color: #5cf8e4;
+  letter-spacing: 0.08em;
+  color: #64f8ff;
+  white-space: nowrap;
 }
 
 .ftue-tooltip__text {
   margin: 0;
-  font-size: 12px;
+  font-size: 11.5px;
   font-weight: 700;
-  line-height: 1.25;
-  color: #eef7ff;
+  line-height: 1.2;
+  color: #f4faff;
 }
 
 .ftue-tooltip__btn {
   flex-shrink: 0;
-  padding: 6px 10px;
-  border-radius: 6px;
-  border: 1px solid #96fff0;
+  pointer-events: auto;
+  padding: 4px 9px;
+  border-radius: 999px;
+  border: 1px solid rgba(150, 255, 240, 0.72);
   background: linear-gradient(180deg, #28f2d4 0%, #0ea89e 100%);
   font-family: var(--font-display);
-  font-size: 10px;
+  font-size: 9.5px;
   font-weight: 900;
   color: #05161e;
   cursor: pointer;

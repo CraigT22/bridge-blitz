@@ -1039,7 +1039,7 @@ describe('Tier 5 WCR-02: Zero per-bullet canvas strokeText raster storms across 
         expect(hit).not.toBeNull();
         lastGateLabel = hit!.formattedLabel;
       }
-      expect(lastGateLabel).toBe('+5');
+      expect(lastGateLabel).toBe('+6');
       expect(tel.strokeTextCount).toBe(0);
       gate.syncLabelTexture();
       expect(tel.strokeTextCount).toBe(1);

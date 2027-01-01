@@ -19,6 +19,7 @@ export class SoundSynthesizer {
   private lastCoinSoundTime = 0;
   private lastEnemyPopTime = 0;
   private lastEnemyShotTime = 0;
+  private lastMicroHapticMs = 0;
   private noiseCursor = 0;
 
   constructor(settings: GameSettings) {
@@ -104,6 +105,22 @@ export class SoundSynthesizer {
       return;
     }
     triggerPlatformHaptic(styleOrMs);
+  }
+
+  /**
+   * Throttled micro-haptic pulse (50ms cooldown) for crisp linear-actuator tactile ticks
+   * on enemy pops, gate ticks, and rapid barrel hits without buzzing continuously.
+   */
+  public playMicroHapticTick(cooldownMs = 52): void {
+    if (!this.settings.haptics) {
+      return;
+    }
+    const nowMs = typeof performance !== 'undefined' ? performance.now() : Date.now();
+    if (nowMs - this.lastMicroHapticMs < cooldownMs) {
+      return;
+    }
+    this.lastMicroHapticMs = nowMs;
+    triggerPlatformHaptic(6);
   }
 
   private ensureReady(): AudioContext | null {
@@ -203,6 +220,18 @@ export class SoundSynthesizer {
     osc.start(now);
     osc.stop(now + 0.052);
 
+    // Punchy sub-bass body transient so ballistic shots feel weighty on mobile speakers
+    const subOsc = ctx.createOscillator();
+    const subGain = ctx.createGain();
+    subOsc.type = 'sine';
+    subOsc.frequency.setValueAtTime(tier >= 3 ? 118 : 132, now);
+    subOsc.frequency.exponentialRampToValueAtTime(46, now + 0.044);
+    subGain.gain.setValueAtTime(0.046 * gainScale, now);
+    subGain.gain.exponentialRampToValueAtTime(0.001, now + 0.046);
+    subOsc.connect(subGain).connect(out);
+    subOsc.start(now);
+    subOsc.stop(now + 0.050);
+
     // Crisp ballistic snap transient
     const snapFreq = tier >= 3 ? 1850 : 2400;
     const snapGain = (tier === 4 ? 0.036 : 0.028) * gainScale;
@@ -238,6 +267,7 @@ export class SoundSynthesizer {
   }
 
   public playGateTick(currentValue: number): void {
+    this.playMicroHapticTick(58);
     const ctx = this.ensureReady();
     if (!ctx) {
       return;
@@ -422,6 +452,7 @@ export class SoundSynthesizer {
   }
 
   public playEnemyPop(streak = 0, isGolden = false): void {
+    this.playMicroHapticTick(isGolden ? 20 : 52);
     const ctx = this.ensureReady();
     if (!ctx) {
       return;

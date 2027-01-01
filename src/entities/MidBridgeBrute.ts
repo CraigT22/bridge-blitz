@@ -94,6 +94,7 @@ function attachBruteCelOutlines(root: THREE.Group): void {
     }
     const outline = new THREE.Mesh(geo, _sharedBruteOutlineMat);
     outline.userData.isBruteOutline = true;
+    outline.visible = false;
     mesh.add(outline);
   }
 }
@@ -103,6 +104,8 @@ class EditableBruteChestBarTexture {
   public readonly ctx: CanvasRenderingContext2D | null;
   public readonly texture: THREE.CanvasTexture;
   private lastSig = '';
+  private lastUploadTs = -1000;
+  private consecutiveRapidUploads = 0;
 
   constructor() {
     if (typeof document === 'undefined') {
@@ -132,13 +135,23 @@ class EditableBruteChestBarTexture {
       return;
     }
     const shown = Math.max(0, Math.ceil(hp));
-    const ratioBucket = Math.max(0, Math.min(100, Math.round((shown / Math.max(1, maxHp)) * 100)));
+    const ratioBucket = Math.max(0, Math.min(50, Math.round((shown / Math.max(1, maxHp)) * 50)));
     const flashFlag = hitFlash > 0.28 ? 1 : 0;
     const sig = `${shown}:${ratioBucket}:${flashFlag}`;
     if (sig === this.lastSig) {
       return;
     }
+    const now = typeof performance !== 'undefined' ? performance.now() : 0;
+    const isCritical = this.lastSig === '' || shown === 0 || shown >= Math.ceil(maxHp);
+    if (now - this.lastUploadTs >= 70) {
+      this.consecutiveRapidUploads = 0;
+    } else if (!isCritical && this.consecutiveRapidUploads >= 1) {
+      return;
+    } else if (!isCritical) {
+      this.consecutiveRapidUploads++;
+    }
     this.lastSig = sig;
+    this.lastUploadTs = now;
 
     const ctx = this.ctx;
     const w = this.canvas.width;
@@ -162,7 +175,7 @@ class EditableBruteChestBarTexture {
     ctx.strokeStyle = flashFlag ? '#ffd86b' : '#ff3366';
     ctx.stroke();
 
-    const fillW = Math.max(0, Math.round((barW - 10) * (ratioBucket / 100)));
+    const fillW = Math.max(0, Math.round((barW - 10) * (ratioBucket / 50)));
     if (fillW > 6) {
       ctx.save();
       traceChamferRect(ctx, barX + 5, barY + 5, barW - 10, barH - 10, 10);
@@ -216,6 +229,7 @@ export class MidBridgeBrute {
   public coinReward = 450;
   public name = 'SIEGE GOLIATH';
   public lastStepSummonReinforcements = false;
+  public exposedTimer = 0;
 
   private skinTheme: SkinThemeId = 'TACTICAL';
   private readonly bodyRig = new THREE.Group();
@@ -267,39 +281,39 @@ export class MidBridgeBrute {
     this.root.add(shadow);
 
     const crimsonMechaMat = new THREE.MeshStandardMaterial({
-      color: 0xdc1e56,
-      roughness: 0.28,
-      metalness: 0.34,
-      emissive: 0x240410,
+      color: 0xe6203e,
+      roughness: 0.30,
+      metalness: 0.28,
+      emissive: 0x26050c,
     });
     const obsidianVioletMat = new THREE.MeshStandardMaterial({
-      color: 0x251d3a,
+      color: 0x2b2430,
       roughness: 0.38,
-      metalness: 0.38,
-    });
-    const titaniumArmorMat = new THREE.MeshStandardMaterial({
-      color: 0x5c7491,
-      roughness: 0.32,
-      metalness: 0.44,
-    });
-    const voltGoldMat = new THREE.MeshStandardMaterial({
-      color: 0xffb428,
-      roughness: 0.26,
       metalness: 0.42,
     });
-    const darkIronMat = new THREE.MeshStandardMaterial({
-      color: 0x141926,
+    const titaniumArmorMat = new THREE.MeshStandardMaterial({
+      color: 0x70202e,
       roughness: 0.34,
-      metalness: 0.46,
+      metalness: 0.40,
+    });
+    const voltGoldMat = new THREE.MeshStandardMaterial({
+      color: 0xffb82c,
+      roughness: 0.26,
+      metalness: 0.44,
+    });
+    const darkIronMat = new THREE.MeshStandardMaterial({
+      color: 0x1c1e26,
+      roughness: 0.36,
+      metalness: 0.48,
     });
     const plasmaBladeMat = new THREE.MeshStandardMaterial({
-      color: 0xff3b6b,
-      emissive: 0xd91648,
+      color: 0xff3b58,
+      emissive: 0xd91638,
       emissiveIntensity: 1.45,
       roughness: 0.20,
       metalness: 0.30,
     });
-    const visorGlowMat = new THREE.MeshBasicMaterial({ color: 0xffbe32 });
+    const visorGlowMat = new THREE.MeshBasicMaterial({ color: 0xffc636 });
 
     // Giant Armored War-Unicorn materials (Pearl equine coat + Royal-Blue & Kelly-Green Boy-Team barding + Gold horn)
     const uniCoatMat = new THREE.MeshStandardMaterial({
@@ -342,7 +356,7 @@ export class MidBridgeBrute {
       uniGoldMat
     );
 
-    // --- HEAVY FACETED MECHA LEGS (TACTICAL ONLY) ---
+    // --- HEAVY ARMORED MECHA LEGS (TACTICAL ONLY) ---
     for (const [sideSign, legPivot] of [
       [-1, this.leftLegPivot],
       [1, this.rightLegPivot],
@@ -351,28 +365,29 @@ export class MidBridgeBrute {
 
       const tacLeg = new THREE.Group();
       const thigh = new THREE.Mesh(
-        new THREE.BoxGeometry(0.50, 0.68, 0.52),
+        new THREE.CylinderGeometry(0.28, 0.24, 0.68, 10),
         obsidianVioletMat
       );
       thigh.position.set(0, -0.34, 0);
 
       const kneeSpike = new THREE.Mesh(
-        new THREE.ConeGeometry(0.26, 0.44, 4),
+        new THREE.SphereGeometry(0.24, 10, 8),
         crimsonMechaMat
       );
-      kneeSpike.rotation.x = Math.PI / 2;
-      kneeSpike.position.set(0, -0.58, 0.28);
+      kneeSpike.scale.set(1.0, 0.9, 1.25);
+      kneeSpike.position.set(0, -0.58, 0.18);
 
       const shin = new THREE.Mesh(
-        new THREE.CylinderGeometry(0.28, 0.24, 0.58, 6),
+        new THREE.CylinderGeometry(0.28, 0.24, 0.58, 10),
         crimsonMechaMat
       );
       shin.position.set(0, -0.86, 0);
 
       const boot = new THREE.Mesh(
-        new THREE.BoxGeometry(0.54, 0.30, 0.78),
+        new THREE.CylinderGeometry(0.26, 0.34, 0.30, 8),
         darkIronMat
       );
+      boot.scale.set(1.05, 1.0, 1.38);
       boot.position.set(0, -1.05, 0.12);
       tacLeg.add(thigh, kneeSpike, shin, boot);
       this.tacticalParts.push(tacLeg);
@@ -381,10 +396,10 @@ export class MidBridgeBrute {
       this.bodyRig.add(legPivot);
     }
 
-    // --- HULKING MECHA TORSO, REACTOR CORE & HORNED HELM (TACTICAL) ---
+    // --- SCULPTED HEAVY CRIMSON JUGGERNAUT TORSO, DOME PAULDRONS & ARMORED HELM (TACTICAL) ---
     const tacticalTorsoGroup = new THREE.Group();
     const pelvis = new THREE.Mesh(
-      new THREE.CylinderGeometry(0.70, 0.60, 0.44, 6),
+      new THREE.CylinderGeometry(0.70, 0.60, 0.44, 10),
       darkIronMat
     );
     pelvis.scale.set(1.18, 1, 0.90);
@@ -392,99 +407,108 @@ export class MidBridgeBrute {
     tacticalTorsoGroup.add(pelvis);
 
     const beltCore = new THREE.Mesh(
-      new THREE.BoxGeometry(0.50, 0.22, 0.20),
+      new THREE.CylinderGeometry(0.22, 0.22, 0.16, 8),
       voltGoldMat
     );
+    beltCore.rotation.x = Math.PI / 2;
     beltCore.position.set(0, 1.32, 0.58);
     tacticalTorsoGroup.add(beltCore);
 
     const torso = new THREE.Mesh(
-      new THREE.CylinderGeometry(0.98, 0.70, 1.26, 6),
+      new THREE.CylinderGeometry(1.02, 0.68, 1.26, 12),
       obsidianVioletMat
     );
-    torso.scale.set(1.24, 1, 0.90);
+    torso.scale.set(1.20, 1, 0.88);
     torso.position.set(0, 2.02, 0);
     tacticalTorsoGroup.add(torso);
 
+    // Sculpted rounded crimson cuirass breastplate
     const siegeChestPlate = new THREE.Mesh(
-      new THREE.BoxGeometry(1.62, 0.94, 0.64),
+      new THREE.SphereGeometry(0.92, 12, 10),
       crimsonMechaMat
     );
-    siegeChestPlate.position.set(0, 2.08, 0.24);
+    siegeChestPlate.scale.set(1.14, 0.72, 0.78);
+    siegeChestPlate.position.set(0, 2.12, 0.20);
     tacticalTorsoGroup.add(siegeChestPlate);
 
     const chestReactor = new THREE.Mesh(
-      new THREE.CylinderGeometry(0.24, 0.24, 0.14, 6),
+      new THREE.CylinderGeometry(0.24, 0.24, 0.14, 10),
       visorGlowMat
     );
     chestReactor.rotation.x = Math.PI / 2;
-    chestReactor.position.set(0, 2.38, 0.56);
+    chestReactor.position.set(0, 2.38, 0.78);
     tacticalTorsoGroup.add(chestReactor);
 
+    // Curved armored shoulder domes with crimson crest ribs
     for (const sideSign of [-1, 1]) {
       const pauldron = new THREE.Mesh(
-        new THREE.BoxGeometry(0.84, 0.64, 0.88),
-        obsidianVioletMat
+        new THREE.SphereGeometry(0.56, 12, 8),
+        crimsonMechaMat
       );
-      pauldron.rotation.z = -sideSign * 0.20;
-      pauldron.position.set(sideSign * 1.22, 2.48, 0.04);
+      pauldron.scale.set(1.05, 0.88, 1.06);
+      pauldron.rotation.z = -sideSign * 0.24;
+      pauldron.position.set(sideSign * 1.18, 2.48, 0.04);
       tacticalTorsoGroup.add(pauldron);
 
       const pauldronTrim = new THREE.Mesh(
-        new THREE.BoxGeometry(0.88, 0.14, 0.92),
-        crimsonMechaMat
+        new THREE.TorusGeometry(0.46, 0.085, 6, 12),
+        obsidianVioletMat
       );
-      pauldronTrim.rotation.z = -sideSign * 0.20;
-      pauldronTrim.position.set(sideSign * 1.24, 2.76, 0.04);
+      pauldronTrim.rotation.x = Math.PI / 2;
+      pauldronTrim.rotation.y = sideSign * 0.24;
+      pauldronTrim.position.set(sideSign * 1.18, 2.34, 0.04);
       tacticalTorsoGroup.add(pauldronTrim);
 
       const spike = new THREE.Mesh(
-        new THREE.ConeGeometry(0.16, 0.52, 5),
-        titaniumArmorMat
+        new THREE.ConeGeometry(0.14, 0.48, 6),
+        voltGoldMat
       );
-      spike.rotation.z = -sideSign * 0.42;
-      spike.position.set(sideSign * 1.42, 3.04, 0.04);
+      spike.rotation.z = -sideSign * 0.46;
+      spike.position.set(sideSign * 1.44, 2.94, 0.04);
       tacticalTorsoGroup.add(spike);
     }
 
     const blastCollar = new THREE.Mesh(
-      new THREE.CylinderGeometry(0.66, 0.76, 0.28, 6),
+      new THREE.TorusGeometry(0.56, 0.14, 6, 12),
       darkIronMat
     );
+    blastCollar.rotation.x = Math.PI / 2;
     blastCollar.position.set(0, 2.66, 0.06);
     tacticalTorsoGroup.add(blastCollar);
 
+    // Rounded armored juggernaut dome helmet
     const helmShell = new THREE.Mesh(
-      new THREE.CylinderGeometry(0.56, 0.68, 0.68, 6),
+      new THREE.SphereGeometry(0.54, 14, 10),
       crimsonMechaMat
     );
-    helmShell.scale.set(1.08, 1.0, 1.12);
+    helmShell.scale.set(1.06, 1.02, 1.12);
     helmShell.position.set(0, 3.04, 0.06);
     tacticalTorsoGroup.add(helmShell);
 
     const helmCrest = new THREE.Mesh(
-      new THREE.BoxGeometry(0.22, 0.28, 0.88),
-      titaniumArmorMat
+      new THREE.CylinderGeometry(0.10, 0.14, 0.78, 8),
+      obsidianVioletMat
     );
-    helmCrest.position.set(0, 3.42, 0.04);
+    helmCrest.rotation.x = Math.PI / 2;
+    helmCrest.position.set(0, 3.44, 0.04);
     tacticalTorsoGroup.add(helmCrest);
 
     for (const sideSign of [-1, 1]) {
       const horn = new THREE.Mesh(
-        new THREE.ConeGeometry(0.15, 0.78, 5),
-        titaniumArmorMat
+        new THREE.ConeGeometry(0.13, 0.68, 6),
+        voltGoldMat
       );
-      horn.rotation.z = -sideSign * 0.52;
+      horn.rotation.z = -sideSign * 0.56;
       horn.rotation.x = -0.18;
-      horn.position.set(sideSign * 0.68, 3.48, -0.02);
+      horn.position.set(sideSign * 0.58, 3.44, -0.02);
       tacticalTorsoGroup.add(horn);
     }
 
     const visorSlit = new THREE.Mesh(
-      new THREE.BoxGeometry(0.82, 0.16, 0.20),
+      new THREE.CylinderGeometry(0.52, 0.50, 0.16, 10, 1, false, -0.68, 1.36),
       visorGlowMat
     );
-    visorSlit.position.set(0, 2.98, 0.66);
+    visorSlit.position.set(0, 3.00, 0.16);
     tacticalTorsoGroup.add(visorSlit);
 
     this.tacticalParts.push(tacticalTorsoGroup);
@@ -975,6 +999,7 @@ export class MidBridgeBrute {
     this.activeWindupDur = CLUB_WINDUP_DURATION;
     this.halfHpSummoned = false;
     this.lastStepSummonReinforcements = false;
+    this.exposedTimer = 0;
 
     this.root.position.set(this.x, 0, this.z);
     this.root.visible = true;
@@ -990,10 +1015,33 @@ export class MidBridgeBrute {
   public hide(): void {
     this.active = false;
     this.hp = 0;
+    this.exposedTimer = 0;
     this.halfHpSummoned = false;
     this.lastStepSummonReinforcements = false;
     this.root.visible = false;
     this.dangerZoneGroup.visible = false;
+  }
+
+  public get isExposed(): boolean {
+    return this.active && !this.defeated && this.hp > 0 && this.exposedTimer > 0;
+  }
+
+  public triggerExposedWindow(duration = 1.65): void {
+    if (!this.active || this.defeated || this.hp <= 0) {
+      return;
+    }
+    this.exposedTimer = Math.max(this.exposedTimer, Math.max(0.2, duration));
+  }
+
+  public pushBackForRevive(meters = 6.5): void {
+    if (!this.active || this.defeated || this.hp <= 0) {
+      return;
+    }
+    this.z -= Math.max(0, meters);
+    this.attackState = 'COOLDOWN';
+    this.stateTimer = Math.max(this.stateTimer, 1.15);
+    this.dangerZoneGroup.visible = false;
+    this.root.position.set(this.x, 0, this.z);
   }
 
   public isHaltingMarch(squadZ: number): boolean {
@@ -1035,6 +1083,10 @@ export class MidBridgeBrute {
       return null;
     }
     this.root.visible = true;
+    const barAlpha = distZ <= 50 ? 1 : distZ >= 68 ? 0 : (68 - distZ) / 18;
+    const barMat = this.chestBarMesh.material as THREE.MeshBasicMaterial;
+    barMat.opacity = barAlpha;
+    this.chestBarMesh.visible = barAlpha > 0.02;
 
     const safeTempo = Number.isFinite(tempoMult) ? Math.max(0.8, tempoMult) : 1.0;
     const safeDividerTipZ =
@@ -1050,12 +1102,20 @@ export class MidBridgeBrute {
     if (this.hitFlashCooldown > 0) {
       this.hitFlashCooldown = Math.max(0, this.hitFlashCooldown - dt);
     }
+    if (this.exposedTimer > 0) {
+      this.exposedTimer = Math.max(0, this.exposedTimer - dt);
+    }
 
     if (this.hitFlash > 0) {
       this.hitFlash = Math.max(0, this.hitFlash - dt * 24.0);
       const em = this.hitFlash > 0.15 ? 0.92 : this.hitFlash * 2.5;
       for (let i = 0; i < this.flashMaterials.length; i++) {
         this.flashMaterials[i].emissive.setRGB(em, em, em);
+      }
+    } else if (this.exposedTimer > 0) {
+      const pulse = 0.52 + 0.28 * Math.sin(this.exposedTimer * 18.0);
+      for (let i = 0; i < this.flashMaterials.length; i++) {
+        this.flashMaterials[i].emissive.setRGB(pulse * 0.95, pulse * 0.62, pulse * 0.06);
       }
     } else {
       for (let i = 0; i < this.flashMaterials.length; i++) {
@@ -1135,6 +1195,9 @@ export class MidBridgeBrute {
         this.dangerZoneGroup.visible = false;
         if (this.z < stopZ) {
           this.z = Math.min(stopZ, this.z + this.speed * dt);
+        } else if (this.z > stopZ && safeDividerTipZ === undefined) {
+          // Yield ground smoothly when the advancing squad pushes forward during slow-push duels
+          this.z = stopZ;
         }
         const desiredX = applySiblingSeparation(squadX);
         const dx = desiredX - this.x;
@@ -1256,6 +1319,41 @@ export class MidBridgeBrute {
     return smashEvent;
   }
 
+  public probeBulletHitZ(
+    bx: number,
+    bz: number,
+    prevBz: number,
+    lastHitId: number,
+    squadZ?: number,
+    maxHitRangeZ = ENGAGE_WAKE_DIST_Z
+  ): number {
+    if (
+      !this.active ||
+      this.defeated ||
+      this.hp <= 0 ||
+      lastHitId === this.entityId ||
+      !Number.isFinite(bx) ||
+      !Number.isFinite(bz) ||
+      !Number.isFinite(prevBz) ||
+      !Number.isFinite(maxHitRangeZ) ||
+      (squadZ !== undefined && !Number.isFinite(squadZ))
+    ) {
+      return -Infinity;
+    }
+    if (squadZ !== undefined && squadZ - this.z > maxHitRangeZ) {
+      return -Infinity;
+    }
+    const minZ = Math.min(bz, prevBz) - 1.15;
+    const maxZ = Math.max(bz, prevBz) + 1.15;
+    if (this.z < minZ || this.z > maxZ) {
+      return -Infinity;
+    }
+    if (Math.abs(bx - this.x) > 1.38) {
+      return -Infinity;
+    }
+    return this.z;
+  }
+
   public tryBulletHit(
     bx: number,
     bz: number,
@@ -1292,7 +1390,8 @@ export class MidBridgeBrute {
       return 'NONE';
     }
 
-    this.hp = Math.max(0, this.hp - damage);
+    const effDamage = this.exposedTimer > 0 ? damage * 1.5 : damage;
+    this.hp = Math.max(0, this.hp - effDamage);
     if (this.hitFlashCooldown <= 0) {
       this.hitFlash = 1.0;
       this.hitFlashCooldown = 0.14;
@@ -1301,6 +1400,7 @@ export class MidBridgeBrute {
     if (this.hp <= 0) {
       this.defeated = true;
       this.active = false;
+      this.exposedTimer = 0;
       this.root.visible = false;
       this.dangerZoneGroup.visible = false;
       return 'DEFEATED';

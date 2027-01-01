@@ -124,12 +124,13 @@ function azSafe(v: number): number {
 export function createPlayerSoldierGeometry(): THREE.BufferGeometry {
   const parts: THREE.BufferGeometry[] = [];
 
-  const stealthSuit = 0x18283d;
-  const titaniumPlate = 0x6a88a8;
-  const helmArmor = 0x244266;
-  const helmCrest = 0x86a8cc;
-  const obsidianTrim = 0x0f1724;
-  const visorTeal = 0x28f8dc;
+  // High-contrast sunlit Hero Cobalt + Crisp Ceramic White + Bright Cyan Visor
+  const stealthSuit = 0x1656c8;
+  const titaniumPlate = 0xe4effc;
+  const helmArmor = 0x1c78ff;
+  const helmCrest = 0x66c4ff;
+  const obsidianTrim = 0x1c2b42;
+  const visorTeal = 0x38ffe8;
 
   // --- LEGS (partId 1 = Left, partId 2 = Right — athletic armored exo-greaves) ---
   for (const [sideSign, partId] of [
@@ -149,10 +150,10 @@ export function createPlayerSoldierGeometry(): THREE.BufferGeometry {
     thighPlate.translate(lx * 1.04, 0.305, -0.068);
     parts.push(tagPartGeometry(thighPlate, titaniumPlate, partId));
 
-    const shin = new THREE.CylinderGeometry(0.056, 0.048, 0.17, 6);
+    const shin = new THREE.CylinderGeometry(0.058, 0.050, 0.17, 8);
     shin.rotateX(0.14);
     shin.translate(lx * 1.03, 0.14, 0.004);
-    parts.push(tagPartGeometry(shin, titaniumPlate, partId));
+    parts.push(tagPartGeometry(shin, helmArmor, partId));
 
     const boot = new THREE.BoxGeometry(0.11, 0.078, 0.175);
     boot.translate(lx * 1.03, 0.042, -0.026);
@@ -160,7 +161,7 @@ export function createPlayerSoldierGeometry(): THREE.BufferGeometry {
   }
 
   // --- PELVIS & EXO-BELT (partId 0) ---
-  const pelvis = new THREE.CylinderGeometry(0.146, 0.130, 0.105, 6);
+  const pelvis = new THREE.CylinderGeometry(0.146, 0.130, 0.105, 8);
   pelvis.scale(1.12, 1, 0.86);
   pelvis.translate(0, 0.40, 0);
   parts.push(tagPartGeometry(pelvis, stealthSuit, 0));
@@ -169,8 +170,8 @@ export function createPlayerSoldierGeometry(): THREE.BufferGeometry {
   belt.translate(0, 0.435, 0);
   parts.push(tagPartGeometry(belt, obsidianTrim, 0));
 
-  // --- FACETED TITANIUM EXO-CHEST & GLOWING TEAL CORE (partId 0) ---
-  const torsoCore = new THREE.CylinderGeometry(0.185, 0.142, 0.33, 6);
+  // --- SCULPTED CERAMIC-WHITE & HERO-COBALT EXO-CHEST (partId 0) ---
+  const torsoCore = new THREE.CylinderGeometry(0.185, 0.142, 0.33, 8);
   torsoCore.scale(1.14, 1, 0.86);
   torsoCore.translate(0, 0.568, 0);
   parts.push(tagPartGeometry(torsoCore, stealthSuit, 0));
@@ -179,12 +180,12 @@ export function createPlayerSoldierGeometry(): THREE.BufferGeometry {
   chestArmor.translate(0, 0.595, -0.015);
   parts.push(tagPartGeometry(chestArmor, titaniumPlate, 0));
 
-  const backSpine = new THREE.BoxGeometry(0.12, 0.23, 0.058);
+  const backSpine = new THREE.BoxGeometry(0.14, 0.24, 0.068);
   backSpine.translate(0, 0.59, 0.102);
-  parts.push(tagPartGeometry(backSpine, helmArmor, 0));
+  parts.push(tagPartGeometry(backSpine, titaniumPlate, 0));
 
-  const spineGlow = new THREE.BoxGeometry(0.036, 0.16, 0.025);
-  spineGlow.translate(0, 0.595, 0.132);
+  const spineGlow = new THREE.BoxGeometry(0.046, 0.17, 0.028);
+  spineGlow.translate(0, 0.595, 0.136);
   parts.push(tagPartGeometry(spineGlow, visorTeal, 0));
 
   const frontReactor = new THREE.BoxGeometry(0.09, 0.07, 0.03);
@@ -192,48 +193,49 @@ export function createPlayerSoldierGeometry(): THREE.BufferGeometry {
   parts.push(tagPartGeometry(frontReactor, visorTeal, 0));
 
   for (const sideSign of [-1, 1]) {
-    const pauldron = new THREE.BoxGeometry(0.125, 0.088, 0.165);
+    const pauldron = new THREE.SphereGeometry(0.092, 8, 6);
+    pauldron.scale(1.12, 0.78, 1.18);
     pauldron.rotateZ(-sideSign * 0.22);
-    pauldron.translate(sideSign * 0.205, 0.685, -0.005);
+    pauldron.translate(sideSign * 0.205, 0.688, -0.005);
     parts.push(tagPartGeometry(pauldron, helmArmor, 0));
 
-    const pauldronTrim = new THREE.BoxGeometry(0.132, 0.024, 0.145);
+    const pauldronTrim = new THREE.BoxGeometry(0.122, 0.026, 0.135);
     pauldronTrim.rotateZ(-sideSign * 0.22);
-    pauldronTrim.translate(sideSign * 0.212, 0.718, -0.005);
-    parts.push(tagPartGeometry(pauldronTrim, visorTeal, 0));
+    pauldronTrim.translate(sideSign * 0.212, 0.722, -0.005);
+    parts.push(tagPartGeometry(pauldronTrim, titaniumPlate, 0));
   }
 
-  // --- FACETED 6-SIDED STEALTH HELMET + GLOWING TEAL VISOR + COMMS FINS (partId 0) ---
-  const neckCollar = new THREE.CylinderGeometry(0.095, 0.115, 0.085, 6);
+  // --- ROUNDED STYLIZED TACTICAL HELMET + CRISP WHITE CREST + GLOWING VISOR (partId 0) ---
+  const neckCollar = new THREE.CylinderGeometry(0.095, 0.115, 0.085, 8);
   neckCollar.translate(0, 0.745, -0.005);
   parts.push(tagPartGeometry(neckCollar, obsidianTrim, 0));
 
-  const helmShell = new THREE.CylinderGeometry(0.138, 0.172, 0.195, 6);
-  helmShell.scale(1.04, 1.0, 1.10);
-  helmShell.translate(0, 0.865, -0.008);
+  const helmShell = new THREE.SphereGeometry(0.162, 12, 8);
+  helmShell.scale(1.04, 1.0, 1.08);
+  helmShell.translate(0, 0.895, -0.006);
   parts.push(tagPartGeometry(helmShell, helmArmor, 0));
 
-  const helmCrownCap = new THREE.CylinderGeometry(0.082, 0.138, 0.068, 6);
-  helmCrownCap.scale(1.04, 1.0, 1.10);
-  helmCrownCap.translate(0, 0.985, -0.008);
-  parts.push(tagPartGeometry(helmCrownCap, titaniumPlate, 0));
+  const helmBrim = new THREE.CylinderGeometry(0.164, 0.176, 0.056, 10);
+  helmBrim.scale(1.04, 1.0, 1.10);
+  helmBrim.translate(0, 0.845, -0.008);
+  parts.push(tagPartGeometry(helmBrim, titaniumPlate, 0));
 
   // Dorsal aero-fin crest
-  const dorsalCrest = new THREE.BoxGeometry(0.048, 0.065, 0.24);
+  const dorsalCrest = new THREE.BoxGeometry(0.048, 0.062, 0.22);
   dorsalCrest.rotateX(0.14);
-  dorsalCrest.translate(0, 1.015, 0.005);
-  parts.push(tagPartGeometry(dorsalCrest, helmCrest, 0));
+  dorsalCrest.translate(0, 1.042, 0.005);
+  parts.push(tagPartGeometry(dorsalCrest, titaniumPlate, 0));
 
   // Wide wrap-around glowing emerald-teal visor (front -Z + side chevrons so visible from behind/3-quarter!)
   const visorFront = new THREE.BoxGeometry(0.255, 0.068, 0.11);
-  visorFront.translate(0, 0.872, -0.132);
+  visorFront.translate(0, 0.875, -0.132);
   parts.push(tagPartGeometry(visorFront, visorTeal, 0));
 
   // Angled side comms fins on helmet
   for (const sideSign of [-1, 1]) {
-    const commsFin = new THREE.BoxGeometry(0.032, 0.155, 0.072);
-    commsFin.rotateZ(-sideSign * 0.26);
-    commsFin.rotateX(-0.24);
+    const commsFin = new THREE.BoxGeometry(0.032, 0.14, 0.072);
+    commsFin.rotateZ(-sideSign * 0.24);
+    commsFin.rotateX(-0.22);
     commsFin.translate(sideSign * 0.175, 0.945, 0.032);
     parts.push(tagPartGeometry(commsFin, helmCrest, 0));
   }
@@ -281,9 +283,7 @@ export function createPlayerSoldierGeometry(): THREE.BufferGeometry {
 
 /**
  * Horned Syndicate Raider Mech (Standard Enemy Assault Unit, facing +Z toward player):
- * - Angular dark-obsidian chassis (`0x221b30`) + sharp crimson-magenta armor (`0xe82258`)
- * - Faceted 6-sided battle-helm crowned with twin swept metallic horns (zero round dome, zero bare skin!)
- * - Glowing molten-amber mono-optic visor (`0xffb82e`) & angular blade-carbine!
+ * - Unmistakable Crimson-Red faction armor so friend-vs-foe reads instantaneously on sunlit decks
  */
 export function shadeHex(hex: number, mult: number): number {
   const r = Math.min(255, Math.max(0, Math.round(((hex >> 16) & 0xff) * mult)));
@@ -293,20 +293,18 @@ export function shadeHex(hex: number, mult: number): number {
 }
 
 /**
- * Archetype 0 — Tactical Cyber-Scout (Agile Recon Runner, facing +Z):
- * - Slate-indigo armored jumpsuit with steel knee-caps, crimson thigh straps, & dual cyan pack thrusters
- * - Rounded recon helmet tilted toward overhead camera with cyan wrap-around visor & twin comms antennae
- * - Forearm wrist-guard (partId 4) & lightweight shock pistol (partId 5)
+ * Archetype 0 — Crimson Cyber-Scout (Agile Recon Runner, facing +Z):
+ * - High-contrast Coral-Crimson armor & deep maroon undersuit with warning-gold visor (zero blue/cyan!)
  */
 export function createTacticalScoutGeometry(): THREE.BufferGeometry {
   const parts: THREE.BufferGeometry[] = [];
 
-  const slateArmor = 0x3f4c72;
-  const slateDark = shadeHex(slateArmor, 0.78);
-  const crimsonAccent = 0xe8245a;
-  const steelTrim = 0xa8bede;
-  const gunmetal = 0x526282;
-  const opticCyan = 0x28f4ff;
+  const slateArmor = 0xe82840;
+  const slateDark = 0x6b1424;
+  const crimsonAccent = 0xff4254;
+  const steelTrim = 0xe4e8f0;
+  const gunmetal = 0x3b222c;
+  const opticCyan = 0xffd238;
 
   for (const [sideSign, partId] of [
     [-1, 1],
@@ -449,12 +447,12 @@ export function createTacticalScoutGeometry(): THREE.BufferGeometry {
 export function createTacticalTrooperGeometry(): THREE.BufferGeometry {
   const parts: THREE.BufferGeometry[] = [];
 
-  const crimsonPlate = 0xec245c;
-  const crimsonDark = shadeHex(crimsonPlate, 0.72);
-  const slateChassis = 0x3b486c;
-  const hornSteel = 0xcfe0f4;
-  const gunmetal = 0x526486;
-  const opticAmber = 0xffc032;
+  const crimsonPlate = 0xf2243c;
+  const crimsonDark = 0x7c1224;
+  const slateChassis = 0xa8182e;
+  const hornSteel = 0xe8edf5;
+  const gunmetal = 0x3b2028;
+  const opticAmber = 0xffcc32;
 
   for (const [sideSign, partId] of [
     [-1, 1],
@@ -476,7 +474,7 @@ export function createTacticalTrooperGeometry(): THREE.BufferGeometry {
 
     const boot = new THREE.BoxGeometry(0.108, 0.072, 0.175);
     boot.translate(lx, 0.038, 0.032);
-    parts.push(tagPartGeometry(boot, slateChassis, partId));
+    parts.push(tagPartGeometry(boot, gunmetal, partId));
 
     const toeGuard = new THREE.BoxGeometry(0.098, 0.042, 0.05);
     toeGuard.translate(lx, 0.032, 0.11);
@@ -532,12 +530,12 @@ export function createTacticalTrooperGeometry(): THREE.BufferGeometry {
   helm.scale(1.04, 1.02, 1.08);
   helm.rotateX(-0.15);
   helm.translate(0, 0.875, 0.012);
-  parts.push(tagPartGeometry(helm, slateChassis, 0));
+  parts.push(tagPartGeometry(helm, crimsonPlate, 0));
 
   const helmFace = new THREE.BoxGeometry(0.22, 0.135, 0.085);
   helmFace.rotateX(-0.15);
   helmFace.translate(0, 0.865, 0.118);
-  parts.push(tagPartGeometry(helmFace, crimsonPlate, 0));
+  parts.push(tagPartGeometry(helmFace, crimsonDark, 0));
 
   const optic = new THREE.BoxGeometry(0.215, 0.054, 0.055);
   optic.rotateX(-0.15);
@@ -597,20 +595,18 @@ export function createEnemySoldierGeometry(): THREE.BufferGeometry {
 }
 
 /**
- * Archetype 2 — Tactical Vanguard Breacher-Sergeant (facing +Z):
- * - Broad reinforced chest armor, heavy spiked shoulder pauldrons, flowing half-cape (partId 3)
- * - Crested Centurion helm with tall golden plume crest & glowing optic slit
- * - Tower riot-shield (partId 4) & crackling amber shock-baton (partId 5)
+ * Archetype 2 — Crimson Vanguard Breacher-Sergeant (facing +Z):
+ * - Broad reinforced crimson armor, spiked pauldrons, flowing cape (partId 3), & Centurion gold crest
  */
 export function createTacticalVanguardGeometry(): THREE.BufferGeometry {
   const parts: THREE.BufferGeometry[] = [];
 
-  const crimsonPlate = 0xe82054;
-  const indigoArmor = 0x45537c;
-  const indigoDark = shadeHex(indigoArmor, 0.78);
-  const silverSteel = 0xc8dbf2;
-  const goldCrest = 0xffc636;
-  const gunmetal = 0x526286;
+  const crimsonPlate = 0xec1e38;
+  const indigoArmor = 0x981628;
+  const indigoDark = 0x4a121c;
+  const silverSteel = 0xe4eaf4;
+  const goldCrest = 0xffce38;
+  const gunmetal = 0x3b2028;
 
   for (const [sideSign, partId] of [
     [-1, 1],
@@ -657,7 +653,7 @@ export function createTacticalVanguardGeometry(): THREE.BufferGeometry {
     const heavyPauldron = new THREE.BoxGeometry(0.145, 0.15, 0.19);
     heavyPauldron.rotateZ(-sideSign * 0.34);
     heavyPauldron.translate(sideSign * 0.24, 0.70, 0.01);
-    parts.push(tagPartGeometry(heavyPauldron, indigoArmor, 0));
+    parts.push(tagPartGeometry(heavyPauldron, crimsonPlate, 0));
 
     const spike = new THREE.ConeGeometry(0.042, 0.14, 5);
     spike.rotateZ(-sideSign * 0.45);
@@ -680,7 +676,7 @@ export function createTacticalVanguardGeometry(): THREE.BufferGeometry {
   helm.scale(1.04, 1.04, 1.08);
   helm.rotateX(-0.14);
   helm.translate(0, 0.89, 0.012);
-  parts.push(tagPartGeometry(helm, indigoArmor, 0));
+  parts.push(tagPartGeometry(helm, crimsonPlate, 0));
 
   const faceMask = new THREE.BoxGeometry(0.22, 0.13, 0.088);
   faceMask.rotateX(-0.14);
@@ -710,7 +706,7 @@ export function createTacticalVanguardGeometry(): THREE.BufferGeometry {
   const towerShield = new THREE.BoxGeometry(0.23, 0.34, 0.055);
   towerShield.rotateY(-0.22);
   towerShield.translate(-0.215, 0.56, 0.205);
-  parts.push(tagPartGeometry(towerShield, indigoArmor, 4));
+  parts.push(tagPartGeometry(towerShield, indigoDark, 4));
 
   const shieldStripe = new THREE.BoxGeometry(0.11, 0.30, 0.062);
   shieldStripe.rotateY(-0.22);
@@ -746,20 +742,18 @@ export function createTacticalVanguardGeometry(): THREE.BufferGeometry {
 }
 
 /**
- * Horned Ironclad Syndicate Enforcer (Heavy Armored Elite, facing +Z toward player):
- * - Hulking obsidian-violet & royal-crimson heavy mecha plate (`0x261d3a` + `0xd41c54`) — zero olive-green!
- * - Spiked titanium shoulder pauldrons, molten-amber chest reactor core, horned siege battle-helm,
- *   and twin-barrel heavy autocannon!
+ * Horned Crimson Syndicate Juggernaut (Heavy Armored Elite, facing +Z toward player):
+ * - Massive blood-crimson & dark-maroon heavy armor with molten-gold chest reactor & horns
  */
 export function createHeavyEnemyGeometry(): THREE.BufferGeometry {
   const parts: THREE.BufferGeometry[] = [];
 
-  const obsidianViolet = 0x261d3a;
-  const crimsonHeavy = 0xd41c54;
-  const titaniumTrim = 0x9eb4cc;
-  const reactorAmber = 0xffaa24;
-  const obsidian = 0x131722;
-  const gunmetal = 0x3d4b5e;
+  const obsidianViolet = 0x7c1424;
+  const crimsonHeavy = 0xea1e38;
+  const titaniumTrim = 0xe4eaf4;
+  const reactorAmber = 0xffb824;
+  const obsidian = 0x2c141c;
+  const gunmetal = 0x4a242c;
 
   for (const [sideSign, partId] of [
     [-1, 1],

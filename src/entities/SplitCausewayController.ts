@@ -430,11 +430,21 @@ export class SplitCausewayController {
   public readonly unitChargeTimer = new Float32Array(MAX_CAUSEWAY_TROOPERS);
   public readonly unitX = new Float32Array(MAX_CAUSEWAY_TROOPERS);
   public readonly unitZ = new Float32Array(MAX_CAUSEWAY_TROOPERS);
+  public readonly unitPrevX = new Float32Array(MAX_CAUSEWAY_TROOPERS);
+  public readonly unitPrevZ = new Float32Array(MAX_CAUSEWAY_TROOPERS);
   public readonly unitSpeedMul = new Float32Array(MAX_CAUSEWAY_TROOPERS);
   public readonly unitHp = new Float32Array(MAX_CAUSEWAY_TROOPERS);
   public readonly unitMaxHp = new Float32Array(MAX_CAUSEWAY_TROOPERS);
   public readonly unitHitFlash = new Float32Array(MAX_CAUSEWAY_TROOPERS);
+  public readonly unitHitSlowTimer = new Float32Array(MAX_CAUSEWAY_TROOPERS);
   public readonly unitCoins = new Float32Array(MAX_CAUSEWAY_TROOPERS);
+
+  // Zero-GC 2.0m Z-bucket spatial grid for O(local) bullet hit queries across 1,000+ troopers
+  private readonly zBucketHead = new Int16Array(96);
+  private readonly zBucketNext = new Int16Array(MAX_CAUSEWAY_TROOPERS);
+  private zBucketMinZ = 0;
+  private zBucketReady = false;
+  private prevMarchPhase = 0;
 
   // Periodic explosive barrels inside Center-Corridor enemy echelons
   public barrelCount = 0;
@@ -1543,11 +1553,14 @@ export class SplitCausewayController {
           this.unitChargeTimer[idx] = 0;
           this.unitX[idx] = wx;
           this.unitZ[idx] = wz;
+          this.unitPrevX[idx] = wx;
+          this.unitPrevZ[idx] = wz;
           this.unitSpeedMul[idx] = Math.max(0.65, ech.speed / this.marchSpeed);
           const unitBaseHp = Math.max(4, ech.hpPerUnit);
           this.unitMaxHp[idx] = isGoldenHere ? Math.round(unitBaseHp * 2.4) : unitBaseHp;
           this.unitHp[idx] = this.unitMaxHp[idx];
           this.unitHitFlash[idx] = 0;
+          this.unitHitSlowTimer[idx] = 0;
           this.unitCoins[idx] = isGoldenHere ? ech.coinPerKill * 8 : ech.coinPerKill;
           idx++;
         }
@@ -1564,6 +1577,8 @@ export class SplitCausewayController {
       this.unitChargeState[rest] = 0;
     }
 
+    this.prevMarchPhase = this.marchPhase;
+    this.zBucketReady = false;
     this.root.visible = true;
     this.syncQueuePositions();
   }
@@ -2062,14 +2077,23 @@ export class SplitCausewayController {
     let bestCharger1 = -1;
     let bestChargerZ1 = -999999;
 
+    this.prevMarchPhase = this.marchPhase;
     let alive = 0;
+    let minActiveZ = 999999;
     for (let i = 0; i < this.totalTroopers; i++) {
       if (this.unitAlive[i] === 0) {
         continue;
       }
+      this.unitPrevX[i] = this.unitX[i];
+      this.unitPrevZ[i] = this.unitZ[i];
       if (this.unitHitFlash[i] > 0) {
         this.unitHitFlash[i] = Math.max(0, this.unitHitFlash[i] - dt * 26.0);
       }
+      if (this.unitHitSlowTimer[i] > 0) {
+        this.unitHitSlowTimer[i] = Math.max(0, this.unitHitSlowTimer[i] - dt);
+      }
+      const hitSlowMul =
+        this.unitHitSlowTimer[i] > 0 ? (this.unitRank[i] === 2 ? 0.74 : 0.48) : 1.0;
 
       const uz = this.unitZ[i];
       const distZ = squadZ - uz;
@@ -2143,16 +2167,16 @@ export class SplitCausewayController {
         const dx = targetX - this.unitX[i];
         const dz = Math.max(0.35, squadZ + 0.25 - uz);
         const dist = Math.hypot(dx, dz);
-        const breachMul = (this.unitRank[i] === 2 ? 1.0 : 1.06) * rushMul;
+        const breachMul = (this.unitRank[i] === 2 ? 1.0 : 1.06) * rushMul * hitSlowMul;
         const chargeStep = stepSpeed * this.unitSpeedMul[i] * breachMul * dt;
         const inv = 1 / Math.max(0.001, dist);
         this.unitX[i] = Math.max(
           -SOLDIER_SAFE_LIMIT_X,
           Math.min(SOLDIER_SAFE_LIMIT_X, this.unitX[i] + dx * inv * chargeStep)
         );
-        this.unitZ[i] += Math.max(stepSpeed * 0.54 * rushMul * dt, dz * inv * chargeStep);
+        this.unitZ[i] += Math.max(stepSpeed * 0.54 * rushMul * hitSlowMul * dt, dz * inv * chargeStep);
       } else {
-        const advance = stepSpeed * this.unitSpeedMul[i] * rushMul * dt;
+        const advance = stepSpeed * this.unitSpeedMul[i] * rushMul * hitSlowMul * dt;
         this.unitZ[i] += advance;
         if (this.unitIsGolden[i] === 1) {
           const weaveVel = Math.sin(this.marchPhase * 0.42 + i * 1.7) * 1.45;
@@ -2171,6 +2195,9 @@ export class SplitCausewayController {
         continue;
       }
 
+      if (this.unitZ[i] < minActiveZ) {
+        minActiveZ = this.unitZ[i];
+      }
       alive++;
     }
 
@@ -2194,6 +2221,36 @@ export class SplitCausewayController {
     }
 
     this.rightAliveCount = alive;
+    if (alive > 0) {
+      this.rebuildZBuckets(Math.max(this.sectorBaseZ - 68, minActiveZ));
+    } else {
+      this.zBucketReady = false;
+    }
+  }
+
+  private rebuildZBuckets(originZ?: number): void {
+    this.zBucketHead.fill(-1);
+    const origin = originZ ?? this.sectorBaseZ - 68;
+    this.zBucketMinZ = origin;
+    const maxReachZ = this.sectorBaseZ - 66;
+    for (let i = 0; i < this.totalTroopers; i++) {
+      if (this.unitAlive[i] === 0) {
+        continue;
+      }
+      const uz = this.unitZ[i];
+      if (uz < maxReachZ) {
+        continue;
+      }
+      let b = Math.floor((uz - origin) * 0.5);
+      if (b < 0) {
+        b = 0;
+      } else if (b > 95) {
+        b = 95;
+      }
+      this.zBucketNext[i] = this.zBucketHead[b];
+      this.zBucketHead[b] = i;
+    }
+    this.zBucketReady = true;
   }
 
   public getProgress(): number {
@@ -2599,7 +2656,9 @@ export class SplitCausewayController {
     bz: number,
     prevBz: number,
     damage: number,
-    lastHitId: number
+    lastHitId: number,
+    knockbackMeters = 0,
+    armorBonus = 1.0
   ): { status: 'MISS' | 'HIT' | 'KILL'; entityId: number } {
     if (
       !this.active ||
@@ -2617,34 +2676,52 @@ export class SplitCausewayController {
       return { status: 'MISS', entityId: -1 };
     }
 
-    let bestIdx = -1;
-    let bestZ = -999999;
+    if (!this.zBucketReady) {
+      this.rebuildZBuckets();
+    }
+
     const segMinZ = Math.min(bz, prevBz);
     const segMaxZ = Math.max(bz, prevBz);
     const maxReachZ = this.sectorBaseZ - 64;
 
-    for (let i = 0; i < this.totalTroopers; i++) {
-      if (this.unitAlive[i] === 0) {
-        continue;
-      }
-      const uz = this.unitZ[i];
-      if (uz < maxReachZ) {
-        continue;
-      }
-      const uEntityId = 20000 + i;
-      if (uEntityId === lastHitId) {
-        continue;
-      }
-      const hitRad = this.unitRank[i] === 2 ? 0.80 : 0.56;
-      if (uz < segMinZ - hitRad || uz > segMaxZ + hitRad) {
-        continue;
-      }
-      if (Math.abs(bx - this.unitX[i]) > hitRad) {
-        continue;
-      }
-      if (uz > bestZ) {
-        bestZ = uz;
-        bestIdx = i;
+    let bStart = Math.floor((segMinZ - 0.85 - this.zBucketMinZ) * 0.5);
+    let bEnd = Math.floor((segMaxZ + 0.85 - this.zBucketMinZ) * 0.5);
+    if (bStart < 0) {
+      bStart = 0;
+    } else if (bStart > 95) {
+      bStart = 95;
+    }
+    if (bEnd < 0) {
+      bEnd = 0;
+    } else if (bEnd > 95) {
+      bEnd = 95;
+    }
+
+    let bestIdx = -1;
+    let bestZ = -999999;
+
+    for (let b = bEnd; b >= bStart; b--) {
+      let i = this.zBucketHead[b];
+      while (i !== -1) {
+        if (this.unitAlive[i] !== 0) {
+          const uz = this.unitZ[i];
+          if (uz >= maxReachZ) {
+            const uEntityId = 20000 + i;
+            if (uEntityId !== lastHitId) {
+              const hitRad = this.unitRank[i] === 2 ? 0.80 : 0.56;
+              if (
+                uz >= segMinZ - hitRad &&
+                uz <= segMaxZ + hitRad &&
+                Math.abs(bx - this.unitX[i]) <= hitRad &&
+                uz > bestZ
+              ) {
+                bestZ = uz;
+                bestIdx = i;
+              }
+            }
+          }
+        }
+        i = this.zBucketNext[i];
       }
     }
 
@@ -2653,24 +2730,35 @@ export class SplitCausewayController {
     }
 
     const hitEntityId = 20000 + bestIdx;
+    const isHeavy = this.unitRank[bestIdx] === 2;
+    const effDamage = isHeavy && armorBonus > 1.0 ? damage * armorBonus : damage;
     this.unitHitFlash[bestIdx] = 1.0;
-    this.unitHp[bestIdx] -= damage;
+    this.unitHp[bestIdx] -= effDamage;
 
     if (this.unitHp[bestIdx] <= 0) {
       const wasCharging =
         this.unitIsCharger[bestIdx] === 1 && this.unitChargeState[bestIdx] === 2;
       this.unitAlive[bestIdx] = 0;
       this.unitChargeState[bestIdx] = 0;
+      this.unitHitSlowTimer[bestIdx] = 0;
       this.rightAliveCount = Math.max(0, this.rightAliveCount - 1);
       this.lastKill.x = this.unitX[bestIdx];
       this.lastKill.z = this.unitZ[bestIdx];
-      this.lastKill.isHeavy = this.unitRank[bestIdx] === 2;
+      this.lastKill.isHeavy = isHeavy;
       this.lastKill.stoppedCharger = wasCharging;
       this.lastKill.isGolden = this.unitIsGolden[bestIdx] === 1;
       this.lastKill.coinReward = wasCharging
         ? Math.round(this.unitCoins[bestIdx] * 1.5)
         : this.unitCoins[bestIdx];
       return { status: 'KILL', entityId: hitEntityId };
+    }
+
+    // Tactile micro-knockback & hit-slow on surviving troopers (heavies/chargers resist pushback!)
+    const isCharging = this.unitIsCharger[bestIdx] === 1 && this.unitChargeState[bestIdx] === 2;
+    this.unitHitSlowTimer[bestIdx] = isHeavy ? 0.10 : 0.14;
+    if (knockbackMeters > 0) {
+      const kbScale = isCharging ? 0.15 : isHeavy ? 0.35 : 1.0;
+      this.unitZ[bestIdx] -= knockbackMeters * kbScale;
     }
 
     return { status: 'HIT', entityId: hitEntityId };
@@ -2717,7 +2805,7 @@ export class SplitCausewayController {
         Math.abs(ux - squadX) <= squadHalfW + unitRad;
 
       if (directClash) {
-        const dmg = isRushingCharger ? 5 + safeChargerBonus : isHeavy ? 5 : 2;
+        const dmg = isRushingCharger ? 4 + safeChargerBonus : isHeavy ? 2 : 1;
         if (isRushingCharger) {
           hitByCharger = true;
         }
@@ -2746,10 +2834,16 @@ export class SplitCausewayController {
     };
   }
 
-  public pushInstances(renderer: InstancedBatchRenderer, isCombatMoving: boolean): void {
+  public pushInstances(
+    renderer: InstancedBatchRenderer,
+    isCombatMoving: boolean,
+    alpha = 1
+  ): void {
     if (!this.active) {
       return;
     }
+    const a = Number.isFinite(alpha) ? Math.max(0, Math.min(1, alpha)) : 1;
+    const renderPhase = this.prevMarchPhase + (this.marchPhase - this.prevMarchPhase) * a;
     this.syncFrontHpTextures();
     const minRenderZ = this.sectorBaseZ - 118;
     const maxRenderZ = this.sectorBaseZ + 10;
@@ -2759,24 +2853,25 @@ export class SplitCausewayController {
         if (this.unitAlive[i] === 0) {
           continue;
         }
-        const uz = this.unitZ[i];
+        const uz = this.unitPrevZ[i] + (this.unitZ[i] - this.unitPrevZ[i]) * a;
         if (uz < minRenderZ || uz > maxRenderZ) {
           continue;
         }
+        const ux = this.unitPrevX[i] + (this.unitX[i] - this.unitPrevX[i]) * a;
         const rank = this.unitRank[i];
         if (rank === 2) {
           renderer.pushHeavyEnemySoldier(
-            this.unitX[i],
+            ux,
             uz,
-            this.marchPhase + i * 0.55,
+            renderPhase + i * 0.55,
             this.unitHitFlash[i],
             isCombatMoving
           );
         } else {
           renderer.pushEnemySoldier(
-            this.unitX[i],
+            ux,
             uz,
-            this.marchPhase + i * 0.78,
+            renderPhase + i * 0.78,
             this.unitHitFlash[i],
             isCombatMoving,
             rank === 0,

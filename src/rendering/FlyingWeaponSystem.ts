@@ -32,7 +32,7 @@ export class FlyingWeaponSystem {
   private skinTheme: SkinThemeId = 'UNICORN';
 
   constructor(scene: THREE.Scene) {
-    const haloGeo = new THREE.RingGeometry(0.65, 1.02, 18);
+    const haloGeo = new THREE.RingGeometry(0.42, 0.68, 18);
 
     for (let i = 0; i < MAX_FLYING_WEAPONS; i++) {
       const root = new THREE.Group();
@@ -44,12 +44,13 @@ export class FlyingWeaponSystem {
       const haloMat = new THREE.MeshBasicMaterial({
         color: 0xffdf4d,
         transparent: true,
-        opacity: 0.82,
-        blending: THREE.AdditiveBlending,
+        opacity: 0.32,
+        blending: THREE.NormalBlending,
         side: THREE.DoubleSide,
         depthWrite: false,
       });
       const haloMesh = new THREE.Mesh(haloGeo, haloMat);
+      haloMesh.position.set(0, 0, -0.18);
       root.add(haloMesh);
 
       const buildSet = (theme: SkinThemeId): Record<WeaponTierId, ShowcaseWeaponRig> => ({
@@ -68,7 +69,7 @@ export class FlyingWeaponSystem {
       for (const theme of ['TACTICAL', 'UNICORN'] as const) {
         for (const t of [1, 2, 3, 4, 5] as const) {
           const rig = rigsByTheme[theme][t];
-          rig.root.scale.setScalar(1.92);
+          rig.root.scale.setScalar(1.56);
           rig.root.visible = false;
           spinPivot.add(rig.root);
         }

@@ -194,6 +194,7 @@ export class TireWeaponStackSlot {
 
       const casing = new THREE.Mesh(tierBodyGeo, this.armorMat);
       const outline = new THREE.Mesh(tierOutlineGeo, outlineMat);
+      outline.visible = false;
       const coreBand = new THREE.Mesh(tierCoreBandGeo, this.coreGlowMat);
       const cap = new THREE.Mesh(topDeckCapGeo, capSteelMat);
       cap.position.y = 0.23;
@@ -351,11 +352,18 @@ export class TireWeaponStackSlot {
     if (!this.active || this.broken) {
       return;
     }
-    if (!this.retiring && squadZ - this.z > 128) {
+    const distAhead = squadZ - this.z;
+    if (!this.retiring && distAhead > 128) {
       this.root.visible = false;
       return;
     }
     this.root.visible = true;
+    const plaqueAlpha =
+      distAhead <= 50 ? 1 : distAhead >= 68 ? 0 : (68 - distAhead) / 18;
+    const plaqueMat = this.plaqueMesh.material as THREE.MeshBasicMaterial;
+    plaqueMat.opacity = plaqueAlpha;
+    this.plaqueMesh.visible = plaqueAlpha > 0.02;
+
     if (this.retiring || squadZ < this.z - 12.5) {
       this.retiring = true;
       this.root.position.y -= dt * 16.0;
@@ -394,6 +402,26 @@ export class TireWeaponStackSlot {
     }
 
     this.plaqueTex.redrawIfDirty(this.remainingBreakCount, this.flashTimer);
+  }
+
+  public probeBulletHitZ(
+    bx: number,
+    bz: number,
+    prevBz: number,
+    lastHitId: number
+  ): number {
+    if (!this.active || this.broken || this.retiring || lastHitId === this.entityId) {
+      return -Infinity;
+    }
+    const minZ = Math.min(bz, prevBz) - 1.25;
+    const maxZ = Math.max(bz, prevBz) + 1.25;
+    if (this.z < minZ || this.z > maxZ) {
+      return -Infinity;
+    }
+    if (Math.abs(bx - this.x) > BARRICADE_HIT_RADIUS_X) {
+      return -Infinity;
+    }
+    return this.z;
   }
 
   public tryBulletHit(
@@ -460,13 +488,18 @@ export class TireWeaponStackSlot {
 export function computeBarricadeCrashAttrition(
   logicalSquad: number,
   remainingHp: number,
-  initialHp: number
+  initialHp: number,
+  severityMult = 1.0
 ): number {
   if (logicalSquad <= 0) {
     return 0;
   }
   const safeInit = Math.max(1, initialHp);
   const hpRatio = Math.max(0, Math.min(1, remainingHp / safeInit));
-  const loss = Math.max(4, Math.ceil(logicalSquad * (0.30 + 0.36 * hpRatio)));
+  const safeSev = Number.isFinite(severityMult) ? Math.max(0.5, severityMult) : 1.0;
+  const maxFrac = safeSev >= 1.65 ? 0.92 : safeSev >= 1.35 ? 0.82 : 0.66;
+  const frac = Math.min(maxFrac, (0.30 + 0.34 * hpRatio) * safeSev);
+  const minFloor = safeSev >= 1.65 ? 8 : safeSev >= 1.35 ? 6 : 4;
+  const loss = Math.max(minFloor, Math.ceil(logicalSquad * frac));
   return Math.min(logicalSquad, loss);
 }

@@ -36,6 +36,8 @@ export interface DifficultyProfile {
   readonly gateDecayGraceSec: number;
   /** Whether colliding into a barricade deals full-sweep lethality or proportional attrition. */
   readonly lethalBarricadeCrash: boolean;
+  /** Severity multiplier for proportional barricade crash losses (1.0 Normal, 1.45 Hard, 1.78 Nightmare). */
+  readonly barricadeCrashSeverity: number;
 }
 
 export const DIFFICULTY_ORDER: ReadonlyArray<DifficultyTier> = [
@@ -50,35 +52,36 @@ export const DIFFICULTY_PROFILES: Readonly<Record<DifficultyTier, DifficultyProf
     label: 'Normal',
     shortBadge: 'NORMAL 1×',
     coinMultiplier: 1.0,
-    enemyHpMult: 1.30,
-    enemySpeedMult: 0.74,
-    waveCountMult: 1.15,
-    drumHpMult: 1.05,
-    gateCostMult: 1.85,
-    bossHpMult: 1.05,
-    bossTempoMult: 0.92,
-    threatCadenceMult: 0.95,
+    enemyHpMult: 1.08,
+    enemySpeedMult: 0.72,
+    waveCountMult: 1.08,
+    drumHpMult: 0.85,
+    gateCostMult: 1.15,
+    bossHpMult: 1.24,
+    bossTempoMult: 0.90,
+    threatCadenceMult: 0.92,
     enemyBoltDamage: 0,
     chargerDamageBonus: 0,
     enableWaveShooters: false,
     enableWaveHeavies: true,
     enableWaveChargers: false,
-    enableBruteAmbush: true,
-    midBruteCount: 2,
+    enableBruteAmbush: false,
+    midBruteCount: 1,
     gateDecayGraceSec: Infinity,
     lethalBarricadeCrash: false,
+    barricadeCrashSeverity: 1.0,
   },
   HARD: {
     id: 'HARD',
     label: 'Hard',
     shortBadge: 'HARD 1.5×',
     coinMultiplier: 1.5,
-    enemyHpMult: 1.80,
+    enemyHpMult: 1.65,
     enemySpeedMult: 0.84,
-    waveCountMult: 1.25,
-    drumHpMult: 1.48,
-    gateCostMult: 2.35,
-    bossHpMult: 1.32,
+    waveCountMult: 1.24,
+    drumHpMult: 1.38,
+    gateCostMult: 2.10,
+    bossHpMult: 1.45,
     bossTempoMult: 1.04,
     threatCadenceMult: 1.12,
     enemyBoltDamage: 0,
@@ -89,19 +92,20 @@ export const DIFFICULTY_PROFILES: Readonly<Record<DifficultyTier, DifficultyProf
     enableBruteAmbush: true,
     midBruteCount: 2,
     gateDecayGraceSec: 0.72,
-    lethalBarricadeCrash: true,
+    lethalBarricadeCrash: false,
+    barricadeCrashSeverity: 1.45,
   },
   NIGHTMARE: {
     id: 'NIGHTMARE',
     label: 'Nightmare',
     shortBadge: 'NIGHTMARE 2.25×',
     coinMultiplier: 2.25,
-    enemyHpMult: 2.40,
+    enemyHpMult: 2.25,
     enemySpeedMult: 0.94,
-    waveCountMult: 1.36,
-    drumHpMult: 1.98,
-    gateCostMult: 2.95,
-    bossHpMult: 1.55,
+    waveCountMult: 1.35,
+    drumHpMult: 1.85,
+    gateCostMult: 2.75,
+    bossHpMult: 1.62,
     bossTempoMult: 1.18,
     threatCadenceMult: 1.35,
     enemyBoltDamage: 0,
@@ -112,7 +116,8 @@ export const DIFFICULTY_PROFILES: Readonly<Record<DifficultyTier, DifficultyProf
     enableBruteAmbush: true,
     midBruteCount: 3,
     gateDecayGraceSec: 0.55,
-    lethalBarricadeCrash: true,
+    lethalBarricadeCrash: false,
+    barricadeCrashSeverity: 1.78,
   },
 };
 
@@ -159,7 +164,7 @@ export interface UpgradeSpec {
   readonly description: string;
 }
 
-export const UPGRADE_COST_GROWTH = 1.42;
+export const UPGRADE_COST_GROWTH = 1.28;
 export const MAX_STARTING_SQUAD_LEVEL = 8;
 
 export const UPGRADE_SPECS: Readonly<Record<UpgradeKey, UpgradeSpec>> = {
@@ -167,8 +172,8 @@ export const UPGRADE_SPECS: Readonly<Record<UpgradeKey, UpgradeSpec>> = {
     key: 'fireRate',
     title: 'Fire Rate',
     shortcutKey: '1',
-    baseCost: 40,
-    costGrowth: 1.42,
+    baseCost: 30,
+    costGrowth: 1.28,
     maxLevel: 999,
     description: 'Faster volley cadence',
   },
@@ -176,8 +181,8 @@ export const UPGRADE_SPECS: Readonly<Record<UpgradeKey, UpgradeSpec>> = {
     key: 'bulletPower',
     title: 'Ordnance',
     shortcutKey: '2',
-    baseCost: 45,
-    costGrowth: 1.44,
+    baseCost: 35,
+    costGrowth: 1.30,
     maxLevel: 999,
     description: 'Higher shot damage',
   },
@@ -185,8 +190,8 @@ export const UPGRADE_SPECS: Readonly<Record<UpgradeKey, UpgradeSpec>> = {
     key: 'warChest',
     title: 'Bounty',
     shortcutKey: '3',
-    baseCost: 45,
-    costGrowth: 1.40,
+    baseCost: 35,
+    costGrowth: 1.28,
     maxLevel: 999,
     description: 'Higher coin bounty',
   },
@@ -194,8 +199,8 @@ export const UPGRADE_SPECS: Readonly<Record<UpgradeKey, UpgradeSpec>> = {
     key: 'startingSquad',
     title: 'Vanguard',
     shortcutKey: '4',
-    baseCost: 110,
-    costGrowth: 1.72,
+    baseCost: 60,
+    costGrowth: 1.38,
     maxLevel: MAX_STARTING_SQUAD_LEVEL,
     description: '+1 starting commando',
   },
@@ -246,21 +251,21 @@ export function computeUpgradeCost(key: UpgradeKey, currentLevel: number): numbe
 }
 
 /**
- * Disciplined early fire-rate scaling (+6%/lv tapering smoothly) with an unbounded late linear tail
- * past Lv10 so Nightmare sectors remain mathematically winnable without hitting a hard ceiling.
+ * Tactile arcade fire-rate scaling (~+8%/lv early tapering smoothly) with an unbounded late linear tail
+ * past Lv10 so every single upgrade purchase feels immediately punchy while keeping Nightmare winnable.
  */
 export function getFireRateMultiplier(level: number): number {
   const l = Math.max(0, level);
-  return 1 + (0.040 * l) / (1 + 0.040 * l) + Math.max(0, l - 10) * 0.010;
+  return 1 + (0.080 * l) / (1 + 0.025 * l) + Math.max(0, l - 10) * 0.020;
 }
 
 /**
- * Ordnance damage scaling (+6.8%/lv early tapering) plus an unbounded linear tail past Lv10
- * so high-tier investments meaningfully scale into late Campaign and Endless Nightmare sectors.
+ * Ordnance damage scaling (~+15%/lv early tapering smoothly) plus an unbounded linear tail past Lv10
+ * so early investments deliver instant power spikes and late sectors stay rewarding.
  */
 export function getBulletPowerMultiplier(level: number): number {
   const l = Math.max(0, level);
-  return 1 + (0.068 * l) / (1 + 0.034 * l) + Math.max(0, l - 10) * 0.024;
+  return 1 + (0.150 * l) / (1 + 0.025 * l) + Math.max(0, l - 10) * 0.035;
 }
 
 export function getStartingSquadCount(level: number): number {
@@ -269,7 +274,7 @@ export function getStartingSquadCount(level: number): number {
 
 export function getWarChestMultiplier(level: number): number {
   const l = Math.max(0, level);
-  return 1 + (0.10 * l) / (1 + 0.025 * l);
+  return 1 + (0.120 * l) / (1 + 0.020 * l);
 }
 
 export function formatUpgradeStatPreview(key: UpgradeKey, level: number): {
@@ -429,16 +434,16 @@ export interface WeaponEvolutionMilestone {
 }
 
 /**
- * v9.4.0 Permanent Starter Weapon Evolution milestones unlocked via Damage (`bulletPower`) upgrades:
- * - Lv0..4 -> Tier 1 (Sidearm Pistol / Star Wand)
- * - Lv5+   -> Tier 2 (Tactical SMG / Spiral Unicorn Horn)
- * Tier 3 (Assault Rifle / Wing Wand), Tier 4 (Rotary Minigun / Prism Horn), and Tier 5
- * (Plasma Pulse / Royal Alicorn) are earned mid-run from weapon stacks & pods so every run
- * builds up from scrappy to powerful!
+ * Permanent Starter Weapon Evolution milestones unlocked via Damage (`bulletPower`) upgrades:
+ * - Lv0..4  -> Tier 1 (Sidearm Pistol / Star Wand)
+ * - Lv5..11 -> Tier 2 (Tactical SMG / Spiral Unicorn Horn)
+ * - Lv12+   -> Tier 3 (Assault Rifle / Wing Wand) — ensures late-campaign & Stage 10 Split openers feel crisp
+ * Tier 4 (Rotary Minigun / Prism Horn) and Tier 5 (Plasma Pulse / Royal Alicorn) are earned mid-run!
  */
 export const STARTER_WEAPON_EVOLUTION_MILESTONES: ReadonlyArray<WeaponEvolutionMilestone> = [
   { requiredBulletPowerLevel: 0, tier: 1 },
   { requiredBulletPowerLevel: 5, tier: 2 },
+  { requiredBulletPowerLevel: 12, tier: 3 },
 ];
 
 export function getStarterWeaponTier(bulletPowerLevel: number): WeaponTierId {
