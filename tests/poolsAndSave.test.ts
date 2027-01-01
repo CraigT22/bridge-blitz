@@ -509,8 +509,9 @@ describe('ObjectPool & Core State Integrity', () => {
     boss.configure(CAMPAIGN_STAGES[0].boss, 100);
     expect(boss.salvoDamage).toBe(0);
 
+    // Advance past the 2.2s minimum segment lifetime, then break first armor segment -> triggers recoil pushback (-Z) and 0.48s dampener
+    boss.update(2.25, true, 0, -100, 20, 1.0);
     const startZ = boss.z;
-    // Break first armor segment (>20% of 5-segment boss HP) -> triggers recoil pushback (-Z) and 0.48s armor-break dampener
     boss.tryBulletHit(0, boss.z, boss.z + 2, boss.maxHp * 0.25, 1.0, -1);
     expect(boss.lastStepSegmentBroken).toBe(true);
     expect(boss.z).toBeLessThan(startZ);
@@ -520,9 +521,11 @@ describe('ObjectPool & Core State Integrity', () => {
     boss.tryBulletHit(0, boss.z, boss.z + 2, boss.maxHp * 0.10, 1.0, -1);
     expect(hpAfterBreak - boss.currentHp).toBeLessThan(boss.maxHp * 0.08);
 
-    // Let the 0.48s armor-break dampener expire, then drop below 50% HP -> triggers Enrage cleanly
-    boss.update(0.55, true, 0, -100, 20, 1.0);
-    boss.tryBulletHit(0, boss.z, boss.z + 2, boss.maxHp * 0.30, 1.0, -1);
+    // Break through subsequent segments (respecting 2.2s min segment life) to drop below 50% HP -> triggers Enrage cleanly
+    boss.update(2.25, true, 0, -100, 20, 1.0);
+    boss.tryBulletHit(0, boss.z, boss.z + 2, boss.maxHp * 0.25, 1.0, -1);
+    boss.update(2.25, true, 0, -100, 20, 1.0);
+    boss.tryBulletHit(0, boss.z, boss.z + 2, boss.maxHp * 0.25, 1.0, -1);
     boss.update(0.05, true, 0, -100, 20, 1.0);
     expect(boss.isEnraged).toBe(true);
     expect(boss.lastStepEnrageTriggered).toBe(true);
@@ -803,6 +806,7 @@ describe('ObjectPool & Core State Integrity', () => {
     // 2. Boss 75% HP triggers >= 12-unit Escort Phalanx even on NORMAL difficulty (tempoMult = 1.0)
     const boss = new BossEntity(scene);
     boss.configure(CAMPAIGN_STAGES[0].boss, 100);
+    boss.update(2.25, true, 0, -100, 25, 1.0);
     boss.tryBulletHit(0, boss.z, boss.z + 2, boss.maxHp * 0.28, 1.0, -1);
     boss.update(0.05, true, 0, -100, 25, 1.0);
     expect(boss.isEnraged).toBe(false);
@@ -3240,7 +3244,15 @@ describe('ObjectPool & Core State Integrity', () => {
 
     // 2. MidBridgeBrute Exposed 1.5x Crit window & revive pushback
     const brute = new MidBridgeBrute(0);
-    brute.configure({ z: -50, initialX: 0, maxHp: 1000, speed: 1.5, rewardCoins: 20 });
+    brute.configure({
+      z: -50,
+      name: 'Siege Goliath',
+      initialX: 0,
+      maxHp: 1000,
+      speed: 1.5,
+      clubDamage: 10,
+      coinReward: 20,
+    });
     const bHp0 = brute.hp;
     brute.tryBulletHit(0, -50, -49, 100, -1, -40);
     const baseBruteDmg = bHp0 - brute.hp;
@@ -3259,12 +3271,12 @@ describe('ObjectPool & Core State Integrity', () => {
     const wave = new EnemyWaveSlot(0);
     wave.configure({
       z: -40,
+      lane: 'CENTER',
       count: 6,
       hpPerEnemy: 100,
       speed: 3.0,
-      spreadWidth: 2.0,
       heavyCount: 2,
-      formation: 'LINE',
+      formation: 'WEDGE_BLITZ',
     });
     const probeZ = wave.probeBulletHitZ(0, -40.8, -38.5, -1);
     expect(probeZ).toBeGreaterThan(-Infinity);
@@ -3292,7 +3304,7 @@ describe('ObjectPool & Core State Integrity', () => {
     const drum = new SupplyDrumSlot(0);
     drum.configure({
       z: -25,
-      x: 0,
+      lane: 'CENTER',
       hp: 100,
       rewardType: 'COINS',
       rewardValue: 10,
@@ -3300,9 +3312,8 @@ describe('ObjectPool & Core State Integrity', () => {
     const tire = new TireWeaponStackSlot(0);
     tire.configure({
       z: -26.2,
-      x: 0,
+      lane: 'CENTER',
       breakCount: 100,
-      weaponTier: null,
       coinReward: 10,
     });
     const zDrum = drum.probeBulletHitZ(0, -27, -24, -1);

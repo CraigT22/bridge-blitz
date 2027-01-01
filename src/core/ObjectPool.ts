@@ -4,9 +4,13 @@
  * mapping 1:1 onto THREE.InstancedMesh with `mesh.count = activeCount`.
  */
 
+export const BULLET_VISUAL_TARGET = 140;
+
 export class BulletPool {
   public readonly capacity: number;
   public activeCount = 0;
+  public activeVisualCount = 0;
+  private visualSpawnCursor = 0;
 
   public readonly x: Float32Array;
   public readonly y: Float32Array;
@@ -25,6 +29,7 @@ export class BulletPool {
   public readonly weaponTier: Uint8Array;
   public readonly isExplosive: Uint8Array;
   public readonly overchargeRank: Uint8Array;
+  public readonly visualDraw: Uint8Array;
   public readonly colorR: Float32Array;
   public readonly colorG: Float32Array;
   public readonly colorB: Float32Array;
@@ -48,6 +53,7 @@ export class BulletPool {
     this.weaponTier = new Uint8Array(capacity);
     this.isExplosive = new Uint8Array(capacity);
     this.overchargeRank = new Uint8Array(capacity);
+    this.visualDraw = new Uint8Array(capacity);
     this.colorR = new Float32Array(capacity);
     this.colorG = new Float32Array(capacity);
     this.colorB = new Float32Array(capacity);
@@ -66,7 +72,8 @@ export class BulletPool {
     tier: number,
     hexColor: number,
     isExplosive = 0,
-    overchargeRank = 0
+    overchargeRank = 0,
+    visualDraw?: number
   ): number {
     if (this.activeCount >= this.capacity) {
       return -1;
@@ -92,6 +99,22 @@ export class BulletPool {
       typeof overchargeRank === 'number' && Number.isFinite(overchargeRank) && overchargeRank > 0
         ? Math.min(255, Math.floor(overchargeRank))
         : 0;
+    let drawFlag: number;
+    if (visualDraw !== undefined) {
+      drawFlag = visualDraw ? 1 : 0;
+    } else if (this.activeVisualCount >= BULLET_VISUAL_TARGET) {
+      drawFlag = 0;
+    } else if (this.activeCount <= BULLET_VISUAL_TARGET) {
+      drawFlag = 1;
+    } else {
+      const stride = Math.max(1, Math.round(this.activeCount / BULLET_VISUAL_TARGET));
+      this.visualSpawnCursor = (this.visualSpawnCursor + 1) | 0;
+      drawFlag = this.visualSpawnCursor % stride === 0 ? 1 : 0;
+    }
+    this.visualDraw[idx] = drawFlag;
+    if (drawFlag === 1) {
+      this.activeVisualCount++;
+    }
     this.colorR[idx] = ((hexColor >> 16) & 0xff) / 255;
     this.colorG[idx] = ((hexColor >> 8) & 0xff) / 255;
     this.colorB[idx] = (hexColor & 0xff) / 255;
@@ -101,6 +124,9 @@ export class BulletPool {
   public deactivate(idx: number): void {
     if (!Number.isInteger(idx) || idx < 0 || idx >= this.activeCount) {
       return;
+    }
+    if (this.visualDraw[idx] === 1) {
+      this.activeVisualCount = Math.max(0, this.activeVisualCount - 1);
     }
     const last = --this.activeCount;
     if (idx !== last) {
@@ -121,6 +147,7 @@ export class BulletPool {
       this.weaponTier[idx] = this.weaponTier[last];
       this.isExplosive[idx] = this.isExplosive[last];
       this.overchargeRank[idx] = this.overchargeRank[last];
+      this.visualDraw[idx] = this.visualDraw[last];
       this.colorR[idx] = this.colorR[last];
       this.colorG[idx] = this.colorG[last];
       this.colorB[idx] = this.colorB[last];
@@ -129,6 +156,8 @@ export class BulletPool {
 
   public clear(): void {
     this.activeCount = 0;
+    this.activeVisualCount = 0;
+    this.visualSpawnCursor = 0;
   }
 }
 

@@ -254,6 +254,7 @@ export interface SaveDataV1 {
   bestSplitStage: number;
   unicornUnlocked: boolean;
   ftueStep: number;
+  critLaneHintShown?: boolean;
   upgrades: UpgradeLevels;
   highScoreSquad: number;
   bestEndlessDistance: number;

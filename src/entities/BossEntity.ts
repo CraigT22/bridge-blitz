@@ -9,6 +9,8 @@ import { createAllUnicornBossChassisRigs } from '../rendering/UnicornBossRigFact
 
 export const BOSS_SALVO_LANE_CENTERS = [-3.85, 0.0, 3.85] as const;
 export const BOSS_SALVO_HIT_HALF_WIDTH = 1.72;
+export const BOSS_SLAM_HIT_HALF_WIDTH = 1.95;
+export const BOSS_MIN_SEGMENT_LIFE_SEC = 2.2;
 export const BOSS_TELEGRAPH_DURATION = 0.56;
 
 type LaneMask3 = readonly [boolean, boolean, boolean];
@@ -95,12 +97,12 @@ function createSalvoChevronTexture(): THREE.Texture {
   const ctx = canvas.getContext('2d')!;
   ctx.clearRect(0, 0, 128, 128);
 
-  // Subtle translucent crimson danger lane fill
-  ctx.fillStyle = 'rgba(255, 36, 66, 0.34)';
+  // High-contrast base fill & crisp scrolling chevrons (tinted by carpetMat 0xff1f3d in NormalBlending)
+  ctx.fillStyle = 'rgba(185, 185, 185, 0.92)';
   ctx.fillRect(0, 0, 128, 128);
 
   // Bold forward-pointing warning chevrons scrolling down the locked lane (+Z -> V decreases)
-  ctx.fillStyle = 'rgba(255, 196, 72, 0.88)';
+  ctx.fillStyle = 'rgba(255, 255, 255, 1.0)';
   for (const cy of [26, 90]) {
     ctx.beginPath();
     ctx.moveTo(14, cy - 18);
@@ -156,6 +158,7 @@ export class BossEntity {
   private slamLockedLaneX = 0;
   private aegisShieldTimer = 0;
   private segmentShieldTimer = 0;
+  private segmentAge = 0;
   private weakPointLaneIdx: 0 | 1 | 2 = 1;
   private weakPointShiftTimer = 3.4;
   private barrelSpin = 0;
@@ -187,6 +190,8 @@ export class BossEntity {
     this.tacticalRigs = createAllBossChassisRigs();
     this.unicornRigs = createAllUnicornBossChassisRigs();
     for (const key of Object.keys(this.tacticalRigs) as BossChassisId[]) {
+      this.tacticalRigs[key].root.scale.setScalar(1.5);
+      this.unicornRigs[key].root.scale.setScalar(1.5);
       this.tacticalRigs[key].root.visible = false;
       this.unicornRigs[key].root.visible = false;
       scene.add(this.tacticalRigs[key].root);
@@ -208,27 +213,27 @@ export class BossEntity {
       root.visible = false;
 
       const carpetMat = new THREE.MeshBasicMaterial({
-        color: 0xffffff,
+        color: 0xff1f3d,
         map: this.chevronTex,
         transparent: true,
-        opacity: 0.56,
-        blending: THREE.AdditiveBlending,
+        opacity: 0.45,
+        blending: THREE.NormalBlending,
         side: THREE.DoubleSide,
         depthWrite: false,
       });
       const railMat = new THREE.MeshBasicMaterial({
-        color: 0xff9f2e,
+        color: 0xffffff,
         transparent: true,
-        opacity: 0.78,
-        blending: THREE.AdditiveBlending,
+        opacity: 0.90,
+        blending: THREE.NormalBlending,
         side: THREE.DoubleSide,
         depthWrite: false,
       });
       const reticleMat = new THREE.MeshBasicMaterial({
-        color: 0xff4757,
+        color: 0xff1f3d,
         transparent: true,
         opacity: 0.85,
-        blending: THREE.AdditiveBlending,
+        blending: THREE.NormalBlending,
         side: THREE.DoubleSide,
         depthWrite: false,
       });
@@ -261,14 +266,14 @@ export class BossEntity {
     this.weakPointCarpetMat = new THREE.MeshBasicMaterial({
       color: 0xffd84a,
       transparent: true,
-      opacity: 0.18,
+      opacity: 0.32,
       side: THREE.DoubleSide,
       depthWrite: false,
     });
     this.weakPointRailMat = new THREE.MeshBasicMaterial({
       color: 0xffe878,
       transparent: true,
-      opacity: 0.52,
+      opacity: 0.85,
       side: THREE.DoubleSide,
       depthWrite: false,
     });
@@ -307,10 +312,10 @@ export class BossEntity {
   }
 
   private syncSalvoPalette(): void {
-    const isUnicorn = this.skinTheme === 'UNICORN';
     for (let lane = 0; lane < this.laneVisuals.length; lane++) {
-      this.laneVisuals[lane].railMat.color.setHex(isUnicorn ? 0x38d8ff : 0xff9f2e);
-      this.laneVisuals[lane].reticleMat.color.setHex(isUnicorn ? 0x249dff : 0xff4757);
+      this.laneVisuals[lane].carpetMat.color.setHex(0xff1f3d);
+      this.laneVisuals[lane].railMat.color.setHex(0xffffff);
+      this.laneVisuals[lane].reticleMat.color.setHex(0xff1f3d);
     }
   }
 
@@ -400,6 +405,7 @@ export class BossEntity {
     this.slamLockedLaneX = 0;
     this.aegisShieldTimer = 0;
     this.segmentShieldTimer = 0;
+    this.segmentAge = 0;
     this.weakPointLaneIdx = 0;
     this.weakPointShiftTimer = 3.4;
     this.barrelSpin = 0;
@@ -575,6 +581,7 @@ export class BossEntity {
       return;
     }
 
+    this.segmentAge += dt;
     if (this.staggerTimer > 0) {
       this.staggerTimer = Math.max(0, this.staggerTimer - dt);
     }
@@ -589,7 +596,7 @@ export class BossEntity {
       this.pickNextWeakPointLane();
     }
 
-    const stopZ = squadZ - 2.35;
+    const stopZ = squadZ - 3.35;
     if (this.z < stopZ) {
       const rageSpeedMul = this.isEnraged ? 1.18 : 1.0;
       const staggerMul = this.staggerTimer > 0 ? 0.15 : 1.0;
@@ -671,7 +678,7 @@ export class BossEntity {
           for (let lane = 0; lane < 3; lane++) {
             if (
               this.slamLockedMask[lane] &&
-              Math.abs(squadX - BOSS_SALVO_LANE_CENTERS[lane]) < 1.85
+              Math.abs(squadX - BOSS_SALVO_LANE_CENTERS[lane]) < BOSS_SLAM_HIT_HALF_WIDTH
             ) {
               hitAnyLockedLane = true;
               break;
@@ -736,16 +743,16 @@ export class BossEntity {
       }
 
       const laneX = BOSS_SALVO_LANE_CENTERS[lane];
-      vis.carpetGroup.position.set(laneX, 0.045, stripMidZ);
+      vis.carpetGroup.position.set(laneX, 0.08, stripMidZ);
       vis.carpetGroup.scale.set(1, 1, stripLen);
 
-      vis.carpetMat.opacity = 0.40 + 0.44 * chargeRatio * pulse;
-      vis.railMat.opacity = 0.58 + 0.42 * pulse;
+      vis.carpetMat.opacity = 0.45 + 0.30 * chargeRatio;
+      vis.railMat.opacity = 0.85 + 0.15 * pulse;
 
       const retScale = 1.25 - 0.35 * chargeRatio;
-      vis.reticleRing.position.set(laneX, 0.055, squadZ);
+      vis.reticleRing.position.set(laneX, 0.09, squadZ);
       vis.reticleRing.scale.set(retScale, retScale, 1);
-      vis.reticleMat.opacity = 0.58 + 0.40 * pulse;
+      vis.reticleMat.opacity = 0.72 + 0.25 * pulse;
     }
 
     // Golden Weak-Point Crit Lane beacon (1.35x damage when squad fires from this lane!)
@@ -757,11 +764,11 @@ export class BossEntity {
     this.weakPointGroup.visible = showWeakPoint;
     if (showWeakPoint) {
       const wpX = BOSS_SALVO_LANE_CENTERS[this.weakPointLaneIdx];
-      const shimmer = 0.72 + 0.28 * Math.sin(this.barrelSpin * 0.5);
-      this.weakPointGroup.position.set(wpX, 0.038, stripMidZ);
+      const shimmer = 0.5 + 0.5 * Math.sin(this.barrelSpin * 0.5);
+      this.weakPointGroup.position.set(wpX, 0.10, stripMidZ);
       this.weakPointGroup.scale.set(1, 1, stripLen);
-      this.weakPointCarpetMat.opacity = 0.14 * shimmer;
-      this.weakPointRailMat.opacity = 0.46 * shimmer;
+      this.weakPointCarpetMat.opacity = 0.32 + 0.05 * shimmer;
+      this.weakPointRailMat.opacity = 0.85 + 0.10 * shimmer;
     }
   }
 
@@ -868,11 +875,11 @@ export class BossEntity {
     if (!this.active || this.defeated || lastHitId === this.entityId) {
       return -Infinity;
     }
-    const hitHalfZ = this.activeChassis === 'SIEGE_TANK' ? 1.65 : 1.45;
+    const hitHalfZ = this.activeChassis === 'SIEGE_TANK' ? 2.25 : 2.05;
     const hitHalfX =
       this.activeChassis === 'KRAKEN_WALKER' || this.activeChassis === 'SIEGE_TANK'
-        ? 2.45
-        : 2.25;
+        ? 3.45
+        : 3.15;
     const minZ = Math.min(bz, prevBz) - hitHalfZ;
     const maxZ = Math.max(bz, prevBz) + hitHalfZ;
     if (this.z < minZ || this.z > maxZ) {
@@ -899,11 +906,11 @@ export class BossEntity {
       return 'NONE';
     }
 
-    const hitHalfZ = this.activeChassis === 'SIEGE_TANK' ? 1.65 : 1.45;
+    const hitHalfZ = this.activeChassis === 'SIEGE_TANK' ? 2.25 : 2.05;
     const hitHalfX =
       this.activeChassis === 'KRAKEN_WALKER' || this.activeChassis === 'SIEGE_TANK'
-        ? 2.45
-        : 2.25;
+        ? 3.45
+        : 3.15;
 
     const minZ = Math.min(bz, prevBz) - hitHalfZ;
     const maxZ = Math.max(bz, prevBz) + hitHalfZ;
@@ -922,7 +929,24 @@ export class BossEntity {
       this.activeChassis === 'SOVEREIGN_TITAN' && this.aegisShieldTimer > 0 ? 0.55 : 1.0;
     const segShieldMul = this.segmentShieldTimer > 0 ? 0.50 : 1.0;
     const weakPointMul = this.getWeakPointMultiplier(bx);
-    this.currentHp -= damage * bossArmorFactor * aegisMul * segShieldMul * weakPointMul;
+
+    const segFloor =
+      prevSeg > 1 ? ((prevSeg - 1) / segCount) * this.maxHp + 0.001 : 1;
+    const nextSegFloor =
+      prevSeg > 2
+        ? ((prevSeg - 2) / segCount) * this.maxHp + 0.001
+        : prevSeg === 2
+          ? 1
+          : 0;
+    let nextHp =
+      this.currentHp - damage * bossArmorFactor * aegisMul * segShieldMul * weakPointMul;
+    if (this.segmentAge < BOSS_MIN_SEGMENT_LIFE_SEC) {
+      nextHp = Math.max(nextHp, segFloor);
+    } else if (nextSegFloor > 0 && nextHp < nextSegFloor) {
+      nextHp = nextSegFloor;
+    }
+    this.currentHp = nextHp;
+
     const nextSeg = Math.ceil(
       (Math.max(0, this.currentHp) / Math.max(1, this.maxHp)) * segCount
     );
@@ -943,6 +967,7 @@ export class BossEntity {
 
     if (nextSeg < prevSeg) {
       this.lastStepSegmentBroken = true;
+      this.segmentAge = 0;
       this.staggerTimer = 0.55;
       this.segmentShieldTimer = 0.48;
       this.weakPointShiftTimer = 3.4;

@@ -341,6 +341,7 @@ export class BridgeBlitzGame {
   private drumsBrokenThisRun = 0;
   private enemiesDefeatedThisRun = 0;
   private gatesFlippedThisRun = 0;
+  private gatesCollectedThisRun = 0;
   private tiresBrokenThisRun = 0;
   private weaponLocksThisRun = 0;
   private bossHitsThisRun = 0;
@@ -1008,6 +1009,7 @@ export class BridgeBlitzGame {
     this.drumsBrokenThisRun = 0;
     this.enemiesDefeatedThisRun = 0;
     this.gatesFlippedThisRun = 0;
+    this.gatesCollectedThisRun = 0;
     this.tiresBrokenThisRun = 0;
     this.weaponLocksThisRun = 0;
     this.bossHitsThisRun = 0;
@@ -2390,6 +2392,19 @@ export class BridgeBlitzGame {
             'negative',
             1.1
           );
+          if (!save.critLaneHintShown) {
+            this.saveManager.update((draft) => {
+              draft.critLaneHintShown = true;
+            });
+            this.combatText.spawn(
+              this.boss.activeWeakPointLaneX,
+              1.85,
+              this.squad.z - 5.5,
+              'CRIT LANE',
+              'gold',
+              1.15
+            );
+          }
         }
       } else {
         const sectorDist = this.sectorBaseZ - this.squad.z;
@@ -2405,6 +2420,19 @@ export class BridgeBlitzGame {
             'negative',
             1.1
           );
+          if (!save.critLaneHintShown) {
+            this.saveManager.update((draft) => {
+              draft.critLaneHintShown = true;
+            });
+            this.combatText.spawn(
+              this.boss.activeWeakPointLaneX,
+              1.85,
+              this.squad.z - 5.5,
+              'CRIT LANE',
+              'gold',
+              1.15
+            );
+          }
         }
       }
     } else if (state === 'BOSS_FIGHT') {
@@ -2556,23 +2584,32 @@ export class BridgeBlitzGame {
             this.squad.logicalCount
           );
           if (collect) {
-            if (collect.deltaSquad < 0) {
+            const isFirstGateOfRun = this.gatesCollectedThisRun === 0;
+            this.gatesCollectedThisRun += 1;
+            const prevSquad = this.squad.logicalCount;
+            const guardedRawCount =
+              isFirstGateOfRun && collect.rawUnclampedCount < 1 && prevSquad >= 1
+                ? 1
+                : collect.rawUnclampedCount;
+            const guardedPositive = guardedRawCount >= prevSquad;
+            if (guardedRawCount < prevSquad) {
               this.onSquadDamaged();
               this.vfx.spawnSmokePuffCloud(this.squad.x, 0.95, this.squad.z, 9, 2.2);
-              const ragCount = Math.min(6, Math.abs(collect.deltaSquad));
+              const ragCount = Math.min(6, prevSquad - Math.max(0, guardedRawCount));
               for (let r = 0; r < ragCount; r++) {
                 this.ragdollPool.spawnKnockback(this.squad.x, this.squad.z, false, 0.95);
               }
-            } else if (collect.positive) {
+            } else if (guardedPositive) {
               this.sceneManager.addFovKick(2.6);
             }
             this.applySquadCountWithOverflow(
-              collect.rawUnclampedCount,
+              guardedRawCount,
               collect.worldX,
               collect.worldZ
             );
-            this.sound.playGateCollect(collect.positive);
-            const fxColor = collect.positive ? 0x38f6ff : 0xff4757;
+            const effectiveDelta = this.squad.logicalCount - prevSquad;
+            this.sound.playGateCollect(guardedPositive);
+            const fxColor = guardedPositive ? 0x38f6ff : 0xff4757;
             this.vfx.spawnShockwave(
               collect.worldX,
               collect.worldZ,
@@ -2588,13 +2625,13 @@ export class BridgeBlitzGame {
               5.8,
               fxColor
             );
-            const sign = collect.deltaSquad >= 0 ? '+' : '';
+            const sign = effectiveDelta >= 0 ? '+' : '';
             this.combatText.spawn(
               collect.worldX,
               1.9,
               collect.worldZ,
-              `${collect.label} (${sign}${collect.deltaSquad})`,
-              collect.positive ? 'positive' : 'negative'
+              `${collect.label} (${sign}${effectiveDelta})`,
+              guardedPositive ? 'positive' : 'negative'
             );
             if (this.squad.logicalCount <= 0) {
               this.triggerRunDefeat();
@@ -2950,9 +2987,9 @@ export class BridgeBlitzGame {
           this.squad.x,
           1.95,
           this.squad.z - 1.2,
-          'DODGE LANE!',
-          'gold',
-          0.75
+          'DODGE!',
+          'negative',
+          1.0
         );
       }
       if (this.boss.lastStepSalvoLaunched) {
@@ -3431,8 +3468,7 @@ export class BridgeBlitzGame {
         const canHitBoss =
           this.boss.active &&
           !this.boss.defeated &&
-          (this.stateMachine.state === 'BOSS_FIGHT' ||
-            (this.stateMachine.state === 'RUNNING' && this.squad.z - this.boss.z <= 28));
+          this.stateMachine.state === 'BOSS_FIGHT';
         if (canHitBoss) {
           const zBoss = this.boss.probeBulletHitZ(bx, bz, prevZ, lastHit);
           if (zBoss > bestZ) {

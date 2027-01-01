@@ -74,7 +74,7 @@ const OC4_PRISM_GOLD = new THREE.Color(0xffe666);
 
 export const VOLLEY_DIM_START_EMITTERS = 18;
 export const VOLLEY_DIM_MAX_EMITTERS = 40;
-export const VOLLEY_MIN_INTENSITY = 0.44;
+export const VOLLEY_MIN_INTENSITY = 0.70;
 export const VOLLEY_MIN_WIDTH_SCALE = 0.62;
 
 export interface VolleyVisualFactors {
@@ -104,7 +104,7 @@ function computeVolleyFadeT(activeEmitterCount: number): number {
  * Monotonic non-increasing visual attenuation for dense squads (> 18 visual emitters):
  * - `<= 18` emitters (and `NaN` / negative): `{ intensity: 1.0, widthScale: 1.0 }`
  * - `18 < emitters < 40`: smooth strictly-decreasing blend `0.35*u + 0.65*smoothstep(u)`
- * - `>= 40` emitters (and `+Infinity` / huge values): `{ intensity: 0.44, widthScale: 0.62 }`
+ * - `>= 40` emitters (and `+Infinity` / huge values): `{ intensity: 0.70, widthScale: 0.62 }`
  */
 export function computeVolleyVisualFactors(activeEmitterCount: number): VolleyVisualFactors {
   const t = computeVolleyFadeT(activeEmitterCount);
@@ -705,7 +705,7 @@ function createTaperedProjectileMaterial(
         `#include <dithering_fragment>
         float volleyGain = clamp(uVolleyIntensity, 0.25, 1.25);
         float alphaFade = clamp(vAlpha, 0.0, 1.0);
-        gl_FragColor.rgb = gl_FragColor.rgb * volleyGain + vec3(vCoreHot * 0.42 * alphaFade * volleyGain);
+        gl_FragColor.rgb = gl_FragColor.rgb + vec3(vCoreHot * 0.42 * alphaFade);
         gl_FragColor.a *= alphaFade * volleyGain;`
       );
   };
@@ -1635,13 +1635,14 @@ export class InstancedBatchRenderer {
     this.lastVolleyWidthScale = widthScale;
 
     const n = pool.activeCount;
-    const visualCount = Math.min(n, 140);
     const isUnicorn = this.activeSkinTheme === 'UNICORN';
     let streakCount = 0;
     let arrowCount = 0;
 
-    for (let k = 0; k < visualCount; k++) {
-      const i = visualCount < n ? Math.floor((k * n) / visualCount) : k;
+    for (let i = 0; i < n; i++) {
+      if (pool.visualDraw[i] === 0) {
+        continue;
+      }
       const tier = pool.weaponTier[i];
       const rawOvercharge = pool.overchargeRank[i];
       const overcharge =

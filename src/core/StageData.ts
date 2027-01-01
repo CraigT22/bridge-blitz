@@ -891,6 +891,10 @@ export function applyDifficultyToStage(
         )
       )
     ),
+    coinReward:
+      stage.boardLayout === 'SPLIT_CAUSEWAY'
+        ? b.coinReward
+        : Math.max(20, Math.round(b.coinReward * 0.28)),
   });
 
   if (isStandardMarathon) {
@@ -974,7 +978,7 @@ export function applyDifficultyToStage(
         },
         right: {
           operator: 'ADD',
-          initialValue: -2,
+          initialValue: sNum === 1 ? 0 : -2,
           damagePerIncrement: Math.max(5, Math.round(6 * gateScale)),
           maxValue: 8 + Math.min(6, sNum),
           isLocked: false,
@@ -1482,6 +1486,12 @@ export function applyDifficultyToStage(
   const baseGates = stage.gatePairs;
   const baseTires = stage.tireStacks;
   const baseWaves = stage.enemyWaves;
+  const isSplitStage = stage.boardLayout === 'SPLIT_CAUSEWAY';
+  const baseStandardWaveCoin = Math.max(
+    1,
+    Math.round((stage.enemyWaves[0]?.coinPerKill ?? 3) * 0.25)
+  );
+  const maxStandardWaveCoin = baseStandardWaveCoin + Math.floor((stage.stageNumber - 1) / 3);
 
   return {
     ...stage,
@@ -1489,6 +1499,10 @@ export function applyDifficultyToStage(
     supplyDrums: baseDrums.map((dr) => ({
       ...dr,
       hp: Math.max(10, Math.round(dr.hp * prof.drumHpMult)),
+      rewardValue:
+        !isSplitStage && dr.rewardType === 'COINS'
+          ? Math.max(5, Math.round(dr.rewardValue * 0.25))
+          : dr.rewardValue,
       rollSpeed: dr.rollSpeed
         ? Number((dr.rollSpeed * prof.enemySpeedMult).toFixed(2))
         : undefined,
@@ -1518,6 +1532,10 @@ export function applyDifficultyToStage(
     tireStacks: baseTires.map((ts) => ({
       ...ts,
       breakCount: Math.max(90, Math.round(ts.breakCount * prof.drumHpMult)),
+      coinReward:
+        !isSplitStage && ts.coinReward !== undefined
+          ? Math.max(10, Math.round(ts.coinReward * 0.25))
+          : ts.coinReward,
     })),
     enemyWaves: baseWaves.map((wv, wvIdx) => {
       const rawScaled = Math.round(wv.count * prof.waveCountMult);
@@ -1546,6 +1564,10 @@ export function applyDifficultyToStage(
         heavyCount: scaledHeavy,
         hpPerEnemy: Math.max(5, Math.round(wv.hpPerEnemy * prof.enemyHpMult)),
         speed: Number((wv.speed * prof.enemySpeedMult).toFixed(2)),
+        coinPerKill: Math.min(
+          maxStandardWaveCoin,
+          Math.max(1, Math.round((wv.coinPerKill ?? 3) * 0.25))
+        ),
         shooterCount: 0,
         chargerCount: scaledChargers,
         explosiveBarrels: barrels,
@@ -1559,6 +1581,10 @@ export function applyDifficultyToStage(
     boss: {
       ...stage.boss,
       maxHp: Math.max(1000, Math.round(stage.boss.maxHp * prof.bossHpMult)),
+      rewardCoins:
+        stage.boardLayout === 'SPLIT_CAUSEWAY'
+          ? stage.boss.rewardCoins
+          : Math.max(60, Math.round(stage.boss.rewardCoins * 0.50)),
       advanceSpeed: Number(
         (stage.boss.advanceSpeed * Math.min(1.24, prof.enemySpeedMult)).toFixed(2)
       ),

@@ -739,7 +739,7 @@ describe('M2 Suite 4: InstancedBatchRenderer Volley Dimming, Overcharge Spears &
   it('computes strictly monotonic volley attenuation on [18, 40] and safe edge clamping', () => {
     expect(VOLLEY_DIM_START_EMITTERS).toBe(18);
     expect(VOLLEY_DIM_MAX_EMITTERS).toBe(40);
-    expect(VOLLEY_MIN_INTENSITY).toBe(0.44);
+    expect(VOLLEY_MIN_INTENSITY).toBe(0.70);
     expect(VOLLEY_MIN_WIDTH_SCALE).toBe(0.62);
 
     for (const low of [Number.NaN, Number.NEGATIVE_INFINITY, -10, 0, 1, 18]) {
@@ -756,7 +756,7 @@ describe('M2 Suite 4: InstancedBatchRenderer Volley Dimming, Overcharge Spears &
 
     for (const high of [40, 60, Number.POSITIVE_INFINITY, Number.MAX_VALUE]) {
       const res = computeVolleyVisualFactors(high);
-      expect(res.intensity).toBe(0.44);
+      expect(res.intensity).toBe(0.70);
       expect(res.widthScale).toBe(0.62);
     }
   });
@@ -793,7 +793,7 @@ describe('M2 Suite 4: InstancedBatchRenderer Volley Dimming, Overcharge Spears &
       expect(midWidth).toBeGreaterThan(VOLLEY_MIN_WIDTH_SCALE);
 
       renderer.syncBullets(singlePool, 40);
-      expect(renderer.volleyIntensity).toBe(0.44);
+      expect(renderer.volleyIntensity).toBe(0.70);
       expect(renderer.volleyWidthScale).toBe(0.62);
       renderer.bulletArrowheadMesh.getMatrixAt(0, m40);
       m40.decompose(pos, quat, s40);
@@ -826,12 +826,12 @@ describe('M2 Suite 4: InstancedBatchRenderer Volley Dimming, Overcharge Spears &
         mockShader as unknown as THREE.WebGLProgramParametersWithUniforms,
         {} as THREE.WebGLRenderer
       );
-      expect(mockShader.uniforms.uVolleyIntensity.value).toBe(0.44);
+      expect(mockShader.uniforms.uVolleyIntensity.value).toBe(0.70);
       renderer.syncBullets(singlePool, 12);
       expect(mockShader.uniforms.uVolleyIntensity.value).toBe(1.0);
       expect(mockShader.fragmentShader).toContain('uniform float uVolleyIntensity;');
-      expect(mockShader.fragmentShader).toContain('gl_FragColor.rgb = gl_FragColor.rgb * volleyGain');
-      expect(mockShader.fragmentShader).toContain('vCoreHot * 0.42 * alphaFade * volleyGain');
+      expect(mockShader.fragmentShader).toContain('gl_FragColor.rgb = gl_FragColor.rgb + vec3(vCoreHot * 0.42 * alphaFade);');
+      expect(mockShader.fragmentShader).not.toContain('gl_FragColor.rgb * volleyGain');
       expect(mockShader.fragmentShader).toContain('gl_FragColor.a *= alphaFade * volleyGain;');
 
       // Overcharge rank > 0 routes even Lv1 bullets onto bulletArrowheadMesh
@@ -1425,9 +1425,9 @@ describe('M2 Suite 8: Static Source Audit (Zero-FBO, Zero-createImageData & GLSL
   const repoRoot = resolve(thisDir, '..');
   const renderingDir = join(repoRoot, 'src', 'rendering');
   const renderingFiles = readdirSync(renderingDir)
-    .filter((f) => f.endsWith('.ts'))
+    .filter((f: string) => f.endsWith('.ts'))
     .sort()
-    .map((f) => ({ name: f, fullPath: join(renderingDir, f) }));
+    .map((f: string) => ({ name: f, fullPath: join(renderingDir, f) }));
   const allAuditedFiles = [
     ...renderingFiles,
     {

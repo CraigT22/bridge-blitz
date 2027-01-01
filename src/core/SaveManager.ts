@@ -15,6 +15,7 @@ export function createDefaultSaveData(): SaveDataV1 {
     bestSplitStage: 1,
     unicornUnlocked: false,
     ftueStep: 0,
+    critLaneHintShown: false,
     upgrades: {
       fireRate: 0,
       bulletPower: 0,
@@ -121,6 +122,7 @@ export function sanitizeSaveData(raw: unknown): SaveDataV1 {
     bestSplitStage,
     unicornUnlocked,
     ftueStep,
+    critLaneHintShown: Boolean(obj.critLaneHintShown),
     upgrades: {
       fireRate: clampNonNegativeInt(rawUpgrades.fireRate, 0),
       bulletPower: clampNonNegativeInt(rawUpgrades.bulletPower, 0),
