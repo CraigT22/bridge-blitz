@@ -1677,7 +1677,9 @@ export function applyDifficultyToStage(
             : stage.stageNumber === 10
               ? 0.83
               : 0.40
-      : 1.0;
+      : isEndlessStage && stage.stageNumber === 2
+        ? 0.65
+        : 1.0;
     const rightQueuePodFactor = isNormalCampaignSplit && effectiveLaneCount === 3 ? 1.65 : 1.0;
     scaledSplitCauseway = {
       ...sc,
@@ -2272,7 +2274,7 @@ export function generateEndlessWaveStage(waveNumber: number): StageDefinition {
     negGateBase: -(22 + w * 2),
     posGateBase: Math.min(5, 2 + Math.floor(w / 3)),
     enemyBaseHp:
-      (boardLayout === 'SPLIT_CAUSEWAY' ? (w === 2 ? 9.5 : 13.5) : 15.0) * scale,
+      (boardLayout === 'SPLIT_CAUSEWAY' ? (w === 2 ? 4.2 : 13.5) : 15.0) * scale,
     enemyBaseSpeed: Number(Math.min(6.5, 3.05 * speedScale).toFixed(2)),
     coinBase: 3 + coinWave,
     bruteName: `Wave-${w} Goliath`,
